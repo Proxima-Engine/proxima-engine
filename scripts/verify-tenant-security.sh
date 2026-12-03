@@ -37,7 +37,7 @@ selected(){ [[ "$DATABASE" == all || "$DATABASE" == "$1" ]] || { [[ "$1" == mysq
 has(){ command -v "$1" >/dev/null 2>&1; }
 record(){ printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$RESULTS"; }
 skip(){ record "$1" SKIP "$2" "$3"; printf 'SKIP  %-18s %s\n' "$1" "$2"; }
-need(){ local label="$1"; shift; local missing=(); for x in "$@"; do has "$x" || missing+=("$x"); done; if (("${#missing[@]}")); then skip "$label" "Missing tools: ${missing[*]}" "Install the listed prerequisites."; return 1; fi; }
+need(){ local label="$1"; shift; local missing=(); for x in "$@"; do has "$x" || missing+=("$x"); done; if (("${#missing[@]}")); then printf "Missing prerequisites for %s: %s\\n" "$label" "${missing[*]}" >&2; return 1; fi; return 0; }
 docker_ready(){ has docker && docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; }
 port_free(){ python3 - "$1" <<'PY'
 import socket,sys
@@ -60,11 +60,14 @@ echo "Proxima Engine tenant-security acceptance | $RUN_ID | selection=$DATABASE"
 echo "Reports and private suite logs: $RUN_DIR"
 echo "This local command does not trigger GitHub Actions."
 if ((NO_BUILD==0)); then
- if need engine_build cargo; then run_case engine_build "Build workspace binaries" cargo build --workspace --bins; fi
+ if need engine_build cargo; then run_case engine_build "Build workspace binaries" cargo build --workspace --bins; else skip engine_build "Cargo is not installed." "Install the stable Rust toolchain and Cargo."; fi
 fi
 if need break_glass cargo; then
  run_case break_glass_tokens "Signed emergency token, tenant binding, expiry, assignment and replay rejection" cargo test -p proxima-engine tenant::tests
  run_case break_glass_audit "Durable emergency-access audit outbox persistence and acknowledgement" cargo test -p proxima-engine break_glass::tests
+else
+ skip break_glass_tokens "Cargo is not installed." "Install stable Rust and Cargo."
+ skip break_glass_audit "Cargo is not installed." "Install stable Rust and Cargo."
 fi
 
 if selected postgres; then
@@ -101,7 +104,7 @@ if selected sqlserver; then
   else skip sqlserver "Set MSSQL_SA_PASSWORD and install sqlcmd 18." "Use a disposable local SQL Server test."; fi
  else skip sqlserver "Docker Compose and OpenSSL are required." "Install Docker Desktop/Engine and OpenSSL."; fi
 fi
-if selected sqlite; then if need sqlite cargo; then run_case sqlite "SQLite tenant file/path/symlink boundary tests" cargo test -p proxima-engine sqlite_tenant; fi; fi
+if selected sqlite; then if need sqlite cargo; then run_case sqlite "SQLite tenant file/path/symlink boundary tests" cargo test -p proxima-engine sqlite_tenant; else skip sqlite "Cargo is not installed." "Install stable Rust and Cargo."; fi; fi
 if selected oracle; then
  if docker_ready && need oracle openssl; then
   if [[ -n "${ORACLE_PASSWORD:-}" ]]; then if port_check oracle 1521; then run_case oracle "Disposable Oracle Free 23 schema-per-tenant isolation" bash scripts/test-oracle-tenant-isolation-ci.sh; fi
