@@ -30,11 +30,15 @@ command -v python3 >/dev/null && command -v cargo >/dev/null && command -v curl 
 docker info >/dev/null 2>&1 || { echo "Docker daemon is unavailable." >&2; exit 2; }
 python3 - "$ENGINE_PORT" "$POSTGRES_PORT" "$PGBOUNCER_PORT" "$METRICS_PORT" "$DASHBOARD_PORT" <<'PY'
 import socket,sys
-for raw in sys.argv[1:]:
- s=socket.socket()
- try: s.bind(("127.0.0.1",int(raw)))
- except OSError: print("Port already in use: "+raw,file=sys.stderr); raise SystemExit(1)
- finally: s.close()
+ports=[int(value) for value in sys.argv[1:]]
+if len(ports) != len(set(ports)):
+    print("Configured Engine, PostgreSQL, PgBouncer, metrics and dashboard host ports must be distinct.",file=sys.stderr)
+    raise SystemExit(2)
+for port in ports:
+    s=socket.socket()
+    try: s.bind(("127.0.0.1",port))
+    except OSError: print("Port already in use: "+str(port),file=sys.stderr); raise SystemExit(1)
+    finally: s.close()
 PY
 if [[ "$(ulimit -n)" =~ ^[0-9]+$ ]] && (( $(ulimit -n) < CONCURRENCY + 128 )); then
  target_limit=$((CONCURRENCY + 128))
@@ -44,8 +48,9 @@ if [[ "$(ulimit -n)" =~ ^[0-9]+$ ]] && (( $(ulimit -n) < CONCURRENCY + 128 )); t
   exit 2
  fi
 fi
-if [[ ! -f .proxima-dev/dev-config.json ]]; then python3 scripts/agata.py init; fi
-SIGNING_KEY="$(python3 -c 'import json; print(json.load(open(".proxima-dev/dev-config.json", encoding="utf-8"))["tenant_signing_key"])')"
+# Use a fresh, run-scoped signing key. Do not read or modify a developer's
+# persistent .proxima-dev configuration for a disposable security demonstration.
+SIGNING_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 export PROXIMA_TENANT_SIGNING_KEY="$SIGNING_KEY"
 python3 scripts/generate-live-tenant-fixture.py --tenants "$TENANTS" --run-id "$RUN_ID" --output "$PRIVATE_DIR"
 NODE_ID="proxima-live-$RUN_ID"
