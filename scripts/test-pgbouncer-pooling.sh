@@ -15,6 +15,10 @@ if [[ ! "$COMPOSE_PROJECT" =~ ^[a-zA-Z0-9_-]+$ ]]; then
   echo "Invalid PROXIMA_PGBOUNCER_PROJECT name" >&2
   exit 2
 fi
+if docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" | grep -q . || docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" | grep -q .; then
+  echo "Compose project already has resources; choose a fresh PROXIMA_PGBOUNCER_PROJECT." >&2
+  exit 2
+fi
 
 COMPOSE=(docker compose -p "$COMPOSE_PROJECT" -f compose.dev.yaml)
 cleanup() {
