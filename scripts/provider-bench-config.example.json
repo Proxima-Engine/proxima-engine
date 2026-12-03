@@ -8,7 +8,7 @@
     {"tenant_id": "tenant-b", "dsn": "${PROXIMA_BENCH_COCKROACH_DSN_B}"}
   ]},
   "mysql": {"tenants": [
-    {"tenant_id": "tenant-a", "host": "${PROXIMA_BENCH_MYSQL_HOST}", "port": 3306, "username": "${PROXIMA_BENCH_MYSQL_USER_A}", "password": "${PROXIMA_BENCH_MYSQL_PASSWORD_A}", "database": "${PROXIMA_BENCH_MYSQL_DATABASE_A}"},
+    {"tenant_id": "tenant-a", "host": "${PROXIMA_BENCH_MYSQL_HOST}", "port": 3307, "username": "${PROXIMA_BENCH_MYSQL_USER_A}", "password": "${PROXIMA_BENCH_MYSQL_PASSWORD_A}", "database": "${PROXIMA_BENCH_MYSQL_DATABASE_A}"},
     {"tenant_id": "tenant-b", "host": "${PROXIMA_BENCH_MYSQL_HOST}", "port": 3306, "username": "${PROXIMA_BENCH_MYSQL_USER_B}", "password": "${PROXIMA_BENCH_MYSQL_PASSWORD_B}", "database": "${PROXIMA_BENCH_MYSQL_DATABASE_B}"}
   ]},
   "mariadb": {"tenants": [
