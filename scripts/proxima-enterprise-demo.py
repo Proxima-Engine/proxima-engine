@@ -111,7 +111,7 @@ def main():
         lines += ["","## PostgreSQL live workload",f"- Status: **{pg['status']}**",f"- Tenant population: {pr.get('tenant_population')}",
           f"- Configured concurrent sessions: {pr.get('concurrent_client_session_limit')}",f"- Peak observed sessions: {m.get('peak_concurrent_sessions')}",
           f"- Requests observed: {m.get('requests_observed')}",f"- Throughput: {m.get('requests_per_second')} requests/s",
-          f"- Durable break-glass audit events: {pr.get('break_glass_audit_events')}","","| Scenario | Samples | p50 ms | p90 ms | p95 ms | p99 ms | max ms |","|---|---:|---:|---:|---:|---:|---:|"]
+          f"- Durable break-glass audit events: {pr.get('break_glass_audit_events')}","","| Scenario | Samples | p50 ms | p90 ms | p95 ms | p99 ms | max ms |","|---|---:|---:|---|---:|---:|---:|---:|"]
         for name,d in m.get("security_event_distributions",{}).items(): lines.append(f"| {name} | {d.get('samples')} | {d.get('p50_ms')} | {d.get('p90_ms')} | {d.get('p95_ms')} | {d.get('p99_ms')} | {d.get('max_ms')} |")
     lines += ["","## Measurement coverage","",
       "- PostgreSQL: live Engine request latency, throughput and observed concurrency are measured by its live workload.",
