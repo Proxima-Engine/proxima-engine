@@ -74,10 +74,12 @@ def main():
     env.setdefault("PROXIMA_METRICS_HOST_PORT","19090")
     env.setdefault("PROXIMA_DASHBOARD_HOST_PORT","19080")
     env.setdefault("PROXIMA_PGBOUNCER_HOST_PORT","16432")
-    print("PROXIMA ENGINE — LIVE TENANT SECURITY LAB")
+    print("PROXIMA ENGINE — MULTI-DATABASE TENANT SECURITY LAB")
     print("Run: "+runid+" | providers: "+a.database)
     print("Evidence: "+str(out))
-    print("Provider results come from the existing real provider acceptance suites. SKIP is not PASS.")
+    print("All selected provider acceptance suites run first. SKIP is not PASS.")
+    if a.database in ("all", "postgres"):
+        print("The PostgreSQL high-scale live workload runs after the provider results.")
     print("This local command does not invoke GitHub Actions.")
     postgres_live = None
     cmd=["bash","scripts/verify-tenant-security.sh","--database",a.database,"--output-dir",bash_path(out/"acceptance")]
