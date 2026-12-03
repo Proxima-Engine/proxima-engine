@@ -29,6 +29,23 @@ def validate_read_query(query):
     if not (normalized.startswith("select") or normalized.startswith("with")) or ";" in normalized or any(re.search(r"\b"+word+r"\b",normalized) for word in forbidden):
         raise ValueError("SQL benchmark query must be a single read-only SELECT or WITH statement")
 
+def collect_secret_values(value,key=""):
+    values=[]
+    if isinstance(value,dict):
+        for child_key,child in value.items(): values.extend(collect_secret_values(child,str(child_key)))
+    elif isinstance(value,list):
+        for child in value: values.extend(collect_secret_values(child,key))
+    elif isinstance(value,str) and any(part in key.lower() for part in ("password","secret","token","api_key","apikey")) and value:
+        values.append(value)
+    return values
+
+def sanitize_error(message,secrets):
+    for secret in sorted(set(secrets),key=len,reverse=True):
+        if secret: message=message.replace(secret,"[REDACTED]")
+    message=re.sub(r"(?i)(://[^:/\\s]+:)[^@/\\s]+@",r"\\1[REDACTED]@",message)
+    message=re.sub(r"(?i)(password|passwd|token|secret|api[_-]?key)=([^&\\s]+)",r"\\1=[REDACTED]",message)
+    return message
+
 def make_probe(provider,cfg):
     if provider in ("postgres","cockroach"):
         psycopg=importlib.import_module("psycopg")
@@ -95,7 +112,7 @@ def make_probe(provider,cfg):
         session=cluster.connect(cfg.get("keyspace"))
         statement=cfg.get("probe_query")
         if not statement: raise ValueError("Cassandra benchmark requires a tenant-keyspace probe_query")
-        if not statement.lstrip().upper().startswith("SELECT"): raise ValueError("Cassandra probe_query must be a read-only SELECT")
+        if not statement.lstrip().upper().startswith("SELECT") or ";" in statement or re.search(r"\\b(insert|update|delete|drop|alter|create|grant|revoke)\\b",statement,re.I): raise ValueError("Cassandra probe_query must be a single read-only SELECT")
         def query():
             row=session.execute(statement,timeout=float(cfg.get("query_timeout_seconds",10))).one()
             if row is None: raise RuntimeError("Configured Cassandra probe query returned no rows")
@@ -155,7 +172,7 @@ def main():
     if missing:
         print("BLOCKED: missing benchmark environment variables: "+", ".join(missing),file=sys.stderr)
         return 2
-    run_id=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]
+    secret_values=collect_secret_values(entries[:a.tenants])\n    run_id=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]
     stop=threading.Event(); lock=threading.Lock(); samples=[]; errors=[]; active=0; peak=0; completed=0
     tenants=entries[:a.tenants]; worker_count=min(a.concurrency,a.max_workers); barrier=threading.Barrier(worker_count+1); measurement_start=[None]
     def worker(worker_id):
@@ -172,7 +189,7 @@ def main():
             entry=tenant_shard[cursor%len(tenant_shard)]; cursor+=1
             try: invoke(entry)
             except Exception as exc:
-                with lock: errors.append({"tenant_id":entry["tenant_id"],"error":str(exc)[:500]})
+                with lock: errors.append({"tenant_id":entry["tenant_id"],"error":sanitize_error(str(exc),secret_values)[:500]})
                 stop.set(); break
         barrier.wait()
         ramp_delay=(worker_id/max(1,worker_count-1))*(a.ramp_interval_ms/1000)
