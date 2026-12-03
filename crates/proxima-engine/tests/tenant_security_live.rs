@@ -165,6 +165,9 @@ async fn live_postgres_tenant_attack_and_load_lab() -> Result<(), Box<dyn std::e
         .unwrap_or_else(|_| "6432".into()).parse()?;
     let concurrency: usize = env::var("PROXIMA_LAB_CONCURRENCY")
         .unwrap_or_else(|_| "25000".into()).parse()?;
+    let ramp_interval_ms: u64 = env::var("PROXIMA_LAB_RAMP_INTERVAL_MS")
+        .unwrap_or_else(|_| "1000".into()).parse()?;
+    let ramp_step = (concurrency / 5).max(1);
     let expected_tenants: usize = env::var("PROXIMA_LAB_TENANTS")
         .unwrap_or_else(|_| meta.tenant_count.to_string()).parse()?;
     let events_path = env::var("PROXIMA_LAB_EVENTS_FILE")?;
@@ -432,6 +435,13 @@ async fn live_postgres_tenant_attack_and_load_lab() -> Result<(), Box<dyn std::e
             if n%1000==0 || n==total { println!("Tenant workload progress: {n}/{total}"); }
             Ok::<(),String>(())
         });
+        let scheduled = index + 1;
+        if scheduled < total && scheduled % ramp_step == 0 && ramp_interval_ms > 0 {
+            println!(
+                "CONCURRENCY RAMP: scheduled {scheduled}/{total} tenant sessions; next stage in {ramp_interval_ms} ms"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(ramp_interval_ms)).await;
+        }
     }
 
     let mut failures=Vec::new();
