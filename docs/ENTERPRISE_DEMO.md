@@ -247,7 +247,7 @@ done
 | MySQL 8 | 3306 | Disposable MySQL upstream service |
 | MySQL gateway | 3307 | Proxima MySQL protocol listener used by the benchmark configuration |
 | MariaDB 11.4 | 3308 | Disposable MariaDB upstream service |
-| MariaDB gateway | 3307 | Proxima MySQL-compatible listener used by the benchmark configuration (start one provider gateway at a time on this default port) |
+| MariaDB gateway | 3309 | Proxima MySQL-compatible listener used by the benchmark configuration |
 | CockroachDB | 26257 | SQL endpoint |
 | CockroachDB profile Engine | 16433 | Proxima integration listener |
 | CockroachDB metrics | 19091 | CockroachDB profile metrics |
@@ -344,7 +344,7 @@ For protocol-gateway providers, tenant connection entries must point to the corr
 | PostgreSQL | Proxima PostgreSQL listener, normally 127.0.0.1:6432 | PostgreSQL wire gateway and signed tenant context |
 | CockroachDB | Proxima PostgreSQL-compatible listener, normally 127.0.0.1:16433 in the local acceptance fixture | PostgreSQL wire compatibility and CockroachDB tenant roles/RLS |
 | MySQL 8 | Proxima MySQL gateway, normally 127.0.0.1:3307 | MySQL protocol gateway |
-| MariaDB | Proxima MySQL-compatible gateway, normally 127.0.0.1:3307 | MySQL-compatible protocol gateway |
+| MariaDB | Proxima MySQL-compatible gateway, normally 127.0.0.1:3309 | MySQL-compatible protocol gateway |
 | MongoDB | Proxima MongoDB gateway, normally 127.0.0.1:27018 | OP_MSG gateway |
 | Redis | Proxima Redis TLS gateway, normally 127.0.0.1:6380 | RESP2 gateway and tenant key namespace |
 | Microsoft SQL Server | Address configured by the SQL Server TDS gateway registry | TDS 7.4 gateway and LOGIN7 tenant/database binding |
@@ -383,8 +383,8 @@ The example file at scripts/provider-bench-config.example.json shows the exact J
 |---|---|
 | PostgreSQL | PROXIMA_BENCH_POSTGRES_DSN_A, PROXIMA_BENCH_POSTGRES_DSN_B |
 | CockroachDB | PROXIMA_BENCH_COCKROACH_DSN_A, PROXIMA_BENCH_COCKROACH_DSN_B |
-| MySQL | PROXIMA_BENCH_MYSQL_HOST, PROXIMA_BENCH_MYSQL_USER_A/B, PROXIMA_BENCH_MYSQL_PASSWORD_A/B, PROXIMA_BENCH_MYSQL_DATABASE_A/B |
-| MariaDB | PROXIMA_BENCH_MARIADB_HOST, PROXIMA_BENCH_MARIADB_USER_A/B, PROXIMA_BENCH_MARIADB_PASSWORD_A/B, PROXIMA_BENCH_MARIADB_DATABASE_A/B |
+| MySQL | PROXIMA_BENCH_MYSQL_HOST, PROXIMA_BENCH_MYSQL_PORT, PROXIMA_BENCH_MYSQL_USER_A/B, PROXIMA_BENCH_MYSQL_PASSWORD_A/B, PROXIMA_BENCH_MYSQL_DATABASE_A/B |
+| MariaDB | PROXIMA_BENCH_MARIADB_HOST, PROXIMA_BENCH_MARIADB_PORT, PROXIMA_BENCH_MARIADB_USER_A/B, PROXIMA_BENCH_MARIADB_PASSWORD_A/B, PROXIMA_BENCH_MARIADB_DATABASE_A/B |
 | MongoDB | PROXIMA_BENCH_MONGODB_URI_A/B, PROXIMA_BENCH_MONGODB_DATABASE_A/B |
 | Redis | PROXIMA_BENCH_REDIS_URL_A/B |
 | Microsoft SQL Server | PROXIMA_BENCH_SQLSERVER_CONNECTION_A/B |
