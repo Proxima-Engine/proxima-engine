@@ -2,3 +2,4 @@
 .env
 pgbouncer-userlist.txt
 pgbouncer-userlist.txt
+verification-results/
