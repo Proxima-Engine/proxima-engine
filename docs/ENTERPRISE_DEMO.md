@@ -332,6 +332,28 @@ python3 -m pip install -r scripts/requirements-provider-bench.txt
 
 The provider profile object is an array of tenant connections. Each entry must contain a unique tenant_id and the credentials or connection details for that tenant. The number of entries must be at least the --tenants value for every selected provider. A tenant entry must use that tenant's own database identity, database, schema, keyspace, Redis ACL identity, IAM principal, API key or search role. Do not duplicate one administrator credential under multiple tenant IDs.
 
+### Connect each profile through its Proxima provider path
+
+For protocol-gateway providers, tenant connection entries must point to the corresponding Proxima Engine listener, not directly to the upstream database. The listener must be running with the same tenant identity registry and TLS settings that the application will use.
+
+| Provider | Benchmark connection target | Path |
+|---|---|---|
+| PostgreSQL | Proxima PostgreSQL listener, normally 127.0.0.1:6432 | PostgreSQL wire gateway and signed tenant context |
+| CockroachDB | Proxima PostgreSQL-compatible listener, normally 127.0.0.1:16433 in the local acceptance fixture | PostgreSQL wire compatibility and CockroachDB tenant roles/RLS |
+| MySQL 8 | Proxima MySQL gateway, normally 127.0.0.1:3307 | MySQL protocol gateway |
+| MariaDB | Proxima MySQL-compatible gateway, normally 127.0.0.1:3307 | MySQL-compatible protocol gateway |
+| MongoDB | Proxima MongoDB gateway, normally 127.0.0.1:27018 | OP_MSG gateway |
+| Redis | Proxima Redis TLS gateway, normally 127.0.0.1:6380 | RESP2 gateway and tenant key namespace |
+| Microsoft SQL Server | Address configured by the SQL Server TDS gateway registry | TDS 7.4 gateway and LOGIN7 tenant/database binding |
+| SQLite | Tenant-specific file path managed by the local Engine runtime | Embedded provider and filesystem boundary |
+| Oracle Database | Tenant-specific Oracle schema identity on the configured Oracle service | Native provider authorization |
+| Amazon DynamoDB | AWS regional endpoint using the tenant IAM profile | Native IAM and LeadingKeys partition authorization |
+| Apache Cassandra | Tenant-specific Cassandra role and keyspace on the configured cluster | Native keyspace and role authorization |
+| Elasticsearch | Secured HTTPS endpoint using the tenant API key/role | Native role, DLS and FLS authorization |
+| OpenSearch | Secured HTTPS endpoint using the tenant role credentials | Security plugin role, DLS and FLS authorization |
+
+The gateway ports above are local defaults, not universal fixed ports. Use the listener address configured on the Engine node. Native provider profiles use their own tenant-scoped provider principals and namespaces as provisioned by the corresponding runtime. Do not replace a gateway address with an upstream database address for a provider whose runtime is configured to enforce access through a gateway.
+
 ### Connection profile fields
 
 | Provider | Required fields per tenant entry | Live operation |
