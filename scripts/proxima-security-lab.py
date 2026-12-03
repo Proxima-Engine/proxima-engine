@@ -4,7 +4,7 @@
 Only observed subprocess output and measured client requests/transactions are recorded.
 No synthetic security events or fabricated latency values are generated.
 """
-import argparse, datetime, html, json, os, pathlib, platform, shutil, statistics
+import argparse, datetime, html, json, math, os, pathlib, platform, shutil, statistics
 import subprocess, sys, time, uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -122,7 +122,7 @@ def main():
             with open(events,"a") as f: f.write(json.dumps({"timestamp_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"kind":"measured_load_summary","provider":"postgresql","result":benchmark})+"\n")
     try: commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True,stderr=subprocess.DEVNULL).strip()
     except Exception: commit=None
-    report={"schema_version":1,"run_id":runid,"finished_at_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"repository":"Proxima-Engine/proxima-engine","commit":commit,"platform":platform.platform(),"python":platform.python_version(),"provider_selection":a.database,"acceptance_exit_code":rc,"acceptance_elapsed_seconds":round(elapsed,3),"acceptance":acceptance,"postgresql_live_lab":postgres_live,"postgresql_benchmark":benchmark,"benchmark_config":{"workers":a.concurrency if a.benchmark else None,"jobs":a.jobs if a.benchmark else None,"duration_seconds":a.duration if a.benchmark else None,"listener_port":a.port},"load_ramp":{"interval_ms":a.ramp_interval_ms,"stages":5}}
+    report={"schema_version":1,"run_id":runid,"finished_at_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"repository":"Proxima-Engine/proxima-engine","commit":commit,"platform":platform.platform(),"python":platform.python_version(),"provider_selection":a.database,"acceptance_exit_code":rc,"acceptance_elapsed_seconds":round(elapsed,3),"acceptance":acceptance,"postgresql_live_lab":postgres_live,"postgresql_benchmark":benchmark,"benchmark_config":{"workers":a.concurrency if a.benchmark else None,"jobs":a.jobs if a.benchmark else None,"duration_seconds":a.duration if a.benchmark else None,"listener_port":a.port},"load_ramp":{"interval_ms":a.ramp_interval_ms,"stage_size":max(1,a.concurrency//5),"stages":max(1,math.ceil(a.tenants/max(1,a.concurrency//5)))}}
     (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
     lines=["# Proxima Engine — Live Tenant Security Lab","",f"- Run: {runid}",f"- Commit: {commit or 'unavailable'}",f"- Provider selection: {a.database}",f"- Acceptance runner: {'PASS' if rc==0 else 'FAIL'} ({elapsed:.2f}s)"]
     if acceptance:
