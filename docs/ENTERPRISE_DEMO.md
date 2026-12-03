@@ -170,7 +170,7 @@ Performance numbers must be interpreted with their workload and provider context
 
 The PostgreSQL profile provisions the configured tenant identity population and opens real PostgreSQL protocol sessions through the Proxima listener and PgBouncer. It records observed request latency distributions, request throughput, peak active sessions and security-event outcomes. The default configuration requests 50,000 tenant identities and up to 25,000 concurrent client sessions. The report records observed concurrency separately from the configured target.
 
-The PostgreSQL profile reports p50, p95 and p99 latency for its measured security scenarios, along with request counts, throughput, observed concurrency and resource samples.
+The PostgreSQL profile reports minimum, mean, p50, p90, p95, p99 and maximum latency for its measured security scenarios, along with request counts, throughput, observed concurrency and resource samples.
 
 ### Other providers
 
