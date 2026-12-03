@@ -172,7 +172,8 @@ def main():
     if missing:
         print("BLOCKED: missing benchmark environment variables: "+", ".join(missing),file=sys.stderr)
         return 2
-    secret_values=collect_secret_values(entries[:a.tenants])\n    run_id=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]
+    secret_values=collect_secret_values(entries[:a.tenants])
+    run_id=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]
     stop=threading.Event(); lock=threading.Lock(); samples=[]; errors=[]; active=0; peak=0; completed=0
     tenants=entries[:a.tenants]; worker_count=min(a.concurrency,a.max_workers); barrier=threading.Barrier(worker_count+1); measurement_start=[None]
     def worker(worker_id):
