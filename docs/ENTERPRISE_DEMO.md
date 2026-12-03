@@ -138,12 +138,12 @@ The workload flags are not tied to a single database. The same values are passed
 
 ## 4. Provider prerequisites and configuration
 
-The runner checks local tools, credentials and ports before executing each profile. Install the clients required by the selected providers.
+The runner checks local tools, credentials and ports before executing each profile. Install the clients required by the selected providers. The benchmark dependency file installs the Python drivers. On Ubuntu, install the native build and ODBC headers needed by those drivers with the system packages listed in the bootstrap section.
 
 | Provider | Local tools / services | Configuration |
 |---|---|---|
 | PostgreSQL | Docker Compose v2, curl, Python 3, Cargo | Uses disposable local PostgreSQL/PgBouncer fixture |
-| MySQL and MariaDB | Docker, mysql, mysqladmin, OpenSSL, Cargo, Python 3 | Disposable MySQL 8 and MariaDB 11.4 fixtures |
+| MySQL 8 | Docker, mysql, mysqladmin, OpenSSL, Cargo, Python 3 | Disposable MySQL 8 fixture and MySQL gateway tenant suite |\n| MariaDB | Docker, mysql, mysqladmin, OpenSSL, Cargo, Python 3 | Disposable MariaDB 11.4 fixture and MariaDB gateway tenant suite |
 | CockroachDB | Docker, psql, timeout, OpenSSL, Python 3, Cargo | Disposable CockroachDB 25.2 secure cluster |
 | MongoDB | Docker, OpenSSL, nc, Cargo, Python 3 | Disposable MongoDB 8 fixture |
 | Redis | Docker, OpenSSL, redis-cli, Cargo, Python 3 | Disposable Redis TLS/ACL fixture |
