@@ -38,6 +38,8 @@ def main():
    if not isinstance(connection,dict): ap.error(f"Row {row_number}: connection_json must be a JSON object")
    missing=[field for field in REQUIRED[provider] if field not in connection or connection[field] in (None,"")]
    if missing: ap.error(f"Row {row_number}: {provider} connection is missing required fields: {', '.join(missing)}")
+   if provider=="elasticsearch" and not (connection.get("api_key") or (connection.get("username") and connection.get("password"))): ap.error(f"Row {row_number}: Elasticsearch requires an API key or username/password")
+   if provider=="opensearch" and not (connection.get("username") and connection.get("password")): ap.error(f"Row {row_number}: OpenSearch requires tenant username/password")
    if "tenant_id" in connection: ap.error(f"Row {row_number}: keep tenant_id in its own CSV column")
    connection["tenant_id"]=tenant_id
    profiles[provider]["tenants"].append(connection)
