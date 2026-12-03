@@ -2,7 +2,7 @@
 
 Use this guide to run the Engine test suite, exercise tenant isolation across PostgreSQL, MySQL, MariaDB, CockroachDB, MongoDB, Redis, SQLite, Oracle, SQL Server's native database-per-tenant profile, Cassandra's keyspace-per-tenant profile, DynamoDB IAM policy helpers and Elasticsearch/OpenSearch native-role policy helpers, verify the Docker image build and PgBouncer transaction-pool separation, inspect runtime endpoints, and validate signed local evidence. Record the exact source commit and toolchain with each result.
 
-## Verification workflow
+## Unified tenant-security acceptance\n\nFor the developer-facing one-command tenant A/B, cross-tenant attack, break-glass and fail-closed workflow across supported providers, use the [Tenant Security Acceptance guide](TENANT_SECURITY_ACCEPTANCE.md) and run `bash scripts/verify-tenant-security.sh` from the repository root. The runner records PASS, FAIL and SKIP separately and writes JSON and Markdown evidence.\n\n## Verification workflow
 
 ```mermaid
 flowchart TD
