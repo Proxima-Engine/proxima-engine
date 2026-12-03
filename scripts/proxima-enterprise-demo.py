@@ -45,7 +45,7 @@ def main():
     if a.no_build: cmd.append("--no-build")
     arc,aelapsed=run(cmd,env,out/"provider-acceptance.log",events,"provider-acceptance")
     reports=list(acceptance_dir.glob("tenant-security-*/report.json"))
-    acceptance=read_json(max(reports,key=lambda p:p.stat().st_mtime)) if reports else {}
+    acceptance=(read_json(max(reports,key=lambda p:p.stat().st_mtime)) or {}) if reports else {}
     suites={x.get("suite"):x for x in acceptance.get("results",[])}
     providers=[]
     for key in selected:
@@ -66,8 +66,9 @@ def main():
         for event_path in live_events:
             with events.open("a",encoding="utf-8") as destination:
                 destination.write(event_path.read_text(encoding="utf-8",errors="replace"))
-        pg={"status":"PASS" if lrc==0 and lr else "FAIL","exit_code":lrc,"elapsed_seconds":round(lelap,3),
-            "report":read_json(max(lr,key=lambda p:p.stat().st_mtime)) if lr else None}
+        live_report=(read_json(max(lr,key=lambda p:p.stat().st_mtime)) or {}) if lr else None
+        pg={"status":"PASS" if lrc==0 and live_report else "FAIL","exit_code":lrc,"elapsed_seconds":round(lelap,3),
+            "report":live_report}
     shared=[x for x in acceptance.get("results",[]) if x.get("suite") in ("engine_build","break_glass_tokens","break_glass_audit")]
     counts={s:sum(x["status"]==s for x in providers) for s in ("PASS","FAIL","BLOCKED","NOT RUN")}
     overall="PASS" if counts["FAIL"]==counts["BLOCKED"]==counts["NOT RUN"]==0 else "INCOMPLETE"
