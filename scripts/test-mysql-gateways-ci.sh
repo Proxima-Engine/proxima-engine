@@ -66,13 +66,19 @@ run_suite() {
  fi
  cleanup
 }
-wait_db 3306 "$MYSQL_ROOT_PASSWORD"
-wait_db 3308 "$MARIADB_ROOT_PASSWORD"
-provision 3306 "$MYSQL_ROOT_PASSWORD"
-provision 3308 "$MARIADB_ROOT_PASSWORD"
 case "$SELECTION" in
-  all) run_suite mysql_gateway_integration 3306; run_suite mariadb_gateway_integration 3308 ;;
-  mysql) run_suite mysql_gateway_integration 3306 ;;
-  mariadb) run_suite mariadb_gateway_integration 3308 ;;
+  all)
+    wait_db 3306 "$MYSQL_ROOT_PASSWORD"; wait_db 3308 "$MARIADB_ROOT_PASSWORD"
+    provision 3306 "$MYSQL_ROOT_PASSWORD"; provision 3308 "$MARIADB_ROOT_PASSWORD"
+    run_suite mysql_gateway_integration 3306; run_suite mariadb_gateway_integration 3308
+    ;;
+  mysql)
+    wait_db 3306 "$MYSQL_ROOT_PASSWORD"; provision 3306 "$MYSQL_ROOT_PASSWORD"
+    run_suite mysql_gateway_integration 3306
+    ;;
+  mariadb)
+    wait_db 3308 "$MARIADB_ROOT_PASSWORD"; provision 3308 "$MARIADB_ROOT_PASSWORD"
+    run_suite mariadb_gateway_integration 3308
+    ;;
   *) echo "Unsupported PROXIMA_MYSQL_GATEWAY_SELECTION: $SELECTION" >&2; exit 2 ;;
 esac
