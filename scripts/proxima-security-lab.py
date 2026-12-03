@@ -34,15 +34,15 @@ def stream(command, env, events, logfile, component):
     def redact(value):
         for secret in sensitive:
             value = value.replace(secret, "[REDACTED]")
-        value = re.sub(r"(?i)(password|passwd|token|secret|api[_-]?key|client_secret)=([^&\\s]+)", r"\\1=[REDACTED]", value)
-        value = re.sub(r"(://[^:/\\s]+:)[^@/\\s]+@", r"\\1[REDACTED]@", value)
+        value = re.sub(r"(?i)(password|passwd|token|secret|api[_-]?key|client_secret)=([^&\s]+)", r"\1=[REDACTED]", value)
+        value = re.sub(r"(://[^:/\s]+:)[^@/\s]+@", r"\1[REDACTED]@", value)
         return value
     with open(logfile, "w", encoding="utf-8", errors="replace") as log, open(events, "a", encoding="utf-8") as event_file:
         proc = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1)
         for raw in proc.stdout:
-            line = redact(raw.rstrip("\\r\\n"))
-            print(line, flush=True); log.write(line + "\\n"); log.flush()
-            event_file.write(json.dumps({"timestamp_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"elapsed_seconds":round(time.monotonic()-started,6),"kind":"observed_process_output","component":component,"line":line}, ensure_ascii=False)+"\\n")
+            line = redact(raw.rstrip("\r\n"))
+            print(line, flush=True); log.write(line + "\n"); log.flush()
+            event_file.write(json.dumps({"timestamp_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"elapsed_seconds":round(time.monotonic()-started,6),"kind":"observed_process_output","component":component,"line":line}, ensure_ascii=False)+"\n")
             event_file.flush()
         code = proc.wait()
     return code, time.monotonic()-started
