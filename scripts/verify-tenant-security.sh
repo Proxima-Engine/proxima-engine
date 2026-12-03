@@ -4,12 +4,6 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# Enterprise demo compatibility aliases.
-if [[ "${1:-}" == "--enterprise-demo" || "${1:-}" == "--lab" || "${1:-}" == "--demo" ]]; then
-  shift
-  command -v python3 >/dev/null 2>&1 || { echo "Python 3 is required for the enterprise demo." >&2; exit 2; }
-  exec python3 scripts/proxima-enterprise-demo.py "$@"
-fi
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 OUTPUT_DIR="${PROXIMA_VERIFY_OUTPUT_DIR:-$ROOT/verification-results}"
 mkdir -p "$OUTPUT_DIR"; chmod 700 "$OUTPUT_DIR" 2>/dev/null || true
