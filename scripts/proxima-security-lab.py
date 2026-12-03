@@ -41,6 +41,7 @@ def main():
     p.add_argument("--database", choices=("all",)+PROVIDERS, default="all")
     p.add_argument("--output-dir", default=str(ROOT/"verification-results"))
     p.add_argument("--no-build", action="store_true")
+    p.add_argument("--keep-resources", action="store_true", help="Keep the owned PostgreSQL Compose project and private fixture directory for inspection.")
     p.add_argument("--benchmark", action="store_true", help="Measure real PostgreSQL transactions against PROXIMA_LAB_BENCH_DSN using PROXIMA_LAB_BENCH_TENANT_TOKEN.")
     p.add_argument("--tenants", type=int, default=50000, help="PostgreSQL live-lab tenant identities (2 or more).")
     p.add_argument("--concurrency", type=int, default=25000, help="Maximum concurrent PostgreSQL client sessions.")
@@ -73,6 +74,7 @@ def main():
         live_env["PROXIMA_LAB_TENANTS"] = str(a.tenants)
         live_env["PROXIMA_LAB_CONCURRENCY"] = str(a.concurrency)
         live_env["PROXIMA_LAB_RAMP_INTERVAL_MS"] = str(a.ramp_interval_ms)
+        if a.keep_resources: live_env["PROXIMA_LAB_KEEP_RESOURCES"] = "1"
         live_env["PROXIMA_LAB_OUTPUT_DIR"] = bash_path(out/"postgres-live")
         live_env["PROXIMA_ENGINE_HOST_PORT"] = str(a.port)
         if a.no_build: live_env["PROXIMA_LAB_NO_BUILD"] = "1"
