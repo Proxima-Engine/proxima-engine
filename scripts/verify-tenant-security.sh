@@ -9,6 +9,9 @@ mkdir -p "$OUTPUT_DIR"; chmod 700 "$OUTPUT_DIR" 2>/dev/null || true
 RUN_DIR="$OUTPUT_DIR/tenant-security-$RUN_ID"
 mkdir -p "$RUN_DIR"; chmod 700 "$RUN_DIR" 2>/dev/null || true
 RESULTS="$RUN_DIR/results.tsv"; : > "$RESULTS"
+OWNED_CONTAINERS=()
+cleanup_owned(){ for container in "${OWNED_CONTAINERS[@]}"; do docker rm -f "$container" >/dev/null 2>&1 || true; done; }
+trap cleanup_owned EXIT
 DATABASE=all; NO_BUILD=0
 usage(){ cat <<'EOF'
 Proxima Engine tenant-security acceptance
@@ -75,22 +78,48 @@ if selected postgres; then
   if port_check postgres "${PROXIMA_ENGINE_HOST_PORT:-6432}" "${PROXIMA_DASHBOARD_HOST_PORT:-9080}" "${PROXIMA_METRICS_HOST_PORT:-9090}" "${PROXIMA_POSTGRES_HOST_PORT:-15432}" "${PROXIMA_PGBOUNCER_HOST_PORT:-16432}"; then run_case postgres "Disposable PostgreSQL/PgBouncer A/B isolation, cross-tenant write and invalid-token tests" bash scripts/test-pgbouncer-pooling.sh; fi
  else skip postgres "Docker Compose v2, curl, Python 3 and Cargo are required." "Install Docker Desktop/Engine and Compose v2."; fi
 fi
+run_mysql_mariadb_fixtures(){
+ MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-proxima-mysql-ci}"
+ MARIADB_ROOT_PASSWORD="${MARIADB_ROOT_PASSWORD:-proxima-mariadb-ci}"
+ export MYSQL_ROOT_PASSWORD MARIADB_ROOT_PASSWORD
+ local mysql_id="proxima-verify-mysql-$RUN_ID" mariadb_id="proxima-verify-mariadb-$RUN_ID" ready=0
+ docker run -d --name "$mysql_id" -p 127.0.0.1:3306:3306 -e MYSQL_ROOT_PASSWORD="$MYSQL_ROOT_PASSWORD" mysql:8.0 >/dev/null || return 1
+ OWNED_CONTAINERS+=("$mysql_id")
+ docker run -d --name "$mariadb_id" -p 127.0.0.1:3308:3306 -e MARIADB_ROOT_PASSWORD="$MARIADB_ROOT_PASSWORD" mariadb:11.4 >/dev/null || return 1
+ OWNED_CONTAINERS+=("$mariadb_id")
+ for attempt in $(seq 1 90); do
+  if mysqladmin --protocol=TCP -h 127.0.0.1 -P 3306 -uroot -p"$MYSQL_ROOT_PASSWORD" ping --silent >/dev/null 2>&1 && mysqladmin --protocol=TCP -h 127.0.0.1 -P 3308 -uroot -p"$MARIADB_ROOT_PASSWORD" ping --silent >/dev/null 2>&1; then ready=1; break; fi
+  sleep 2
+ done
+ if ((ready==0)); then docker logs "$mysql_id" >&2 || true; docker logs "$mariadb_id" >&2 || true; return 1; fi
+ bash scripts/test-mysql-gateways-ci.sh
+}
 if selected mysql_mariadb; then
- if need mysql_mariadb mysql mysqladmin openssl cargo nc; then
-  if nc -z 127.0.0.1 3306 >/dev/null 2>&1 && nc -z 127.0.0.1 3308 >/dev/null 2>&1; then
-   run_case mysql_mariadb "MySQL 8 and MariaDB 11.4 gateway isolation suites" bash scripts/test-mysql-gateways-ci.sh
-  else skip mysql_mariadb "Disposable MySQL and MariaDB services must be reachable on 127.0.0.1:3306 and :3308." "Start isolated provider fixtures; do not use production databases."; fi
- else skip mysql_mariadb "mysql, mysqladmin, nc, OpenSSL and Cargo are required." "Install the provider client tools."; fi
+ if docker_ready && need mysql_mariadb mysql mysqladmin openssl cargo; then
+  if port_check mysql_mariadb 3306 3308; then run_case mysql_mariadb "Disposable MySQL 8 and MariaDB 11.4 gateway tenant isolation" run_mysql_mariadb_fixtures; fi
+ else skip mysql_mariadb "Docker Compose, mysql client, mysqladmin, OpenSSL and Cargo are required." "Install Docker and the provider client tools."; fi
 fi
 if selected cockroach; then
  if docker_ready && need cockroach psql timeout openssl python3 cargo; then
   if port_check cockroach 26257 16433 19091; then run_case cockroach "Disposable CockroachDB 25.2 tenant isolation" bash scripts/test-cockroachdb-tenant-isolation-ci.sh; fi
  else skip cockroach "Docker Compose, psql, timeout, OpenSSL, Python 3 and Cargo are required." "Install the local prerequisites."; fi
 fi
+run_mongodb_fixture(){
+ local mongo_id="proxima-verify-mongodb-$RUN_ID" ready=0
+ docker run -d --name "$mongo_id" -p 127.0.0.1:27017:27017 -e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD=proxima-mongo-ci mongo:8 --bind_ip_all >/dev/null || return 1
+ OWNED_CONTAINERS+=("$mongo_id")
+ for attempt in $(seq 1 90); do
+  if docker exec "$mongo_id" mongosh --quiet -u root -p proxima-mongo-ci --authenticationDatabase admin --eval 'db.adminCommand({ping:1})' >/dev/null 2>&1; then ready=1; break; fi
+  sleep 2
+ done
+ if ((ready==0)); then docker logs "$mongo_id" >&2 || true; return 1; fi
+ export PROXIMA_MONGODB_TEST_URI="mongodb://root:proxima-mongo-ci@127.0.0.1:27017/admin?authSource=admin&directConnection=true"
+ bash scripts/test-mongodb-tenant-isolation-ci.sh
+}
 if selected mongodb; then
- if [[ -n "${PROXIMA_MONGODB_TEST_URI:-}" ]] && need mongodb openssl nc cargo; then
-  if port_check mongodb 27017 27018; then run_case mongodb "MongoDB gateway tenant isolation against the configured disposable test service" bash scripts/test-mongodb-tenant-isolation-ci.sh; fi
- else skip mongodb "Set PROXIMA_MONGODB_TEST_URI; OpenSSL, nc and Cargo are required." "See docs/QUICKSTART-MONGODB.md and use a dedicated test deployment."; fi
+ if docker_ready && need mongodb openssl nc cargo; then
+  if port_check mongodb 27017 27018; then run_case mongodb "Disposable MongoDB 8 gateway tenant isolation" run_mongodb_fixture; fi
+ else skip mongodb "Docker Compose, OpenSSL, nc and Cargo are required." "Install Docker and the local provider tools."; fi
 fi
 if selected redis; then
  if docker_ready && need redis openssl redis-cli cargo; then
