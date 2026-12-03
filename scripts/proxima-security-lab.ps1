@@ -9,6 +9,7 @@ param(
     [int]$Concurrency = 25000,
     [int]$Jobs = 0,
     [int]$Duration = 60,
+    [int]$RampIntervalMs = 1000,
     [int]$Port = 0
 )
 $ErrorActionPreference = 'Stop'
@@ -17,7 +18,7 @@ if ($Port -le 0) {
     if ($env:PROXIMA_ENGINE_HOST_PORT) { $Port = [int]$env:PROXIMA_ENGINE_HOST_PORT }
 }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$cliArgs = @('--database', $Database, '--tenants', [string]$Tenants, '--concurrency', [string]$Concurrency, '--duration', [string]$Duration, '--port', [string]$Port)
+$cliArgs = @('--database', $Database, '--tenants', [string]$Tenants, '--concurrency', [string]$Concurrency, '--duration', [string]$Duration, '--ramp-interval-ms', [string]$RampIntervalMs, '--port', [string]$Port)
 if ($Jobs -gt 0) { $cliArgs += @('--jobs', [string]$Jobs) }
 if ($OutputDirectory) { $cliArgs += @('--output-dir', $OutputDirectory) }
 if ($NoBuild) { $cliArgs += '--no-build' }
