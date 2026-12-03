@@ -160,7 +160,9 @@ def main():
     tenants=entries[:a.tenants]; worker_count=min(a.concurrency,a.max_workers); barrier=threading.Barrier(worker_count+1); measurement_start=[None]
     def worker(worker_id):
         nonlocal active,peak,completed
-        tenant_shard=tenants[worker_id::worker_count]\n        if not tenant_shard: tenant_shard=[tenants[worker_id%len(tenants)]]\n        cursor=0; clients={}
+        tenant_shard=tenants[worker_id::worker_count]
+        if not tenant_shard: tenant_shard=[tenants[worker_id%len(tenants)]]
+        cursor=0; clients={}
         def invoke(entry):
             key=entry["tenant_id"]
             if key not in clients: clients[key]=make_probe(a.provider,entry)
@@ -177,7 +179,7 @@ def main():
         if ramp_delay: time.sleep(ramp_delay)
         deadline=measurement_start[0]+a.duration_seconds
         while not stop.is_set() and time.monotonic()<deadline:
-            entry=tenants[cursor%len(tenants)]; cursor+=1
+            entry=tenant_shard[cursor%len(tenant_shard)]; cursor+=1
             with lock: active+=1; peak=max(peak,active)
             started=time.perf_counter()
             try:
