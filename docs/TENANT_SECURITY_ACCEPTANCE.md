@@ -62,7 +62,7 @@ Use --no-build only when the required binaries have already been built from the 
 
 ## Security scenarios
 
-The shared tenant-module tests cover signed tenant context, tampered and expired token rejection, tenant identifier validation, assigned-tenant enforcement, break-glass tenant binding, the emergency-token lifetime limit and one-time nonce/replay protection.
+The shared tenant-module tests cover signed tenant context, tampered and expired token rejection, tenant identifier validation, assigned-tenant enforcement, break-glass tenant binding, the emergency-token lifetime limit and one-time nonce/replay protection. A separate audit-outbox unit suite verifies that emergency-use events are durably written and remain pending until acknowledged. The runtime rejects an emergency session if the durable local audit write fails.
 
 The PostgreSQL acceptance suite exercises tenant-local reads, cross-tenant read filtering, cross-tenant write rejection and invalid tenant-token rejection through the Engine/PgBouncer path.
 
@@ -73,7 +73,7 @@ Provider suites then exercise the relevant native boundary: row-level security, 
 | Provider | Existing suite invoked | Fixture and prerequisites |
 |---|---|---|
 | PostgreSQL | scripts/test-pgbouncer-pooling.sh | Starts isolated PostgreSQL/PgBouncer/Engine Compose stack. Uses configurable host ports PROXIMA_ENGINE_HOST_PORT (6432), PROXIMA_METRICS_HOST_PORT (9090), PROXIMA_DASHBOARD_HOST_PORT (9080), PROXIMA_PGBOUNCER_HOST_PORT (16432) and PROXIMA_POSTGRES_HOST_PORT (15432) by default. The Compose project name is unique per run; set PROXIMA_PGBOUNCER_PROJECT to override it. |
-| MySQL and MariaDB | scripts/test-mysql-gateways-ci.sh | Requires disposable MySQL at 127.0.0.1:3306 and MariaDB at 127.0.0.1:3308, their configured root passwords, mysql client tools and built gateway binaries. |
+| MySQL and MariaDB | scripts/test-mysql-gateways-ci.sh | Requires disposable MySQL at 127.0.0.1:3306 and MariaDB at 127.0.0.1:3308, their configured root passwords, mysql client tools, nc and built gateway binaries. |
 | CockroachDB | scripts/test-cockroachdb-tenant-isolation-ci.sh | Starts CockroachDB 25.2; uses host networking and ports 26257, 16433 and 19091. Requires Docker, psql, timeout, OpenSSL and built Engine binary. |
 | MongoDB | scripts/test-mongodb-tenant-isolation-ci.sh | Requires a dedicated disposable MongoDB service and PROXIMA_MONGODB_TEST_URI. Current fixture expects upstream 27017 and gateway 27018. Requires nc and OpenSSL. |
 | Redis | scripts/test-redis-tenant-gateway-ci.sh | Starts Redis 7.4 with TLS and ACLs. Uses ports 6380 and 6389. Requires Docker, redis-cli and OpenSSL. |
@@ -159,7 +159,7 @@ Use a dedicated HTTPS cluster with the OpenSearch Security plugin enabled.
 
 ## Ports and configuration boundaries
 
-The orchestrator does not reserve ports globally or silently rewrite provider configuration. It checks known fixed ports before starting suites that bind them. The PostgreSQL Compose fixture supports PROXIMA_POSTGRES_HOST_PORT, PROXIMA_ENGINE_HOST_PORT, PROXIMA_METRICS_HOST_PORT, PROXIMA_DASHBOARD_HOST_PORT and PROXIMA_PGBOUNCER_HOST_PORT. Other existing provider scripts currently declare their own ports; see the matrix before running concurrent stacks. Run one provider suite at a time and do not stop services you do not own.
+The orchestrator does not reserve ports globally or silently rewrite provider configuration. It checks known fixed ports before starting suites that bind them. The PostgreSQL Compose fixture supports PROXIMA_POSTGRES_HOST_PORT, PROXIMA_ENGINE_HOST_PORT, PROXIMA_METRICS_HOST_PORT, PROXIMA_DASHBOARD_HOST_PORT and PROXIMA_PGBOUNCER_HOST_PORT. Its Compose project name is unique per run and can be overridden with PROXIMA_PGBOUNCER_PROJECT. Other existing provider scripts currently declare their own ports; see the matrix before running concurrent stacks. Run one provider suite at a time and do not stop services you do not own.
 
 ## Reports and evidence
 
