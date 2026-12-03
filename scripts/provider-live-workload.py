@@ -204,7 +204,7 @@ def main():
     stop=threading.Event(); lock=threading.Lock(); samples=[]; errors=[]; active_workers=0; peak_workers=0; in_flight=0; peak_in_flight=0; completed=0; exercised=set()
     tenants=entries[:a.tenants]; worker_count=min(a.concurrency,a.max_workers); ready_barrier=threading.Barrier(worker_count+1); measurement_start=[None]
     def worker(worker_id):
-        nonlocal active,peak,completed
+        nonlocal active_workers,peak_workers,in_flight,peak_in_flight,completed
         tenant_shard=tenants[worker_id::worker_count]
         if not tenant_shard: tenant_shard=[tenants[worker_id%len(tenants)]]
         cursor=0; clients={}
