@@ -80,6 +80,11 @@ def main():
     print("Provider results come from the existing real provider acceptance suites. SKIP is not PASS.")
     print("This local command does not invoke GitHub Actions.")
     postgres_live = None
+    cmd=["bash","scripts/verify-tenant-security.sh","--database",a.database,"--output-dir",bash_path(out/"acceptance")]
+    if a.no_build: cmd.append("--no-build")
+    rc,elapsed=stream(cmd,env,events,out/"acceptance-live.log","acceptance")
+    reports=list((out/"acceptance").glob("tenant-security-*/report.json"))
+    acceptance=json.loads(max(reports,key=lambda x:x.stat().st_mtime).read_text()) if reports else None
     if a.database in ("all", "postgres"):
         live_env = env.copy()
         live_env["PROXIMA_LAB_TENANTS"] = str(a.tenants)
@@ -101,12 +106,6 @@ def main():
                 for event_file in live_events:
                     destination.write(event_file.read_text(encoding="utf-8", errors="replace"))
         postgres_live = {"exit_code":live_rc,"elapsed_seconds":round(live_elapsed,3),"report":live_report}
-    cmd=["bash","scripts/verify-tenant-security.sh","--database",a.database,"--output-dir",bash_path(out/"acceptance")]
-    if a.no_build: cmd.append("--no-build")
-    rc,elapsed=stream(cmd,env,events,out/"acceptance-live.log","acceptance")
-    reports=list((out/"acceptance").glob("tenant-security-*/report.json"))
-    acceptance=json.loads(max(reports,key=lambda x:x.stat().st_mtime).read_text()) if reports else None
-    benchmark=None
     if a.benchmark:
         dsn=os.environ.get("PROXIMA_LAB_BENCH_DSN","")
         token=os.environ.get("PROXIMA_LAB_BENCH_TENANT_TOKEN","")
