@@ -42,12 +42,12 @@ Every event shown in the terminal or written to JSONL must be derived from a rea
 
 Each event should include:
 
-- UTC timestamp and monotonic elapsed time.
-- Run ID, provider, runtime/gateway, tenant principal, target tenant, operation, and scenario.
+- Unix timestamp in milliseconds and run ID.
+- Provider, scenario, tenant principal, target tenant, and operation.
 - Request correlation ID.
-- Actual outcome: ALLOWED, DENIED, ERROR, or INCONCLUSIVE.
-- Observed protocol/provider error code and sanitized message when available.
-- Request latency in milliseconds.
+- Actual outcome: ALLOWED, DENIED, FILTERED, ERROR, or UNEXPECTED_ALLOW/UNEXPECTED_DENIAL.
+- Observed PostgreSQL SQLSTATE or authentication error text when available.
+- Measured request latency in milliseconds.
 - Whether the scenario's expected outcome was met.
 
 Secrets, bearer tokens, passwords, private keys, raw customer data, and credential-bearing connection strings must never appear in event output.
