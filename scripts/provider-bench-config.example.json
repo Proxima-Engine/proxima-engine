@@ -9,11 +9,11 @@
   ]},
   "mysql": {"tenants": [
     {"tenant_id": "tenant-a", "host": "${PROXIMA_BENCH_MYSQL_HOST}", "port": 3307, "username": "${PROXIMA_BENCH_MYSQL_USER_A}", "password": "${PROXIMA_BENCH_MYSQL_PASSWORD_A}", "database": "${PROXIMA_BENCH_MYSQL_DATABASE_A}"},
-    {"tenant_id": "tenant-b", "host": "${PROXIMA_BENCH_MYSQL_HOST}", "port": 3306, "username": "${PROXIMA_BENCH_MYSQL_USER_B}", "password": "${PROXIMA_BENCH_MYSQL_PASSWORD_B}", "database": "${PROXIMA_BENCH_MYSQL_DATABASE_B}"}
+    {"tenant_id": "tenant-b", "host": "${PROXIMA_BENCH_MYSQL_HOST}", "port": 3307, "username": "${PROXIMA_BENCH_MYSQL_USER_B}", "password": "${PROXIMA_BENCH_MYSQL_PASSWORD_B}", "database": "${PROXIMA_BENCH_MYSQL_DATABASE_B}"}
   ]},
   "mariadb": {"tenants": [
-    {"tenant_id": "tenant-a", "host": "${PROXIMA_BENCH_MARIADB_HOST}", "port": 3306, "username": "${PROXIMA_BENCH_MARIADB_USER_A}", "password": "${PROXIMA_BENCH_MARIADB_PASSWORD_A}", "database": "${PROXIMA_BENCH_MARIADB_DATABASE_A}"},
-    {"tenant_id": "tenant-b", "host": "${PROXIMA_BENCH_MARIADB_HOST}", "port": 3306, "username": "${PROXIMA_BENCH_MARIADB_USER_B}", "password": "${PROXIMA_BENCH_MARIADB_PASSWORD_B}", "database": "${PROXIMA_BENCH_MARIADB_DATABASE_B}"}
+    {"tenant_id": "tenant-a", "host": "${PROXIMA_BENCH_MARIADB_HOST}", "port": 3307, "username": "${PROXIMA_BENCH_MARIADB_USER_A}", "password": "${PROXIMA_BENCH_MARIADB_PASSWORD_A}", "database": "${PROXIMA_BENCH_MARIADB_DATABASE_A}"},
+    {"tenant_id": "tenant-b", "host": "${PROXIMA_BENCH_MARIADB_HOST}", "port": 3307, "username": "${PROXIMA_BENCH_MARIADB_USER_B}", "password": "${PROXIMA_BENCH_MARIADB_PASSWORD_B}", "database": "${PROXIMA_BENCH_MARIADB_DATABASE_B}"}
   ]},
   "mongodb": {"tenants": [
     {"tenant_id": "tenant-a", "uri": "${PROXIMA_BENCH_MONGODB_URI_A}", "database": "${PROXIMA_BENCH_MONGODB_DATABASE_A}", "collection": "records"},
@@ -48,7 +48,7 @@
     {"tenant_id": "tenant-b", "url": "${PROXIMA_BENCH_ELASTICSEARCH_URL}", "api_key": "${PROXIMA_BENCH_ELASTICSEARCH_API_KEY_B}", "index": "tenant-b-bench", "query": {"term": {"tenant_id": "tenant-b"}}}
   ]},
   "opensearch": {"tenants": [
-    {"tenant_id": "tenant-a", "url": "${PROXIMA_BENCH_OPENSEARCH_URL}", "username": "${PROXIMA_BENCH_OPENSEARCH_USER_A}", "password": "${PROXIMA_BENCH_OPENSEARCH_PASSWORD_A}", "use_ssl": true, "verify_certs": true, "ca_certs": "${PROXIMA_BENCH_OPENSEARCH_CA_FILE}", "index": "tenant-b-bench", "query": {"term": {"tenant_id": "tenant-b"}}, "index": "tenant-a-bench", "query": {"term": {"tenant_id": "tenant-a"}}},
-    {"tenant_id": "tenant-b", "url": "${PROXIMA_BENCH_OPENSEARCH_URL}", "username": "${PROXIMA_BENCH_OPENSEARCH_USER_B}", "password": "${PROXIMA_BENCH_OPENSEARCH_PASSWORD_B}", "use_ssl": true, "verify_certs": true, "ca_certs": "${PROXIMA_BENCH_OPENSEARCH_CA_FILE}"}
+    {"tenant_id": "tenant-a", "url": "${PROXIMA_BENCH_OPENSEARCH_URL}", "username": "${PROXIMA_BENCH_OPENSEARCH_USER_A}", "password": "${PROXIMA_BENCH_OPENSEARCH_PASSWORD_A}", "use_ssl": true, "verify_certs": true, "ca_certs": "${PROXIMA_BENCH_OPENSEARCH_CA_FILE}", "index": "tenant-a-bench", "query": {"term": {"tenant_id": "tenant-a"}}},
+    {"tenant_id": "tenant-b", "url": "${PROXIMA_BENCH_OPENSEARCH_URL}", "username": "${PROXIMA_BENCH_OPENSEARCH_USER_B}", "password": "${PROXIMA_BENCH_OPENSEARCH_PASSWORD_B}", "use_ssl": true, "verify_certs": true, "ca_certs": "${PROXIMA_BENCH_OPENSEARCH_CA_FILE}", "index": "tenant-b-bench", "query": {"term": {"tenant_id": "tenant-b"}}}
   ]}
 }
