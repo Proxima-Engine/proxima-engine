@@ -4,6 +4,7 @@ param(
     [string]$Database = 'all',
     [string]$OutputDirectory = '',
     [switch]$NoBuild,
+    [switch]$KeepResources,
     [switch]$Benchmark,
     [int]$Tenants = 50000,
     [int]$Concurrency = 25000,
@@ -22,6 +23,7 @@ $cliArgs = @('--database', $Database, '--tenants', [string]$Tenants, '--concurre
 if ($Jobs -gt 0) { $cliArgs += @('--jobs', [string]$Jobs) }
 if ($OutputDirectory) { $cliArgs += @('--output-dir', $OutputDirectory) }
 if ($NoBuild) { $cliArgs += '--no-build' }
+if ($KeepResources) { $cliArgs += '--keep-resources' }
 if ($Benchmark) { $cliArgs += '--benchmark' }
 
 # Prefer WSL so the exact same Bash/Python implementation runs on Windows 11.
