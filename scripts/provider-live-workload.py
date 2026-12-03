@@ -202,11 +202,13 @@ def main():
     secret_values=collect_secret_values(entries[:a.tenants])
     run_id=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]
     stop=threading.Event(); lock=threading.Lock(); samples=[]; errors=[]; active_workers=0; peak_workers=0; in_flight=0; peak_in_flight=0; completed=0; exercised=set()
-    tenants=entries[:a.tenants]; worker_count=min(a.concurrency,a.max_workers); measurement_start=[None]
+    tenants=entries[:a.tenants]; requested_worker_limit=min(a.concurrency,a.max_workers); worker_count=0
+    measurement_start=[None]; start_gate=threading.Event(); ready_barrier=None; startup_error=None
     def mark_measurement_start(): measurement_start[0]=time.monotonic()
-    ready_barrier=threading.Barrier(worker_count+1,action=mark_measurement_start)
     def worker(worker_id):
         nonlocal active_workers,peak_workers,in_flight,peak_in_flight,completed
+        start_gate.wait()
+        if stop.is_set(): return
         tenant_shard=tenants[worker_id::worker_count]
         if not tenant_shard: tenant_shard=[tenants[worker_id%len(tenants)]]
         cursor=0; clients={}
@@ -256,13 +258,33 @@ def main():
             try: close()
             except Exception: pass
     start_wall=dt.datetime.now(dt.timezone.utc).isoformat()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as pool:
-        futures=[pool.submit(worker,i) for i in range(worker_count)]
-        ready_barrier.wait()
-        for future in futures: future.result()
-    elapsed=max(0.000001,time.monotonic()-measurement_start[0])
-    status="FAIL" if errors or not samples else ("PASS" if worker_count==a.concurrency and len(exercised)==a.tenants and peak_workers==worker_count else "INCOMPLETE")
-    report={"schema_version":2,"run_id":run_id,"provider":a.provider,"provider_name":NAMES[a.provider],"status":status,"started_at_utc":start_wall,"finished_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"host":{"platform":platform.platform(),"cpu_count":os.cpu_count()},"workload":{"tenant_population_requested":a.tenants,"tenant_identities_configured":len(tenants),"tenant_identities_exercised":len(exercised),"configured_concurrency":a.concurrency,"effective_worker_limit":worker_count,"peak_observed_concurrency":peak_workers,"peak_observed_in_flight_requests":peak_in_flight,"warmup_seconds":a.warmup_seconds,"measurement_duration_seconds":round(elapsed,4),"ramp_interval_ms":a.ramp_interval_ms,"operation":"tenant-scoped provider-native read with returned tenant identity verification","completed_requests":completed,"failed_requests":len(errors),"requests_per_second":round(completed/elapsed,4)},"latency_ms":{"samples":len(samples),"min":round(min(samples),4) if samples else None,"mean":round(statistics.fmean(samples),4) if samples else None,"p50":percentile(samples,.50),"p90":percentile(samples,.90),"p95":percentile(samples,.95),"p99":percentile(samples,.99),"max":round(max(samples),4) if samples else None},"errors":errors[:100]}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=requested_worker_limit) as pool:
+        futures=[]
+        try:
+            for worker_id in range(requested_worker_limit):
+                futures.append(pool.submit(worker,worker_id))
+        except RuntimeError as exc:
+            startup_error=sanitize_error(str(exc),secret_values)[:500]
+            stop.set()
+            start_gate.set()
+            for future in futures:
+                try: future.result()
+                except Exception: pass
+        else:
+            worker_count=len(futures)
+            ready_barrier=threading.Barrier(worker_count+1,action=mark_measurement_start)
+            start_gate.set()
+            ready_barrier.wait()
+            for future in futures:
+                try: future.result()
+                except Exception as exc:
+                    with lock: errors.append({"tenant_id":None,"error":sanitize_error(str(exc),secret_values)[:500]})
+    elapsed=max(0.000001,time.monotonic()-(measurement_start[0] if measurement_start[0] is not None else time.monotonic()))
+    if errors: status="FAIL"
+    elif startup_error or not samples: status="INCOMPLETE"
+    elif worker_count!=a.concurrency or len(exercised)!=a.tenants or peak_workers!=worker_count: status="INCOMPLETE"
+    else: status="PASS"
+    report={"schema_version":2,"run_id":run_id,"provider":a.provider,"provider_name":NAMES[a.provider],"status":status,"started_at_utc":start_wall,"finished_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"host":{"platform":platform.platform(),"cpu_count":os.cpu_count()},"workload":{"tenant_population_requested":a.tenants,"tenant_identities_configured":len(tenants),"tenant_identities_exercised":len(exercised),"configured_concurrency":a.concurrency,"requested_worker_limit":requested_worker_limit,"effective_worker_limit":worker_count,"peak_observed_concurrency":peak_workers,"peak_observed_in_flight_requests":peak_in_flight,"warmup_seconds":a.warmup_seconds,"measurement_duration_seconds":round(elapsed,4),"ramp_interval_ms":a.ramp_interval_ms,"operation":"tenant-scoped provider-native read with returned tenant identity verification","completed_requests":completed,"failed_requests":len(errors),"requests_per_second":round(completed/elapsed,4)},"latency_ms":{"samples":len(samples),"min":round(min(samples),4) if samples else None,"mean":round(statistics.fmean(samples),4) if samples else None,"p50":percentile(samples,.50),"p90":percentile(samples,.90),"p95":percentile(samples,.95),"p99":percentile(samples,.99),"max":round(max(samples),4) if samples else None},"startup_error":startup_error,"errors":errors[:100]}
     path=pathlib.Path(a.output); path.parent.mkdir(parents=True,exist_ok=True); path.write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))
     return 0 if status=="PASS" else (2 if status=="INCOMPLETE" else 1)
