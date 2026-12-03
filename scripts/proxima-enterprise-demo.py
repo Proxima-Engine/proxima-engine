@@ -4,7 +4,7 @@ import argparse, datetime as dt, html, json, os, pathlib, platform, re, subproce
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 PROVIDERS=("postgres","mysql","mariadb","cockroach","mongodb","redis","sqlserver","sqlite","oracle","dynamodb","cassandra","elasticsearch","opensearch")
 NAMES={"postgres":"PostgreSQL","mysql":"MySQL 8","mariadb":"MariaDB","cockroach":"CockroachDB","mongodb":"MongoDB","redis":"Redis","sqlserver":"Microsoft SQL Server","sqlite":"SQLite","oracle":"Oracle Database","dynamodb":"Amazon DynamoDB","cassandra":"Apache Cassandra","elasticsearch":"Elasticsearch","opensearch":"OpenSearch"}
-SUITES={"postgres":"postgres","mysql":"mysql_mariadb","mariadb":"mysql_mariadb","cockroach":"cockroach","mongodb":"mongodb","redis":"redis","sqlserver":"sqlserver","sqlite":"sqlite","oracle":"oracle","dynamodb":"dynamodb","cassandra":"cassandra","elasticsearch":"elasticsearch","opensearch":"opensearch"}
+SUITES={"postgres":"postgres","mysql":"mysql","mariadb":"mariadb","cockroach":"cockroach","mongodb":"mongodb","redis":"redis","sqlserver":"sqlserver","sqlite":"sqlite","oracle":"oracle","dynamodb":"dynamodb","cassandra":"cassandra","elasticsearch":"elasticsearch","opensearch":"opensearch"}
 def redact(s,env):
     for v in sorted({v for k,v in env.items() if v and re.search(r"(PASS|TOKEN|SECRET|PRIVATE|API_KEY|CREDENTIAL)",k,re.I)},key=len,reverse=True): s=s.replace(v,"[REDACTED]")
     s=re.sub(r"(?i)(password|passwd|token|secret|api[_-]?key|client_secret)=([^&\s]+)",r"\1=[REDACTED]",s)
