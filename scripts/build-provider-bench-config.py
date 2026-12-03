@@ -5,13 +5,13 @@ import argparse, csv, json, os, pathlib, sys, tempfile
 PROVIDERS=("postgres","mysql","mariadb","cockroach","mongodb","redis","sqlserver","sqlite","oracle","dynamodb","cassandra","elasticsearch","opensearch")
 IDENTITY_FIELD={"postgres":"dsn","cockroach":"dsn","mysql":"username","mariadb":"username","mongodb":"uri","redis":"url","sqlserver":"connection_string","sqlite":"path","oracle":"username","dynamodb":"profile","cassandra":"username","elasticsearch":"api_key","opensearch":"username"}
 REQUIRED={
- "postgres":("dsn",),"cockroach":("dsn",),
- "mysql":("host","username","password"),"mariadb":("host","username","password"),
+ "postgres":("dsn","query"),"cockroach":("dsn","query"),
+ "mysql":("host","username","password","query"),"mariadb":("host","username","password","query"),
  "mongodb":("uri","database","collection"),"redis":("url","probe_key"),
- "sqlserver":("connection_string",),"sqlite":("path",),
- "oracle":("username","password","dsn"),"dynamodb":("profile","region","table","key"),
+ "sqlserver":("connection_string","query"),"sqlite":("path","query"),
+ "oracle":("username","password","dsn","query"),"dynamodb":("profile","region","table","key"),
  "cassandra":("username","password","keyspace","probe_query"),
- "elasticsearch":("url","index"),"opensearch":("url","username","password","index")
+ "elasticsearch":("url","index","query"),"opensearch":("url","username","password","index","query")
 }
 def main():
  ap=argparse.ArgumentParser(description="Build the private benchmark JSON from exported tenant connection records.")
