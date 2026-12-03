@@ -18,7 +18,9 @@ The demo mode accepts configuration for:
 
 - Tenant population: default 50,000, configurable with --tenants (subject to PostgreSQL role-name and host-resource limits).
 - Concurrent PostgreSQL client sessions: default 25,000, configurable with --concurrency.
+- Session launch ramp: configurable with --ramp-interval-ms (default 1,000 ms between batches; set 0 to disable the delay).
 - Provider selection: all or one provider with --database.
+- Resource retention: --keep-resources preserves the owned PostgreSQL Compose project and private fixture directory for inspection; otherwise resources are removed on exit.
 - Listener and disposable service ports: configurable through PROXIMA_*_HOST_PORT environment variables, with collision checks.
 - Output directory: configurable with --output-dir.
 - Provider-native external prerequisites and credentials are handled by the existing acceptance runner.
@@ -222,6 +224,7 @@ Windows PowerShell 5.1 or PowerShell 7:
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/proxima-security-lab.ps1
 pwsh -NoProfile -File scripts/proxima-security-lab.ps1 -Database postgres -Tenants 5000 -Concurrency 500
+pwsh -NoProfile -File scripts/proxima-security-lab.ps1 -Database postgres -Tenants 5000 -Concurrency 500 -KeepResources
 ```
 
 For a 25,000-session Linux/WSL run, set the host descriptor limit high enough before launch, for example ulimit -n 65536. The runner checks the active shell limit and refuses to start the high-concurrency profile if it is too low. Reduce concurrency for smaller machines.
@@ -230,4 +233,4 @@ For a 25,000-session Linux/WSL run, set the host descriptor limit high enough be
 
 The high-scale PostgreSQL profile writes events.jsonl, metrics.json, live-test.log, resource-samples.csv, report.md, report.json, copied break-glass audit event records, and break-glass-audit-count.txt under its run directory. The top-level demo writes an aggregate events.jsonl, full acceptance output, Markdown/HTML/JSON reports, and provider suite evidence. Generated signing tokens, tenant passwords, and the 50,000-entry PgBouncer auth file remain in a private temporary directory outside the repository and are removed when the owned Compose project is stopped.
 
-The runner checks configured host ports before starting, uses a unique Compose project name, and removes only that project's containers and volumes. It does not invoke GitHub Actions.
+The runner checks configured host ports (including duplicate port assignments) before starting, uses a unique Compose project name, and removes only that project's containers and volumes. A run-scoped signing key is generated for each disposable fixture; the developer's persistent .proxima-dev configuration is not read or changed. Streamed provider logs are redacted for common credential values and password/token/secret fields. It does not invoke GitHub Actions.
