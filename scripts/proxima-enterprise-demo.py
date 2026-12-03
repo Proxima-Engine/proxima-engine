@@ -94,8 +94,8 @@ def main():
         lines += ["","## PostgreSQL live workload",f"- Status: **{pg['status']}**",f"- Tenant population: {pr.get('tenant_population')}",
           f"- Configured concurrent sessions: {pr.get('concurrent_client_session_limit')}",f"- Peak observed sessions: {m.get('peak_concurrent_sessions')}",
           f"- Requests observed: {m.get('requests_observed')}",f"- Throughput: {m.get('requests_per_second')} requests/s",
-          f"- Durable break-glass audit events: {pr.get('break_glass_audit_events')}","","| Scenario | Samples | p50 ms | p95 ms | p99 ms |","|---|---:|---:|---:|---:|"]
-        for name,d in m.get("security_event_distributions",{}).items(): lines.append(f"| {name} | {d.get('samples')} | {d.get('p50_ms')} | {d.get('p95_ms')} | {d.get('p99_ms')} |")
+          f"- Durable break-glass audit events: {pr.get('break_glass_audit_events')}","","| Scenario | Samples | p50 ms | p90 ms | p95 ms | p99 ms | max ms |","|---|---:|---:|---:|---:|"]
+        for name,d in m.get("security_event_distributions",{}).items(): lines.append(f"| {name} | {d.get('samples')} | {d.get('p50_ms')} | {d.get('p90_ms')} | {d.get('p95_ms')} | {d.get('p99_ms')} | {d.get('max_ms')} |")
     lines += ["","## Measurement coverage","",
       "- PostgreSQL: live Engine request latency, throughput and observed concurrency are measured by its live workload.",
       "- Other providers: the current provider suites report security assertions and suite duration. Suite duration is not query latency.",
@@ -109,9 +109,9 @@ def main():
     perf=""
     if pg:
         metrics=(pg.get("report") or {}).get("metrics",{})
-        perf="<h2>PostgreSQL live workload</h2><p>Requests: "+html.escape(str(metrics.get("requests_observed")))+" · Throughput: "+html.escape(str(metrics.get("requests_per_second")))+" requests/s · Peak concurrent sessions: "+html.escape(str(metrics.get("peak_concurrent_sessions")))+"</p><table><thead><tr><th>Scenario</th><th>Samples</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th></tr></thead><tbody>"
+        perf="<h2>PostgreSQL live workload</h2><p>Requests: "+html.escape(str(metrics.get("requests_observed")))+" · Throughput: "+html.escape(str(metrics.get("requests_per_second")))+" requests/s · Peak concurrent sessions: "+html.escape(str(metrics.get("peak_concurrent_sessions")))+"</p><table><thead><tr><th>Scenario</th><th>Samples</th><th>p50 ms</th><th>p90 ms</th><th>p95 ms</th><th>p99 ms</th><th>max ms</th></tr></thead><tbody>"
         for name,d in metrics.get("security_event_distributions",{}).items():
-            perf+="<tr><td>"+html.escape(name)+"</td><td>"+html.escape(str(d.get("samples")))+"</td><td>"+html.escape(str(d.get("p50_ms")))+"</td><td>"+html.escape(str(d.get("p95_ms")))+"</td><td>"+html.escape(str(d.get("p99_ms")))+"</td></tr>"
+            perf+="<tr><td>"+html.escape(name)+"</td><td>"+html.escape(str(d.get("samples")))+"</td><td>"+html.escape(str(d.get("p50_ms")))+"</td><td>"+html.escape(str(d.get("p95_ms")))+"</td><td>"+html.escape(str(d.get("p99_ms")))+"</td><td>"+html.escape(str(d.get("max_ms")))+"</td></tr>"
         perf+="</tbody></table>"
     page="<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Proxima Enterprise Demo</title><style>body{font:16px system-ui;max-width:1150px;margin:36px auto;padding:0 20px;background:#0b1220;color:#e5edf8}h1{color:#8fc7ff}table{width:100%;border-collapse:collapse;margin:16px 0 30px}td,th{padding:12px;border-bottom:1px solid #26364c;text-align:left;vertical-align:top}small{color:#aab8ca}</style></head><body><h1>Proxima Engine — Enterprise Multi-Database Demo</h1><p>Run "+html.escape(runid)+" · "+html.escape(a.database)+" · <strong>"+overall+"</strong></p><h2>Provider acceptance</h2><table><thead><tr><th>Provider</th><th>Result</th><th>Suite duration</th><th>Suite evidence</th></tr></thead><tbody>"+trs+"</tbody></table>"+shared_html+perf+"<p><small>Evidence: report.md · report.json · events.jsonl · provider-specific logs</small></p></body></html>"
     (out/"report.html").write_text(page)
