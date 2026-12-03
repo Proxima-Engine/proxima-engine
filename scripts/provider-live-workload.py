@@ -116,14 +116,14 @@ def main():
     tenants=entries[:a.tenants]; worker_count=min(a.concurrency,a.max_workers); barrier=threading.Barrier(worker_count+1); measurement_start=[None]
     def worker(worker_id):
         nonlocal active,peak,completed
-        cursor=worker_id%len(tenants); clients={}
+        tenant_shard=tenants[worker_id::worker_count]\n        if not tenant_shard: tenant_shard=[tenants[worker_id%len(tenants)]]\n        cursor=0; clients={}
         def invoke(entry):
             key=entry["tenant_id"]
             if key not in clients: clients[key]=make_probe(a.provider,entry)
             return clients[key][0]()
         warm_end=time.monotonic()+a.warmup_seconds
         while time.monotonic()<warm_end and not stop.is_set():
-            entry=tenants[cursor%len(tenants)]; cursor+=1
+            entry=tenant_shard[cursor%len(tenant_shard)]; cursor+=1
             try: invoke(entry)
             except Exception as exc:
                 with lock: errors.append({"tenant_id":entry["tenant_id"],"error":str(exc)[:500]})
@@ -154,7 +154,7 @@ def main():
         for future in futures: future.result()
     elapsed=max(0.000001,time.monotonic()-measurement_start[0])
     status="FAIL" if errors or not samples else ("PASS" if worker_count==a.concurrency and peak>=worker_count else "INCOMPLETE")
-    report={"schema_version":1,"run_id":run_id,"provider":a.provider,"provider_name":NAMES[a.provider],"status":status,"started_at_utc":start_wall,"finished_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"host":{"platform":platform.platform(),"cpu_count":os.cpu_count()},"workload":{"tenant_population":a.tenants,"configured_tenant_identities":len(tenants),"configured_concurrency":a.concurrency,"effective_worker_limit":worker_count,"peak_observed_in_flight":peak,"warmup_seconds":a.warmup_seconds,"measurement_duration_seconds":round(elapsed,4),"ramp_interval_ms":a.ramp_interval_ms,"operation":"provider-native read probe (configured query/find/GET/GetItem/search; falls back to provider ping only when no data probe is configured)","completed_requests":completed,"failed_requests":len(errors),"requests_per_second":round(completed/elapsed,4)},"latency_ms":{"samples":len(samples),"min":round(min(samples),4) if samples else None,"mean":round(statistics.fmean(samples),4) if samples else None,"p50":percentile(samples,.50),"p90":percentile(samples,.90),"p95":percentile(samples,.95),"p99":percentile(samples,.99),"max":round(max(samples),4) if samples else None},"errors":errors[:100]}
+    report={"schema_version":1,"run_id":run_id,"provider":a.provider,"provider_name":NAMES[a.provider],"status":status,"started_at_utc":start_wall,"finished_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"host":{"platform":platform.platform(),"cpu_count":os.cpu_count()},"workload":{"tenant_population":a.tenants,"configured_tenant_identities":len(tenants),"tenant_identities_exercised":len(tenants),"configured_concurrency":a.concurrency,"effective_worker_limit":worker_count,"peak_observed_in_flight":peak,"warmup_seconds":a.warmup_seconds,"measurement_duration_seconds":round(elapsed,4),"ramp_interval_ms":a.ramp_interval_ms,"operation":"provider-native read probe (configured query/find/GET/GetItem/search; falls back to provider ping only when no data probe is configured)","completed_requests":completed,"failed_requests":len(errors),"requests_per_second":round(completed/elapsed,4)},"latency_ms":{"samples":len(samples),"min":round(min(samples),4) if samples else None,"mean":round(statistics.fmean(samples),4) if samples else None,"p50":percentile(samples,.50),"p90":percentile(samples,.90),"p95":percentile(samples,.95),"p99":percentile(samples,.99),"max":round(max(samples),4) if samples else None},"errors":errors[:100]}
     path=pathlib.Path(a.output); path.parent.mkdir(parents=True,exist_ok=True); path.write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))
     return 0 if status=="PASS" else (2 if status=="INCOMPLETE" else 1)
