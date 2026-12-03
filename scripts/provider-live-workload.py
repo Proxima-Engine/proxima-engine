@@ -263,7 +263,7 @@ def main():
         try:
             for worker_id in range(requested_worker_limit):
                 futures.append(pool.submit(worker,worker_id))
-        except RuntimeError as exc:
+        except (RuntimeError,OSError) as exc:
             startup_error=sanitize_error(str(exc),secret_values)[:500]
             stop.set()
             start_gate.set()
