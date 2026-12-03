@@ -12,22 +12,22 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$args = @('--database',$Database,'--tenants',[string]$Tenants,'--concurrency',[string]$Concurrency,'--ramp-interval-ms',[string]$RampIntervalMs)
-if ($Port -gt 0) { $args += @('--port',[string]$Port) }
-if ($OutputDirectory) { $args += @('--output-dir',$OutputDirectory) }
-if ($NoBuild) { $args += '--no-build' }
-if ($KeepResources) { $args += '--keep-resources' }
+$demoArgs = @('--database',$Database,'--tenants',[string]$Tenants,'--concurrency',[string]$Concurrency,'--ramp-interval-ms',[string]$RampIntervalMs)
+if ($Port -gt 0) { $demoArgs += @('--port',[string]$Port) }
+if ($OutputDirectory) { $demoArgs += @('--output-dir',$OutputDirectory) }
+if ($NoBuild) { $demoArgs += '--no-build' }
+if ($KeepResources) { $demoArgs += '--keep-resources' }
 $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
 if ($wsl) {
   $linuxRoot = (& wsl.exe wslpath -a $root).Trim()
   if ($LASTEXITCODE -ne 0 -or -not $linuxRoot) { throw 'Unable to resolve repository path in WSL.' }
   $linuxArgs = @()
-  for ($i=0; $i -lt $args.Count; $i++) {
-    if ($args[$i] -eq '--output-dir' -and ($i+1) -lt $args.Count) {
-      $linuxOutput = (& wsl.exe wslpath -a $args[$i+1]).Trim()
+  for ($i=0; $i -lt $demoArgs.Count; $i++) {
+    if ($demoArgs[$i] -eq '--output-dir' -and ($i+1) -lt $demoArgs.Count) {
+      $linuxOutput = (& wsl.exe wslpath -a $demoArgs[$i+1]).Trim()
       if ($LASTEXITCODE -ne 0) { throw 'Unable to resolve output directory in WSL.' }
       $linuxArgs += '--output-dir'; $linuxArgs += $linuxOutput; $i++
-    } else { $linuxArgs += $args[$i] }
+    } else { $linuxArgs += $demoArgs[$i] }
   }
   & wsl.exe bash -lc ("cd '" + $linuxRoot.Replace("'","'\''") + "' && bash scripts/proxima-enterprise-demo.sh " + ($linuxArgs -join ' '))
   exit $LASTEXITCODE
