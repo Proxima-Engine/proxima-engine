@@ -62,7 +62,7 @@ The runner executes the provider-specific security acceptance suites, shared Eng
 
 [Open the Enterprise Demo Guide](docs/ENTERPRISE_DEMO.md) for the full provider matrix, prerequisites, security scenarios, workload controls, report structure, ports, cleanup and recording walkthrough.
 
-Windows 11 users can run `.scripts\proxima-enterprise-demo.ps1` from PowerShell with WSL 2 and Docker Desktop integration enabled.
+Windows 11 users can run `.\scripts\proxima-enterprise-demo.ps1` from PowerShell with WSL 2 and Docker Desktop integration enabled.
 
 ## Quickstart
 
