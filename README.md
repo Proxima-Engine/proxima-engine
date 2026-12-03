@@ -48,21 +48,17 @@ The integrations retain each provider's protocol and authorization model. Use th
 - **Provider security** — protocol-aware gateways for networked database protocols and native authorization integrations for embedded, cloud-native and service-native providers.
 - **Verification and operations** — provider-specific test suites, runtime health, Prometheus metrics and signed acknowledgement/evidence workflows.
 
-## Enterprise multi-database security demo
+## Tenant security acceptance
 
-Clone the Engine and run the enterprise demonstration across all 13 supported database providers:
+Run the tenant-isolation acceptance workflow across the supported database providers with one local command. The runner executes the available provider-specific suites, checks prerequisites, and produces consolidated Markdown and JSON evidence.
 
 ```bash
-git clone https://github.com/Proxima-Engine/proxima-engine.git
-cd proxima-engine
-bash scripts/proxima-enterprise-demo.sh
+bash scripts/verify-tenant-security.sh
 ```
 
-The runner executes the provider-specific security acceptance suites, shared Engine break-glass checks, and the PostgreSQL live workload. It generates a consolidated HTML, Markdown and JSON evidence report under `verification-results/`.
+Select an individual database with `--database` when diagnosing a provider. The workflow supports Linux, Ubuntu and Windows through WSL 2 or Git Bash. Cloud-native providers that require real AWS IAM or secured search clusters use dedicated test credentials and report SKIP until those prerequisites are supplied.
 
-[Open the Enterprise Demo Guide](docs/ENTERPRISE_DEMO.md) for the full provider matrix, prerequisites, security scenarios, workload controls, report structure, ports, cleanup and recording walkthrough.
-
-Windows 11 users can run `.\scripts\proxima-enterprise-demo.ps1` from PowerShell with WSL 2 and Docker Desktop integration enabled.
+[Open the Tenant Security Acceptance guide](docs/TENANT_SECURITY_ACCEPTANCE.md) for installation, provider-by-provider commands, environment variables, ports, cleanup and report details.
 
 ## PostgreSQL demonstration
 
