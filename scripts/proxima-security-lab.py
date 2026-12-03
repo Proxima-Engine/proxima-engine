@@ -49,7 +49,7 @@ def main():
     events=out/"events.jsonl"
     env=os.environ.copy()
     env["PROXIMA_VERIFY_OUTPUT_DIR"]=str(out/"acceptance")
-    env.setdefault("PROXIMA_ENGINE_HOST_PORT",str(a.port))
+    env["PROXIMA_ENGINE_HOST_PORT"]=str(a.port)
     env.setdefault("PROXIMA_POSTGRES_HOST_PORT","15432")
     env.setdefault("PROXIMA_METRICS_HOST_PORT","19090")
     env.setdefault("PROXIMA_DASHBOARD_HOST_PORT","19080")
