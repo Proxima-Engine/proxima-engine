@@ -93,7 +93,7 @@ def make_probe(provider,cfg):
         auth_provider=auth.PlainTextAuthProvider(username=cfg["username"],password=cfg["password"])
         cluster=cluster_mod.Cluster(cfg.get("hosts",["127.0.0.1"]),port=int(cfg.get("port",9042)),auth_provider=auth_provider,connect_timeout=float(cfg.get("timeout_seconds",10)))
         session=cluster.connect(cfg.get("keyspace"))
-        statement=cfg.get("probe_query")\n        if not statement: raise ValueError("Cassandra benchmark requires a tenant-keyspace probe_query")
+        statement=cfg.get("probe_query")
         if not statement: raise ValueError("Cassandra benchmark requires a tenant-keyspace probe_query")
         if not statement.lstrip().upper().startswith("SELECT"): raise ValueError("Cassandra probe_query must be a read-only SELECT")
         def query():
@@ -115,6 +115,7 @@ def make_probe(provider,cfg):
     if provider=="opensearch":
         module=importlib.import_module("opensearchpy")
         client=module.OpenSearch(hosts=[cfg["url"]],http_auth=(cfg["username"],cfg["password"]) if cfg.get("username") else None,use_ssl=cfg.get("use_ssl",True),verify_certs=cfg.get("verify_certs",True),ca_certs=cfg.get("ca_certs"),timeout=float(cfg.get("timeout_seconds",10)))
+        if not cfg.get("index"): raise ValueError("OpenSearch benchmark requires a tenant index")
         if cfg.get("index"):
             def query():
                 result=client.search(index=cfg["index"],body={"query":cfg.get("query",{"match_all":{}}),"size":1})
