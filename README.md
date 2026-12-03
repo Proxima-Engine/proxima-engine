@@ -60,15 +60,15 @@ Select an individual database with `--database` when diagnosing a provider. The 
 
 [Open the Tenant Security Acceptance guide](docs/TENANT_SECURITY_ACCEPTANCE.md) for installation, provider-by-provider commands, environment variables, ports, cleanup and report details.
 
-## Live tenant security demo
+## Live multi-database tenant security demo
 
-Run the live PostgreSQL tenant-isolation demo and provider test suites:
+Run the tenant-security suites across all supported databases:
 
 ```bash
-bash scripts/verify-tenant-security.sh --demo
+bash scripts/verify-tenant-security.sh --demo --database all
 ```
 
-[Run the Live Tenant Security Lab](docs/LIVE_TENANT_SECURITY_LAB.md) for setup, configuration, ports and Windows instructions.
+[Run the Multi-Database Tenant Security Lab](docs/LIVE_TENANT_SECURITY_LAB.md) for provider coverage, setup, configuration and Windows instructions.
 
 ## PostgreSQL demonstration
 
