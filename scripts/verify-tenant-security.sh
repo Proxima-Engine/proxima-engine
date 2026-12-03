@@ -37,7 +37,7 @@ if [[ "$DATABASE" == all ]]; then SELECTED=("${ALL[@]}"); else SELECTED=("$DATAB
 for db in "${SELECTED[@]}"; do
  case " ${ALL[*]} " in *" $db "*) ;; *) echo "Unsupported database: $db" >&2; usage >&2; exit 2 ;; esac
 done
-selected(){ [[ "$DATABASE" == all || "$DATABASE" == "$1" ]] || { [[ "$1" == mysql_mariadb && ( "$DATABASE" == mysql || "$DATABASE" == mariadb ) ]]; }; }
+selected(){ [[ "$DATABASE" == all || "$DATABASE" == "$1" ]]; }
 has(){ command -v "$1" >/dev/null 2>&1; }
 record(){ printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$RESULTS"; }
 skip(){ record "$1" SKIP "$2" "$3"; printf 'SKIP  %-18s %s\n' "$1" "$2"; }
@@ -98,7 +98,7 @@ run_mysql_mariadb_fixtures(){
  if selected mariadb; then run_case mariadb "Disposable MariaDB 11.4 gateway tenant isolation" env PROXIMA_MYSQL_GATEWAY_SELECTION=mariadb bash scripts/test-mysql-gateways-ci.sh; fi
 }
 if selected mysql || selected mariadb; then
- if docker_ready && need mysql_mariadb mysql mysqladmin openssl cargo python3; then
+ if docker_ready && need mysql_mariadb_fixtures mysql mysqladmin openssl cargo python3; then
   if port_free 3306 && port_free 3307 && port_free 3308; then run_mysql_mariadb_fixtures
   else
    if selected mysql; then skip mysql "Host port 3306, 3307 or 3308 is already in use." "Stop only the conflicting disposable test service."; fi
