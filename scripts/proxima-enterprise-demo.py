@@ -67,6 +67,8 @@ def main():
     shared=[x for x in acceptance.get("results",[]) if x.get("suite") in ("engine_build","break_glass_tokens","break_glass_audit")]
     counts={s:sum(x["status"]==s for x in providers) for s in ("PASS","FAIL","BLOCKED","NOT RUN")}
     overall="PASS" if counts["FAIL"]==counts["BLOCKED"]==counts["NOT RUN"]==0 else "INCOMPLETE"
+    if arc != 0 or any(x.get("status")=="FAIL" for x in shared): overall="FAIL"
+    if any(x.get("status")=="SKIP" for x in shared) and overall=="PASS": overall="INCOMPLETE"
     if pg and pg["status"]!="PASS": overall="FAIL"
     try: commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True,stderr=subprocess.DEVNULL).strip()
     except Exception: commit=None
