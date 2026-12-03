@@ -91,7 +91,7 @@ def make_probe(provider,cfg):
         auth_provider=auth.PlainTextAuthProvider(username=cfg["username"],password=cfg["password"])
         cluster=cluster_mod.Cluster(cfg.get("hosts",["127.0.0.1"]),port=int(cfg.get("port",9042)),auth_provider=auth_provider,connect_timeout=float(cfg.get("timeout_seconds",10)))
         session=cluster.connect(cfg.get("keyspace"))
-        statement=cfg.get("probe_query","SELECT release_version FROM system.local")
+        statement=cfg.get("probe_query")\n        if not statement: raise ValueError("Cassandra benchmark requires a tenant-keyspace probe_query")
         if not statement.lstrip().upper().startswith("SELECT"): raise ValueError("Cassandra probe_query must be a read-only SELECT")
         def query():
             row=session.execute(statement,timeout=float(cfg.get("query_timeout_seconds",10))).one()
