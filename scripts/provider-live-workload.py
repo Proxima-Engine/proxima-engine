@@ -202,7 +202,9 @@ def main():
     secret_values=collect_secret_values(entries[:a.tenants])
     run_id=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]
     stop=threading.Event(); lock=threading.Lock(); samples=[]; errors=[]; active_workers=0; peak_workers=0; in_flight=0; peak_in_flight=0; completed=0; exercised=set()
-    tenants=entries[:a.tenants]; worker_count=min(a.concurrency,a.max_workers); ready_barrier=threading.Barrier(worker_count+1); measurement_start=[None]
+    tenants=entries[:a.tenants]; worker_count=min(a.concurrency,a.max_workers); measurement_start=[None]
+    def mark_measurement_start(): measurement_start[0]=time.monotonic()
+    ready_barrier=threading.Barrier(worker_count+1,action=mark_measurement_start)
     def worker(worker_id):
         nonlocal active_workers,peak_workers,in_flight,peak_in_flight,completed
         tenant_shard=tenants[worker_id::worker_count]
@@ -256,7 +258,7 @@ def main():
     start_wall=dt.datetime.now(dt.timezone.utc).isoformat()
     with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as pool:
         futures=[pool.submit(worker,i) for i in range(worker_count)]
-        measurement_start[0]=time.monotonic(); ready_barrier.wait()
+        ready_barrier.wait()
         for future in futures: future.result()
     elapsed=max(0.000001,time.monotonic()-measurement_start[0])
     status="FAIL" if errors or not samples else ("PASS" if worker_count==a.concurrency and len(exercised)==a.tenants and peak_workers==worker_count else "INCOMPLETE")
