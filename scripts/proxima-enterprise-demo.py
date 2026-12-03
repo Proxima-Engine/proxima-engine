@@ -60,9 +60,9 @@ def main():
         le["PROXIMA_ENGINE_HOST_PORT"]=str(a.port)
         if a.keep_resources: le["PROXIMA_LAB_KEEP_RESOURCES"]="1"
         if a.no_build: le["PROXIMA_LAB_NO_BUILD"]="1"
-        lrc,lelap=run(["bash","scripts/run-postgres-live-tenant-lab.sh"],le,out/"postgresql-live-profile.log",events,"postgresql-live-profile")
-        lr=list((out/"postgresql-live-profile").glob("postgres-live-*/report.json"))
-        live_events=list((out/"postgresql-live-profile").glob("postgres-live-*/events.jsonl"))
+        lrc,lelap=run(["bash","scripts/run-postgres-enterprise-profile.sh"],le,out/"postgresql-live-profile.log",events,"postgresql-live-profile")
+        lr=list((out/"postgresql-live-profile").glob("postgres-profile-*/report.json"))
+        live_events=list((out/"postgresql-live-profile").glob("postgres-profile-*/events.jsonl"))
         for event_path in live_events:
             with events.open("a",encoding="utf-8") as destination:
                 destination.write(event_path.read_text(encoding="utf-8",errors="replace"))
