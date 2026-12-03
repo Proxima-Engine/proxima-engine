@@ -73,9 +73,9 @@ Provider suites then exercise the relevant native boundary: row-level security, 
 | Provider | Existing suite invoked | Fixture and prerequisites |
 |---|---|---|
 | PostgreSQL | scripts/test-pgbouncer-pooling.sh | Starts isolated PostgreSQL/PgBouncer/Engine Compose stack. Uses configurable host ports PROXIMA_ENGINE_HOST_PORT (6432), PROXIMA_METRICS_HOST_PORT (9090), PROXIMA_DASHBOARD_HOST_PORT (9080), PROXIMA_PGBOUNCER_HOST_PORT (16432) and PROXIMA_POSTGRES_HOST_PORT (15432) by default. The Compose project name is unique per run; set PROXIMA_PGBOUNCER_PROJECT to override it. |
-| MySQL and MariaDB | scripts/test-mysql-gateways-ci.sh | Requires disposable MySQL at 127.0.0.1:3306 and MariaDB at 127.0.0.1:3308, their configured root passwords, mysql client tools, nc and built gateway binaries. |
+| MySQL and MariaDB | scripts/test-mysql-gateways-ci.sh | Starts disposable MySQL 8 and MariaDB 11.4 containers on 127.0.0.1:3306 and :3308, waits for database readiness, then runs the gateway suites. Requires Docker, mysql client tools, OpenSSL and built gateway binaries. |
 | CockroachDB | scripts/test-cockroachdb-tenant-isolation-ci.sh | Starts CockroachDB 25.2; uses host networking and ports 26257, 16433 and 19091. Requires Docker, psql, timeout, OpenSSL and built Engine binary. |
-| MongoDB | scripts/test-mongodb-tenant-isolation-ci.sh | Requires a dedicated disposable MongoDB service and PROXIMA_MONGODB_TEST_URI. Current fixture expects upstream 27017 and gateway 27018. Requires nc and OpenSSL. |
+| MongoDB | scripts/test-mongodb-tenant-isolation-ci.sh | Starts a disposable MongoDB 8 container with test-only root credentials on 127.0.0.1:27017, waits for readiness, and runs the gateway suite on 27018. Requires Docker, mongosh in the container, nc and OpenSSL. |
 | Redis | scripts/test-redis-tenant-gateway-ci.sh | Starts Redis 7.4 with TLS and ACLs. Uses ports 6380 and 6389. Requires Docker, redis-cli and OpenSSL. |
 | SQL Server | scripts/test-sqlserver-tenant-isolation-ci.sh | Starts SQL Server 2022 on 1433. Requires MSSQL_SA_PASSWORD, Docker, OpenSSL and sqlcmd 18. The TDS gateway compatibility suite is separate. |
 | SQLite | cargo test -p proxima-engine sqlite_tenant | Runs embedded tenant-file, path traversal and symlink boundary tests. |
@@ -102,11 +102,8 @@ Start disposable MySQL 8 and MariaDB 11.4 services bound to loopback ports 3306 
 
 ### MongoDB
 
-```bash
-export PROXIMA_MONGODB_TEST_URI='mongodb://<test-user>:<test-password>@127.0.0.1:27017/?authSource=admin'
-```
+The runner starts its own disposable MongoDB 8 container with test-only credentials and removes it after the run. No external MongoDB URI is required. The fixture binds only to loopback on port 27017.
 
-The URI must identify a dedicated test deployment with the required tenant test databases and users. The current gateway script expects its upstream and listener ports from the matrix.
 
 ### SQL Server
 
