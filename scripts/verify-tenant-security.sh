@@ -95,7 +95,7 @@ run_mysql_mariadb_fixtures(){
  bash scripts/test-mysql-gateways-ci.sh
 }
 if selected mysql_mariadb; then
- if docker_ready && need mysql_mariadb mysql mysqladmin openssl cargo; then
+ if docker_ready && need mysql_mariadb mysql mysqladmin openssl cargo python3; then
   if port_check mysql_mariadb 3306 3308; then run_case mysql_mariadb "Disposable MySQL 8 and MariaDB 11.4 gateway tenant isolation" run_mysql_mariadb_fixtures; fi
  else skip mysql_mariadb "Docker Compose, mysql client, mysqladmin, OpenSSL and Cargo are required." "Install Docker and the provider client tools."; fi
 fi
@@ -117,17 +117,17 @@ run_mongodb_fixture(){
  bash scripts/test-mongodb-tenant-isolation-ci.sh
 }
 if selected mongodb; then
- if docker_ready && need mongodb openssl nc cargo; then
+ if docker_ready && need mongodb openssl nc cargo python3; then
   if port_check mongodb 27017 27018; then run_case mongodb "Disposable MongoDB 8 gateway tenant isolation" run_mongodb_fixture; fi
  else skip mongodb "Docker Compose, OpenSSL, nc and Cargo are required." "Install Docker and the local provider tools."; fi
 fi
 if selected redis; then
- if docker_ready && need redis openssl redis-cli cargo; then
+ if docker_ready && need redis openssl redis-cli cargo python3; then
   if port_check redis 6380 6389; then run_case redis "Disposable Redis TLS/ACL gateway tenant isolation" bash scripts/test-redis-tenant-gateway-ci.sh; fi
  else skip redis "Docker Compose, OpenSSL, redis-cli and Cargo are required." "Install the local prerequisites."; fi
 fi
 if selected sqlserver; then
- if docker_ready && need sqlserver openssl; then
+ if docker_ready && need sqlserver openssl python3; then
   if [[ -n "${MSSQL_SA_PASSWORD:-}" ]] && { has sqlcmd || [[ -x /opt/mssql-tools18/bin/sqlcmd ]]; }; then
    if port_check sqlserver 1433; then run_case sqlserver "Disposable SQL Server 2022 tenant database/login isolation" bash scripts/test-sqlserver-tenant-isolation-ci.sh; fi
   else skip sqlserver "Set MSSQL_SA_PASSWORD and install sqlcmd 18." "Use a disposable local SQL Server test."; fi
@@ -135,7 +135,7 @@ if selected sqlserver; then
 fi
 if selected sqlite; then if need sqlite cargo; then run_case sqlite "SQLite tenant file/path/symlink boundary tests" cargo test -p proxima-engine sqlite_tenant; else skip sqlite "Cargo is not installed." "Install stable Rust and Cargo."; fi; fi
 if selected oracle; then
- if docker_ready && need oracle openssl; then
+ if docker_ready && need oracle openssl python3; then
   if [[ -n "${ORACLE_PASSWORD:-}" ]]; then if port_check oracle 1521; then run_case oracle "Disposable Oracle Free 23 schema-per-tenant isolation" bash scripts/test-oracle-tenant-isolation-ci.sh; fi
   else skip oracle "ORACLE_PASSWORD is not set." "Set a strong disposable test password."; fi
  else skip oracle "Docker Compose and OpenSSL are required." "Install Docker Desktop/Engine and OpenSSL."; fi
@@ -146,7 +146,7 @@ if selected dynamodb; then
  else skip dynamodb "Requires AWS CLI v2, jq, AWS_REGION, two tenant profiles, DYNAMODB_TEST_TABLE and DYNAMODB_SORT_KEY." "DynamoDB Local cannot validate IAM LeadingKeys."; fi
 fi
 if selected cassandra; then
- if docker_ready && need cassandra openssl; then if port_check cassandra 19042; then run_case cassandra "Disposable Cassandra 5 keyspace/role isolation" bash scripts/test-cassandra-tenant-isolation-ci.sh; fi
+ if docker_ready && need cassandra openssl python3; then if port_check cassandra 19042; then run_case cassandra "Disposable Cassandra 5 keyspace/role isolation" bash scripts/test-cassandra-tenant-isolation-ci.sh; fi
  else skip cassandra "Docker Compose and OpenSSL are required." "Install Docker Desktop/Engine and OpenSSL."; fi
 fi
 if selected elasticsearch; then
