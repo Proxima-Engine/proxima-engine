@@ -228,6 +228,6 @@ For a 25,000-session Linux/WSL run, set the host descriptor limit high enough be
 
 ### Evidence and cleanup
 
-The high-scale PostgreSQL profile writes events.jsonl, metrics.json, live-test.log, resource-samples.csv, report.md, report.json, and break-glass-audit-count.txt under its run directory. The top-level demo writes an aggregate events.jsonl, full acceptance output, Markdown/HTML/JSON reports, and provider suite evidence. Generated signing tokens, tenant passwords, and the 50,000-entry PgBouncer auth file remain in a private temporary directory outside the repository and are removed when the owned Compose project is stopped.
+The high-scale PostgreSQL profile writes events.jsonl, metrics.json, live-test.log, resource-samples.csv, report.md, report.json, copied break-glass audit event records, and break-glass-audit-count.txt under its run directory. The top-level demo writes an aggregate events.jsonl, full acceptance output, Markdown/HTML/JSON reports, and provider suite evidence. Generated signing tokens, tenant passwords, and the 50,000-entry PgBouncer auth file remain in a private temporary directory outside the repository and are removed when the owned Compose project is stopped.
 
 The runner checks configured host ports before starting, uses a unique Compose project name, and removes only that project's containers and volumes. It does not invoke GitHub Actions.
