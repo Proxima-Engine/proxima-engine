@@ -7,15 +7,15 @@ NAMES={"postgres":"PostgreSQL","mysql":"MySQL 8","mariadb":"MariaDB","cockroach"
 SUITES={"postgres":"postgres","mysql":"mysql_mariadb","mariadb":"mysql_mariadb","cockroach":"cockroach","mongodb":"mongodb","redis":"redis","sqlserver":"sqlserver","sqlite":"sqlite","oracle":"oracle","dynamodb":"dynamodb","cassandra":"cassandra","elasticsearch":"elasticsearch","opensearch":"opensearch"}
 def redact(s,env):
     for v in sorted({v for k,v in env.items() if v and re.search(r"(PASS|TOKEN|SECRET|PRIVATE|API_KEY|CREDENTIAL)",k,re.I)},key=len,reverse=True): s=s.replace(v,"[REDACTED]")
-    s=re.sub(r"(?i)(password|passwd|token|secret|api[_-]?key|client_secret)=([^&\\s]+)",r"\\1=[REDACTED]",s)
-    return re.sub(r"(://[^:/\\s]+:)[^@/\\s]+@",r"\\1[REDACTED]@",s)
+    s=re.sub(r"(?i)(password|passwd|token|secret|api[_-]?key|client_secret)=([^&\s]+)",r"\1=[REDACTED]",s)
+    return re.sub(r"(://[^:/\s]+:)[^@/\s]+@",r"\1[REDACTED]@",s)
 def run(cmd,env,logfile,events,component):
     start=time.monotonic(); logfile.parent.mkdir(parents=True,exist_ok=True)
     with logfile.open("w",encoding="utf-8") as log, events.open("a",encoding="utf-8") as ev:
         p=subprocess.Popen(cmd,cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
         for raw in p.stdout:
-            line=redact(raw.rstrip(),env); print(line,flush=True); log.write(line+"\\n")
-            ev.write(json.dumps({"at":dt.datetime.now(dt.timezone.utc).isoformat(),"elapsed_seconds":round(time.monotonic()-start,6),"kind":"observed_process_output","component":component,"line":line})+"\\n")
+            line=redact(raw.rstrip(),env); print(line,flush=True); log.write(line+"\n")
+            ev.write(json.dumps({"at":dt.datetime.now(dt.timezone.utc).isoformat(),"elapsed_seconds":round(time.monotonic()-start,6),"kind":"observed_process_output","component":component,"line":line})+"\n")
         return p.wait(),time.monotonic()-start
 def read_json(path):
     try:return json.loads(path.read_text())
@@ -77,7 +77,7 @@ def main():
     try: commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True,stderr=subprocess.DEVNULL).strip()
     except Exception: commit=None
     report={"schema_version":2,"run_id":runid,"finished_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"repository":"Proxima-Engine/proxima-engine","commit":commit,"platform":platform.platform(),"python":platform.python_version(),"runtime_versions":{"docker":command_version(["docker","--version"]),"cargo":command_version(["cargo","--version"])}, "host":{"machine":platform.machine(),"logical_cpu_count":os.cpu_count(),"memory_total_bytes":memory_total_bytes()},"selection":a.database,"overall_status":overall,"provider_summary":counts,"providers":providers,"shared_engine_checks":shared,"acceptance_exit_code":arc,"acceptance_elapsed_seconds":round(aelapsed,3),"workload_config":{"tenant_identity_target_per_provider":a.tenants,"concurrency_target_per_provider":a.concurrency,"max_workers_per_provider":a.max_workers,"warmup_seconds":a.warmup_seconds,"measurement_duration_seconds":a.duration_seconds,"ramp_interval_ms":a.ramp_interval_ms,"config_file":str(config) if config else None},"measurement_contract":{"every_provider":"Every selected provider runs the same live measurement window and reports native round-trip latency, p50/p90/p95/p99/max, completed/failed requests, throughput and observed in-flight concurrency.","operation":"Provider-native ping or SELECT 1 round trip using the selected provider's configured tenant connection identity.","security":"Provider tenant-isolation acceptance results are shown beside that provider's live workload measurements."}}
-    (out/"report.json").write_text(json.dumps(report,indent=2)+"\\n")
+    (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
     lines=["# Proxima Engine — Enterprise Multi-Database Demo","",f"- Overall status: **{overall}**",f"- Run: {runid}",f"- Commit: {commit or 'unavailable'}",f"- Platform: {platform.platform()}",f"- Machine: {platform.machine()} · logical CPUs: {os.cpu_count()} · memory bytes: {memory_total_bytes()}",f"- Docker: {report['runtime_versions']['docker'] or 'unavailable'}",f"- Cargo: {report['runtime_versions']['cargo'] or 'unavailable'}","","## Provider workload and acceptance results","","| Provider | Acceptance | Live workload | Tenant identities | Target concurrency | Observed concurrency | Requests/s | p50 ms | p90 ms | p95 ms | p99 ms | max ms |","|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for x in providers:
         w=x["workload"].get("report") or {}; cfg=w.get("workload",{}); lat=w.get("latency_ms",{})
@@ -85,11 +85,11 @@ def main():
     lines += ["","## Shared Engine checks","","| Check | Result | Duration |","|---|---|---:|"]
     for x in shared: lines.append(f"| {x.get('suite')} | {x.get('status')} | {x.get('duration_seconds')} s |")
     lines += ["","## Measurement configuration","",f"- Tenant identities per provider: {a.tenants}",f"- Requested concurrency per provider: {a.concurrency}",f"- Worker safety cap per provider: {a.max_workers}",f"- Warm-up: {a.warmup_seconds} seconds",f"- Measured window: {a.duration_seconds} seconds",f"- Ramp-up interval: {a.ramp_interval_ms} ms","","Every provider receives the same workload targets. A provider is INCOMPLETE when its worker safety cap prevents the requested concurrency from being reached or its live profile cannot run.","","## Evidence directory","","- report.html — consolidated overview.","- report.md — engineering summary and all-provider comparison.","- report.json — machine-readable results and workload settings.","- events.jsonl — timestamped process output.","- provider-acceptance/ — provider security suite output.","- provider-workloads/ — per-provider live workload reports and logs.",""]
-    (out/"report.md").write_text("\\n".join(lines))
+    (out/"report.md").write_text("\n".join(lines))
     rows="".join("<tr><td>"+html.escape(x["name"])+"</td><td>"+html.escape(x["acceptance"]["status"])+"</td><td>"+html.escape(x["workload"]["status"])+"</td><td>"+html.escape(str(((x["workload"].get("report") or {}).get("workload",{})).get("peak_observed_in_flight","—")))+"</td><td>"+html.escape(str(((x["workload"].get("report") or {}).get("latency_ms",{})).get("p95","—")))+"</td><td>"+html.escape(str(((x["workload"].get("report") or {}).get("workload",{})).get("requests_per_second","—")))+"</td></tr>" for x in providers)
     shared_rows="".join("<tr><td>"+html.escape(str(x.get("suite")))+"</td><td>"+html.escape(str(x.get("status")))+"</td><td>"+html.escape(str(x.get("duration_seconds")))+" s</td></tr>" for x in shared)
     page="<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Proxima Enterprise Multi-Database Demo</title><style>body{font:16px system-ui;max-width:1300px;margin:36px auto;padding:0 20px;background:#0b1220;color:#e5edf8}h1{color:#8fc7ff}table{width:100%;border-collapse:collapse;margin:16px 0 30px}td,th{padding:10px;border-bottom:1px solid #26364c;text-align:left;vertical-align:top}small{color:#aab8ca}</style></head><body><h1>Proxima Engine — Enterprise Multi-Database Demo</h1><p>Run "+html.escape(runid)+" · "+html.escape(a.database)+" · <strong>"+overall+"</strong></p><h2>All-provider acceptance and live workload</h2><table><thead><tr><th>Provider</th><th>Acceptance</th><th>Live workload</th><th>Observed concurrency</th><th>p95 ms</th><th>Requests/s</th></tr></thead><tbody>"+rows+"</tbody></table><h2>Shared Engine checks</h2><table><thead><tr><th>Check</th><th>Result</th><th>Duration</th></tr></thead><tbody>"+shared_rows+"</tbody></table><p><small>Full evidence: report.md · report.json · events.jsonl · provider-specific logs</small></p></body></html>"
     (out/"report.html").write_text(page)
-    print("\\nHTML report: "+str(out/"report.html")); print("JSON report: "+str(out/"report.json"))
+    print("\nHTML report: "+str(out/"report.html")); print("JSON report: "+str(out/"report.json"))
     return 0 if overall=="PASS" else (1 if overall=="FAIL" else 2)
 if __name__=="__main__": raise SystemExit(main())
