@@ -112,14 +112,14 @@ bash scripts/proxima-enterprise-demo.sh \
   --database all \
   --config "$HOME/.config/proxima/provider-bench-config.json" \
   --tenants 50000 \
-  --concurrency 25000 \
-  --max-workers 25000 \
+  --concurrency 50000 \
+  --max-workers 50000 \
   --duration-seconds 60 \
   --warmup-seconds 10 \
   --ramp-interval-ms 5000
 ~~~
 
-The 50,000-tenant run requires at least 50,000 distinct tenant connection entries for each provider selected. The 25,000 concurrency target requests 25,000 simultaneous workers per provider. Set max-workers to the concurrency target when the host can sustain that many live database client workers. A lower worker cap is recorded and the provider result becomes INCOMPLETE if the requested concurrency is not achieved. The report always records requested and observed active-worker concurrency separately from peak simultaneous in-flight operations.
+The 50,000-tenant run requires at least 50,000 distinct tenant connection entries for each provider selected. The 50,000 concurrency target requests 50,000 simultaneous workers per provider. Set max-workers to the concurrency target when the host can sustain that many live database client workers. A lower worker cap is recorded and the provider result becomes INCOMPLETE if the requested concurrency is not achieved. The report always records requested and observed active-worker concurrency separately from peak simultaneous in-flight operations.
 
 | Option | Default | Meaning |
 |---|---:|---|
