@@ -48,31 +48,21 @@ The integrations retain each provider's protocol and authorization model. Use th
 - **Provider security** — protocol-aware gateways for networked database protocols and native authorization integrations for embedded, cloud-native and service-native providers.
 - **Verification and operations** — provider-specific test suites, runtime health, Prometheus metrics and signed acknowledgement/evidence workflows.
 
-## Tenant security acceptance
+## Enterprise multi-database security demo
 
-Run the tenant-isolation acceptance workflow across the supported database providers with one local command. The runner executes the available provider-specific suites, checks prerequisites, and produces consolidated Markdown and JSON evidence.
-
-```bash
-bash scripts/verify-tenant-security.sh
-```
-
-Select an individual database with `--database` when diagnosing a provider. The workflow supports Linux, Ubuntu and Windows through WSL 2 or Git Bash. Cloud-native providers that require real AWS IAM or secured search clusters use dedicated test credentials and report SKIP until those prerequisites are supplied.
-
-[Open the Tenant Security Acceptance guide](docs/TENANT_SECURITY_ACCEPTANCE.md) for installation, provider-by-provider commands, environment variables, ports, cleanup and report details.
-
-## Multi-database tenant security
-
-Run the security suites for all supported databases:
+Clone the Engine and run the enterprise demonstration across all 13 supported database providers:
 
 ```bash
-bash scripts/verify-tenant-security.sh --lab --database all
+git clone https://github.com/Proxima-Engine/proxima-engine.git
+cd proxima-engine
+bash scripts/proxima-enterprise-demo.sh
 ```
 
-[Multi-Database Tenant Security](docs/LIVE_TENANT_SECURITY_LAB.md) includes setup and provider requirements.
+The runner executes the provider-specific security acceptance suites, shared Engine break-glass checks, and the PostgreSQL live workload. It generates a consolidated HTML, Markdown and JSON evidence report under `verification-results/`.
 
-## PostgreSQL demonstration
+[Open the Enterprise Demo Guide](docs/ENTERPRISE_DEMO.md) for the full provider matrix, prerequisites, security scenarios, workload controls, report structure, ports, cleanup and recording walkthrough.
 
-[Watch the PostgreSQL demonstration](https://github.com/user-attachments/assets/bca488eb-829c-4672-bbe9-b25878e5401c)
+Windows 11 users can run `.scripts\proxima-enterprise-demo.ps1` from PowerShell with WSL 2 and Docker Desktop integration enabled.
 
 ## Quickstart
 
