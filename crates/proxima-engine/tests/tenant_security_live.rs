@@ -132,6 +132,7 @@ async fn rejected_identity(
     tenant: &str,
     password: &str,
     token: Option<&str>,
+    expected_error_fragments: &[&str],
     port: u16,
 ) -> bool {
     let start = Instant::now();
@@ -139,9 +140,12 @@ async fn rejected_identity(
     let elapsed = start.elapsed().as_secs_f64() * 1000.0;
     match result {
         Err(error) => {
-            emit(events, latencies, scenario, tenant, "-", "connect", "DENIED",
-                 Some(error.to_string()), elapsed);
-            true
+            let message = error.to_string();
+            let lower = message.to_lowercase();
+            let matched = expected_error_fragments.iter().any(|fragment| lower.contains(&fragment.to_lowercase()));
+            emit(events, latencies, scenario, tenant, "-", "connect",
+                 if matched {"DENIED"} else {"ERROR"}, Some(message), elapsed);
+            matched
         }
         Ok(_) => {
             emit(events, latencies, scenario, tenant, "-", "connect", "UNEXPECTED_ALLOW",
@@ -442,10 +446,10 @@ async fn live_postgres_tenant_attack_and_load_lab() -> Result<(), Box<dyn std::e
     // Invalid, missing, expired and tampered signed tenant identities are real
     // connection attempts against the same Engine listener.
     let meta_password=&meta.tenant_a_password;
-    if !rejected_identity(&events,&latencies,"missing_tenant_identity",&meta.tenant_a,meta_password,None,port).await { failures.push("missing tenant identity was accepted".into()); }
-    if !rejected_identity(&events,&latencies,"expired_tenant_identity",&meta.tenant_a,meta_password,Some(&meta.expired_tenant_token),port).await { failures.push("expired tenant identity was accepted".into()); }
-    if !rejected_identity(&events,&latencies,"tampered_tenant_identity",&meta.tenant_a,meta_password,Some(&meta.tampered_tenant_token),port).await { failures.push("tampered tenant identity was accepted".into()); }
-    if !rejected_identity(&events,&latencies,"unprovisioned_tenant_identity",&meta.tenant_a,meta_password,Some(&meta.unprovisioned_tenant_token),port).await { failures.push("unprovisioned tenant identity was accepted".into()); }
+    if !rejected_identity(&events,&latencies,"missing_tenant_identity",&meta.tenant_a,meta_password,None,&["tenant token"][..],port).await { failures.push("missing tenant identity was accepted".into()); }
+    if !rejected_identity(&events,&latencies,"expired_tenant_identity",&meta.tenant_a,meta_password,Some(&meta.expired_tenant_token),&["tenant token has expired"][..],port).await { failures.push("expired tenant identity was accepted".into()); }
+    if !rejected_identity(&events,&latencies,"tampered_tenant_identity",&meta.tenant_a,meta_password,Some(&meta.tampered_tenant_token),&["invalid tenant token signature"][..],port).await { failures.push("tampered tenant identity was accepted".into()); }
+    if !rejected_identity(&events,&latencies,"unprovisioned_tenant_identity",&meta.tenant_a,meta_password,Some(&meta.unprovisioned_tenant_token),&["no such user","authentication failed","user not found"][..],port).await { failures.push("unprovisioned tenant identity was accepted".into()); }
 
     // Emergency credential: one successful tenant-bound use, then replay rejection.
     let bg_start=Instant::now();
@@ -505,10 +509,10 @@ async fn live_postgres_tenant_attack_and_load_lab() -> Result<(), Box<dyn std::e
             failures.push(format!("tenant B break-glass rejected: {error}"));
         }
     }
-    if !rejected_identity(&events,&latencies,"break_glass_replay",&meta.tenant_a,meta_password,Some(&meta.break_glass_token),port).await { failures.push("replayed break-glass token was accepted".into()); }
-    if !rejected_identity(&events,&latencies,"break_glass_expired",&meta.tenant_a,meta_password,Some(&meta.break_glass_expired_token),port).await { failures.push("expired break-glass token was accepted".into()); }
-    if !rejected_identity(&events,&latencies,"break_glass_lifetime_over_15m",&meta.tenant_a,meta_password,Some(&meta.break_glass_long_lived_token),port).await { failures.push("overlong break-glass token was accepted".into()); }
-    if !rejected_identity(&events,&latencies,"break_glass_wrong_tenant",&meta.tenant_a,meta_password,Some(&meta.break_glass_wrong_tenant_token),port).await { failures.push("wrong-tenant break-glass token was accepted".into()); }
+    if !rejected_identity(&events,&latencies,"break_glass_replay",&meta.tenant_a,meta_password,Some(&meta.break_glass_token),&["emergency token has already been used"][..],port).await { failures.push("replayed break-glass token was accepted".into()); }
+    if !rejected_identity(&events,&latencies,"break_glass_expired",&meta.tenant_a,meta_password,Some(&meta.break_glass_expired_token),&["tenant token has expired"][..],port).await { failures.push("expired break-glass token was accepted".into()); }
+    if !rejected_identity(&events,&latencies,"break_glass_lifetime_over_15m",&meta.tenant_a,meta_password,Some(&meta.break_glass_long_lived_token),&["emergency token lifetime must be at most 15 minutes"][..],port).await { failures.push("overlong break-glass token was accepted".into()); }
+    if !rejected_identity(&events,&latencies,"break_glass_wrong_tenant",&meta.tenant_a,meta_password,Some(&meta.break_glass_wrong_tenant_token),&["invalid tenant token signature"][..],port).await { failures.push("wrong-tenant break-glass token was accepted".into()); }
 
     let mut distributions=serde_json::Map::new();
     if let Ok(values)=latencies.lock() {
