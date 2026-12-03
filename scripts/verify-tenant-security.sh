@@ -62,19 +62,22 @@ echo "This local command does not trigger GitHub Actions."
 if ((NO_BUILD==0)); then
  if need engine_build cargo; then run_case engine_build "Build workspace binaries" cargo build --workspace --bins; fi
 fi
-if need break_glass cargo; then run_case break_glass "Signed emergency token, tenant binding, TTL and replay unit tests" cargo test -p proxima-engine tenant::tests; fi
+if need break_glass cargo; then
+ run_case break_glass_tokens "Signed emergency token, tenant binding, expiry, assignment and replay rejection" cargo test -p proxima-engine tenant::tests
+ run_case break_glass_audit "Durable emergency-access audit outbox persistence and acknowledgement" cargo test -p proxima-engine break_glass::tests
+fi
 
 if selected postgres; then
  if docker_ready && need postgres curl python3 cargo; then
-  if port_check postgres 6432 9080 9090 15432 16432; then run_case postgres "Disposable PostgreSQL/PgBouncer A/B isolation, cross-tenant write and invalid-token tests" bash scripts/test-pgbouncer-pooling.sh; fi
+  if port_check postgres "${PROXIMA_ENGINE_HOST_PORT:-6432}" "${PROXIMA_DASHBOARD_HOST_PORT:-9080}" "${PROXIMA_METRICS_HOST_PORT:-9090}" "${PROXIMA_POSTGRES_HOST_PORT:-15432}" "${PROXIMA_PGBOUNCER_HOST_PORT:-16432}"; then run_case postgres "Disposable PostgreSQL/PgBouncer A/B isolation, cross-tenant write and invalid-token tests" bash scripts/test-pgbouncer-pooling.sh; fi
  else skip postgres "Docker Compose v2, curl, Python 3 and Cargo are required." "Install Docker Desktop/Engine and Compose v2."; fi
 fi
 if selected mysql_mariadb; then
- if need mysql_mariadb mysql mysqladmin openssl cargo; then
-  if mysqladmin --protocol=TCP -h 127.0.0.1 -P 3306 ping --silent >/dev/null 2>&1 && mysqladmin --protocol=TCP -h 127.0.0.1 -P 3308 ping --silent >/dev/null 2>&1; then
+ if need mysql_mariadb mysql mysqladmin openssl cargo nc; then
+  if nc -z 127.0.0.1 3306 >/dev/null 2>&1 && nc -z 127.0.0.1 3308 >/dev/null 2>&1; then
    run_case mysql_mariadb "MySQL 8 and MariaDB 11.4 gateway isolation suites" bash scripts/test-mysql-gateways-ci.sh
   else skip mysql_mariadb "Disposable MySQL and MariaDB services must be reachable on 127.0.0.1:3306 and :3308." "Start isolated provider fixtures; do not use production databases."; fi
- else skip mysql_mariadb "mysql, mysqladmin, OpenSSL and Cargo are required." "Install the provider client tools."; fi
+ else skip mysql_mariadb "mysql, mysqladmin, nc, OpenSSL and Cargo are required." "Install the provider client tools."; fi
 fi
 if selected cockroach; then
  if docker_ready && need cockroach psql timeout openssl python3 cargo; then
