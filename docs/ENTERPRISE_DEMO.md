@@ -594,8 +594,8 @@ verification-results/
         └── opensearch.json and opensearch.log
 ~~~
 
-- report.html: shareable all-provider overview with acceptance status, workload status, exercised tenant identities, active worker concurrency, peak in-flight operations, p50/p90/p95/p99/max latency and throughput.
-- report.md: engineering summary and full provider comparison table, including p50, p90, p95, p99 and maximum latency.
+- report.html: shareable all-provider overview with acceptance status, workload status, exercised tenant identities, active worker concurrency, peak in-flight operations, completed/failed request counts, throughput and min/mean/p50/p90/p95/p99/max latency.
+- report.md: engineering summary and full provider comparison table, including completed/failed requests, throughput, min/mean/p50/p90/p95/p99 and maximum latency.
 - report.json: machine-readable run manifest, provider-specific acceptance outcomes, workload metrics, shared Engine checks, host metadata and workload configuration.
 - events.jsonl: timestamped observed process output from acceptance and workload commands.
 - provider-acceptance/: provider-specific tenant security assertions and their logs.
