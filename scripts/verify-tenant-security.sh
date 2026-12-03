@@ -66,7 +66,7 @@ if need break_glass cargo; then run_case break_glass "Signed emergency token, te
 
 if selected postgres; then
  if docker_ready && need postgres curl python3 cargo; then
-  if port_check postgres 6432 9090 15432; then run_case postgres "Disposable PostgreSQL/PgBouncer A/B isolation, cross-tenant write and invalid-token tests" bash scripts/test-pgbouncer-pooling.sh; fi
+  if port_check postgres 6432 9080 9090 15432 16432; then run_case postgres "Disposable PostgreSQL/PgBouncer A/B isolation, cross-tenant write and invalid-token tests" bash scripts/test-pgbouncer-pooling.sh; fi
  else skip postgres "Docker Compose v2, curl, Python 3 and Cargo are required." "Install Docker Desktop/Engine and Compose v2."; fi
 fi
 if selected mysql_mariadb; then
