@@ -100,7 +100,7 @@ def main():
     (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
     docker_ver=command_version(["docker","--version"]) or "unavailable"
     cargo_ver=command_version(["cargo","--version"]) or "unavailable"
-    lines=["# Proxima Engine — Enterprise Multi-Database Demo","",f"- Overall status: **{overall}**",f"- Run: {runid}",f"- Commit: {commit or 'unavailable'}",f"- Platform: {platform.platform()}",f"- Machine: {platform.machine()} · logical CPUs: {os.cpu_count()} · memory bytes: {memory_total_bytes()}",f"- Docker: {docker_ver}",f"- Cargo: {cargo_ver}","","## Provider results","","| Provider | Result | Suite duration |","|---|---|---:|"]
+    lines=["# Proxima Engine — Enterprise Multi-Database Demo","",f"- Overall status: **{overall}**",f"- Run: {runid}",f"- Commit: {commit or 'unavailable'}",f"- Platform: {platform.platform()}",f"- Machine: {platform.machine()} · logical CPUs: {os.cpu_count()} · memory bytes: {memory_total_bytes()}",f"- Docker: {docker_ver}",f"- Cargo: {cargo_ver}","","## Provider results","","| Provider | Result | Suite duration | Suite evidence |","|---|---|---:|"]
     for x in providers:
         detail=str(x.get("detail") or "").replace("|","&#124;")
         lines.append(f"| {x['name']} | **{x['status']}** | {x['suite_duration_seconds'] if x['suite_duration_seconds'] is not None else '—'} s | {detail} |")
