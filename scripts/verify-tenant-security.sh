@@ -59,11 +59,12 @@ run_case(){
  if ((rc==0)); then record "$name" PASS "$elapsed" "$log"; printf 'PASS  %-18s %ss\n' "$name" "$elapsed"
  else record "$name" FAIL "$elapsed" "$log"; printf 'FAIL  %-18s exit=%s; log=%s\n' "$name" "$rc" "$log"; tail -n 30 "$log" >&2 || true; fi
 }
+build_engine_binaries(){ cargo build --workspace --bins && cargo build --workspace --bins --release; }
 echo "Proxima Engine tenant-security acceptance | $RUN_ID | selection=$DATABASE"
 echo "Reports and private suite logs: $RUN_DIR"
 echo "This local command does not trigger GitHub Actions."
 if ((NO_BUILD==0)); then
- if need engine_build cargo; then run_case engine_build "Build workspace binaries" cargo build --workspace --bins; else skip engine_build "Cargo is not installed." "Install the stable Rust toolchain and Cargo."; fi
+ if need engine_build cargo; then run_case engine_build "Build debug and release workspace binaries" build_engine_binaries; else skip engine_build "Cargo is not installed." "Install the stable Rust toolchain and Cargo."; fi
 fi
 if need break_glass cargo; then
  run_case break_glass_tokens "Signed emergency token, tenant binding, expiry, assignment and replay rejection" cargo test -p proxima-engine tenant::tests
