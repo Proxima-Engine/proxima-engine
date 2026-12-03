@@ -104,6 +104,8 @@ def main():
       "- postgresql-live-profile/ — PostgreSQL workload logs and measured evidence when selected.",""]
     (out/"report.md").write_text("\n".join(lines))
     trs="".join("<tr><td>"+html.escape(x["name"])+"</td><td>"+html.escape(x["status"])+"</td><td>"+html.escape(str(x["suite_duration_seconds"] or "—"))+"</td><td>"+html.escape(str(x.get("detail") or ""))+"</td></tr>" for x in providers)
+    shared_rows="".join("<tr><td>"+html.escape(str(x.get("suite")))+"</td><td>"+html.escape(str(x.get("status")))+"</td><td>"+html.escape(str(x.get("duration_seconds")))+" s</td></tr>" for x in shared)
+    shared_html="<h2>Shared Engine checks</h2><table><thead><tr><th>Check</th><th>Result</th><th>Duration</th></tr></thead><tbody>"+shared_rows+"</tbody></table>"
     perf=""
     if pg:
         metrics=(pg.get("report") or {}).get("metrics",{})
@@ -111,7 +113,7 @@ def main():
         for name,d in metrics.get("security_event_distributions",{}).items():
             perf+="<tr><td>"+html.escape(name)+"</td><td>"+html.escape(str(d.get("samples")))+"</td><td>"+html.escape(str(d.get("p50_ms")))+"</td><td>"+html.escape(str(d.get("p95_ms")))+"</td><td>"+html.escape(str(d.get("p99_ms")))+"</td></tr>"
         perf+="</tbody></table>"
-    page="<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Proxima Enterprise Demo</title><style>body{font:16px system-ui;max-width:1150px;margin:36px auto;padding:0 20px;background:#0b1220;color:#e5edf8}h1{color:#8fc7ff}table{width:100%;border-collapse:collapse;margin:16px 0 30px}td,th{padding:12px;border-bottom:1px solid #26364c;text-align:left;vertical-align:top}small{color:#aab8ca}</style></head><body><h1>Proxima Engine — Enterprise Multi-Database Demo</h1><p>Run "+html.escape(runid)+" · "+html.escape(a.database)+" · <strong>"+overall+"</strong></p><h2>Provider acceptance</h2><table><thead><tr><th>Provider</th><th>Result</th><th>Suite duration</th><th>Suite evidence</th></tr></thead><tbody>"+trs+"</tbody></table>"+perf+"<p><small>Evidence: report.md · report.json · events.jsonl · provider-specific logs</small></p></body></html>"
+    page="<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Proxima Enterprise Demo</title><style>body{font:16px system-ui;max-width:1150px;margin:36px auto;padding:0 20px;background:#0b1220;color:#e5edf8}h1{color:#8fc7ff}table{width:100%;border-collapse:collapse;margin:16px 0 30px}td,th{padding:12px;border-bottom:1px solid #26364c;text-align:left;vertical-align:top}small{color:#aab8ca}</style></head><body><h1>Proxima Engine — Enterprise Multi-Database Demo</h1><p>Run "+html.escape(runid)+" · "+html.escape(a.database)+" · <strong>"+overall+"</strong></p><h2>Provider acceptance</h2><table><thead><tr><th>Provider</th><th>Result</th><th>Suite duration</th><th>Suite evidence</th></tr></thead><tbody>"+trs"+</tbody></table>"+shared_html+perf+"<p><small>Evidence: report.md · report.json · events.jsonl · provider-specific logs</small></p></body></html>"
     (out/"report.html").write_text(page)
     print("\nHTML report: "+str(out/"report.html")); print("JSON report: "+str(out/"report.json"))
     if overall=="FAIL": return 1
