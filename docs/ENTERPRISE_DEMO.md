@@ -16,7 +16,7 @@ The demonstration covers:
 - Cross-tenant read and write attempts.
 - Invalid identity and privilege-escalation attempts covered by each provider suite.
 - Shared Engine break-glass token and audit tests.
-- A PostgreSQL live workload with observed request latency, throughput, concurrency and durable break-glass audit evidence.
+- An independent live workload profile for every supported provider, with provider-native request latency, throughput, achieved concurrency and request counts.
 - A consolidated report containing provider results and run metadata.
 
 ## 2. Supported database catalog
@@ -43,60 +43,98 @@ Each provider keeps its native security model. A PostgreSQL RLS result is not re
 
 ### Linux, Ubuntu and WSL 2
 
-Install Git, Python 3, Rust stable with Cargo, Docker Engine or Docker Desktop with Compose v2, and the provider clients required by the selected profiles.
+Install Git, Python 3, Rust stable with Cargo, Docker Engine or Docker Desktop with Compose v2, and the native client tools required by the provider acceptance suites.
 
-```bash
+~~~bash
 git clone https://github.com/Proxima-Engine/proxima-engine.git
 cd proxima-engine
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install --upgrade pip
+python3 -m pip install -r scripts/requirements-provider-bench.txt
 bash scripts/proxima-enterprise-demo.sh
-```
+~~~
 
-The default selection is all 13 providers. The runner builds the workspace, executes the provider acceptance suites, runs the PostgreSQL live workload, and writes a timestamped evidence directory under `verification-results/`.
+The default selection is all 13 providers. The runner builds the workspace, runs each provider's acceptance suite, then runs a provider-native live workload for every selected database. Each provider has its own report under provider-workloads/; the consolidated HTML, Markdown and JSON reports present the same measurement fields for every provider.
 
 ### Windows 11
 
-Use WSL 2 with Ubuntu and Docker Desktop WSL integration enabled:
+Use WSL 2 with Ubuntu and Docker Desktop WSL integration enabled. Install the Python benchmark dependencies inside Ubuntu, not only in Windows:
 
-```powershell
+~~~powershell
 git clone https://github.com/Proxima-Engine/proxima-engine.git
 cd proxima-engine
 .\scripts\proxima-enterprise-demo.ps1
-```
+~~~
 
-The PowerShell entry point delegates to the same Bash/Python runner through WSL when available.
+The PowerShell entry point delegates to the same Bash/Python runner through WSL when available. It passes provider selection, tenant count, concurrency, worker cap, warm-up, measurement duration and ramp-up settings to the shared runner.
 
 ### Select one provider
 
-```bash
+~~~bash
 bash scripts/proxima-enterprise-demo.sh --database postgres
+bash scripts/proxima-enterprise-demo.sh --database mysql
+bash scripts/proxima-enterprise-demo.sh --database mariadb
+bash scripts/proxima-enterprise-demo.sh --database cockroach
 bash scripts/proxima-enterprise-demo.sh --database mongodb
+bash scripts/proxima-enterprise-demo.sh --database redis
+bash scripts/proxima-enterprise-demo.sh --database sqlserver
+bash scripts/proxima-enterprise-demo.sh --database sqlite
+bash scripts/proxima-enterprise-demo.sh --database oracle
 bash scripts/proxima-enterprise-demo.sh --database dynamodb
-```
+bash scripts/proxima-enterprise-demo.sh --database cassandra
+bash scripts/proxima-enterprise-demo.sh --database elasticsearch
+bash scripts/proxima-enterprise-demo.sh --database opensearch
+~~~
 
-Supported selectors: `all`, `postgres`, `mysql`, `mariadb`, `cockroach`, `mongodb`, `redis`, `sqlserver`, `sqlite`, `oracle`, `dynamodb`, `cassandra`, `elasticsearch`, `opensearch`.
+Supported selectors: all, postgres, mysql, mariadb, cockroach, mongodb, redis, sqlserver, sqlite, oracle, dynamodb, cassandra, elasticsearch, opensearch.
 
 ### Workload controls
 
-```bash
+Every selected provider receives the same tenant-identity target, concurrency target, warm-up, measurement duration and ramp-up interval. Provider workloads execute sequentially so that one local host does not have to run all database clusters at once.
+
+~~~bash
 bash scripts/proxima-enterprise-demo.sh \
   --database all \
+  --config "$HOME/.config/proxima/provider-bench-config.json" \
+  --tenants 2 \
+  --concurrency 64 \
+  --max-workers 64 \
+  --duration-seconds 60 \
+  --warmup-seconds 10 \
+  --ramp-interval-ms 5000
+~~~
+
+For a larger test, prepare the requested number of real tenant connection profiles for every provider selected, then run:
+
+~~~bash
+bash scripts/proxima-enterprise-demo.sh \
+  --database all \
+  --config "$HOME/.config/proxima/provider-bench-config.json" \
   --tenants 50000 \
   --concurrency 25000 \
-  --ramp-interval-ms 1000
-```
+  --max-workers 25000 \
+  --duration-seconds 60 \
+  --warmup-seconds 10 \
+  --ramp-interval-ms 5000
+~~~
+
+The 50,000-tenant run requires at least 50,000 distinct tenant connection entries for each provider selected. The 25,000 concurrency target requests 25,000 simultaneous workers per provider. Set max-workers to the concurrency target when the host can sustain that many live database client workers. A lower worker cap is recorded and the provider result becomes INCOMPLETE if the requested concurrency is not achieved. The report always records requested and observed concurrency separately.
 
 | Option | Default | Meaning |
 |---|---:|---|
-| `--database` | `all` | Provider selection |
-| `--tenants` | 50,000 | PostgreSQL live-profile tenant identities |
-| `--concurrency` | 25,000 | PostgreSQL live-profile maximum client sessions |
-| `--ramp-interval-ms` | 1,000 | Delay between staged PostgreSQL session-launch batches; 0 disables the delay |
-| `--port` | 6432 | PostgreSQL live Engine listener port |
-| `--no-build` | off | Reuse existing build artifacts |
-| `--keep-resources` | off | Retain the PostgreSQL live profile's owned Compose project and private fixture |
-| `--output-dir` | `verification-results` | Evidence parent directory |
+| --database | all | Run all 13 providers or one named provider |
+| --config | scripts/provider-bench-config.example.json | Provider-specific tenant connection profile JSON |
+| --tenants | 2 | Number of real tenant identities to exercise independently for each provider |
+| --concurrency | 64 | Target simultaneous live query workers for each provider |
+| --max-workers | 512 | Maximum worker threads allowed on the local host |
+| --duration-seconds | 30 | Measured workload window for each provider |
+| --warmup-seconds | 5 | Per-worker warm-up before measurement |
+| --ramp-interval-ms | 1,000 | Total worker ramp-up interval for each provider; 0 starts all workers together |
+| --no-build | off | Reuse existing build artifacts |
+| --output-dir | verification-results | Evidence parent directory |
 
-The tenant and concurrency options currently configure the PostgreSQL live workload. Other provider suites use their own provider fixtures and test workloads.
+The workload flags are not tied to a single database. The same values are passed to every selected provider. Each provider uses its own native connection profiles and credentials from the configuration file.
 
 ## 4. Provider prerequisites and configuration
 
@@ -270,6 +308,83 @@ OPENSEARCH_ADMIN_PASSWORD='your-test-password'
 ```
 
 Use your actual dedicated test endpoints and secrets. The endpoint strings above are examples of variable placement, not live services. The MySQL and MariaDB fixtures create disposable local root passwords when the corresponding variables are absent.
+
+## 4A. Configure live workload identities for every provider
+
+The acceptance suites and live workload profiles have separate responsibilities. The acceptance suite runs the provider's tenant-security assertions. The live workload opens real native client sessions using the tenant identities in your benchmark configuration and measures provider read round trips under the selected concurrency.
+
+Create a private configuration file from the checked-in template:
+
+~~~bash
+mkdir -p "$HOME/.config/proxima"
+chmod 700 "$HOME/.config/proxima"
+cp scripts/provider-bench-config.example.json "$HOME/.config/proxima/provider-bench-config.json"
+chmod 600 "$HOME/.config/proxima/provider-bench-config.json"
+~~~
+
+The template contains two tenant entries per provider and uses environment-variable references for credentials. The runner expands those references from the current process environment. Keep the actual credentials in a private environment file or secret manager; do not commit the populated JSON or environment file.
+
+Install the native client libraries in the same Python environment that runs the demo:
+
+~~~bash
+python3 -m pip install -r scripts/requirements-provider-bench.txt
+~~~
+
+The provider profile object is an array of tenant connections. Each entry must contain a unique tenant_id and the credentials or connection details for that tenant. The number of entries must be at least the --tenants value for every selected provider. A tenant entry must use that tenant's own database identity, database, schema, keyspace, Redis ACL identity, IAM principal, API key or search role. Do not duplicate one administrator credential under multiple tenant IDs.
+
+### Connection profile fields
+
+| Provider | Required fields per tenant entry | Live operation |
+|---|---|---|
+| PostgreSQL | dsn | Configured read-only SQL query; defaults to SELECT 1 |
+| CockroachDB | dsn | Configured read-only SQL query; defaults to SELECT 1 |
+| MySQL 8 | host, username, password, optional port and database | Configured read-only SQL query; defaults to SELECT 1 |
+| MariaDB | host, username, password, optional port and database | Configured read-only SQL query; defaults to SELECT 1 |
+| MongoDB | uri, database, collection | Tenant-filtered find_one when collection is configured; otherwise native ping |
+| Redis | url | GET for configured probe_key; otherwise native PING |
+| Microsoft SQL Server | connection_string | Configured read-only SQL query; defaults to SELECT 1 |
+| SQLite | path | Configured read-only SQL query; defaults to SELECT 1 |
+| Oracle Database | username, password, dsn | Configured read-only SQL query; defaults to SELECT 1 FROM DUAL |
+| Amazon DynamoDB | profile, region, table, key | GetItem using the tenant IAM profile |
+| Apache Cassandra | username, password, keyspace and optional hosts / port | Configured probe_query; defaults to a native cluster query |
+| Elasticsearch | url, api_key or username / password, and preferably index | Search request against the tenant's configured index |
+| OpenSearch | url, username, password, optional CA file and index | Search request against the tenant's configured index |
+
+The example file at scripts/provider-bench-config.example.json shows the exact JSON shape and environment variable names for all 13 providers. It includes tenant A and tenant B connection entries for each provider. Add the remaining tenant objects when increasing the tenant target. For SQL providers, an optional query field can select a provider-specific read-only query. For MongoDB, configure the tenant's collection and optional tenant filter. For Redis, configure a tenant-scoped probe_key. For Cassandra, configure a read-only probe_query. For Elasticsearch and OpenSearch, configure the tenant index and a tenant-scoped search query.
+
+### Environment variables used by the template
+
+| Provider | Environment variables |
+|---|---|
+| PostgreSQL | PROXIMA_BENCH_POSTGRES_DSN_A, PROXIMA_BENCH_POSTGRES_DSN_B |
+| CockroachDB | PROXIMA_BENCH_COCKROACH_DSN_A, PROXIMA_BENCH_COCKROACH_DSN_B |
+| MySQL | PROXIMA_BENCH_MYSQL_HOST, PROXIMA_BENCH_MYSQL_USER_A/B, PROXIMA_BENCH_MYSQL_PASSWORD_A/B, PROXIMA_BENCH_MYSQL_DATABASE_A/B |
+| MariaDB | PROXIMA_BENCH_MARIADB_HOST, PROXIMA_BENCH_MARIADB_USER_A/B, PROXIMA_BENCH_MARIADB_PASSWORD_A/B, PROXIMA_BENCH_MARIADB_DATABASE_A/B |
+| MongoDB | PROXIMA_BENCH_MONGODB_URI_A/B, PROXIMA_BENCH_MONGODB_DATABASE_A/B |
+| Redis | PROXIMA_BENCH_REDIS_URL_A/B |
+| Microsoft SQL Server | PROXIMA_BENCH_SQLSERVER_CONNECTION_A/B |
+| SQLite | PROXIMA_BENCH_SQLITE_PATH_A/B |
+| Oracle Database | PROXIMA_BENCH_ORACLE_USER_A/B, PROXIMA_BENCH_ORACLE_PASSWORD_A/B, PROXIMA_BENCH_ORACLE_DSN |
+| Amazon DynamoDB | PROXIMA_BENCH_DYNAMODB_PROFILE_A/B, PROXIMA_BENCH_DYNAMODB_TABLE, AWS_REGION |
+| Apache Cassandra | PROXIMA_BENCH_CASSANDRA_HOST, PROXIMA_BENCH_CASSANDRA_USER_A/B, PROXIMA_BENCH_CASSANDRA_PASSWORD_A/B, PROXIMA_BENCH_CASSANDRA_KEYSPACE_A/B |
+| Elasticsearch | PROXIMA_BENCH_ELASTICSEARCH_URL, PROXIMA_BENCH_ELASTICSEARCH_API_KEY_A/B |
+| OpenSearch | PROXIMA_BENCH_OPENSEARCH_URL, PROXIMA_BENCH_OPENSEARCH_USER_A/B, PROXIMA_BENCH_OPENSEARCH_PASSWORD_A/B, PROXIMA_BENCH_OPENSEARCH_CA_FILE |
+
+Example private environment setup:
+
+~~~bash
+nano "$HOME/.config/proxima/enterprise-demo.env"
+chmod 600 "$HOME/.config/proxima/enterprise-demo.env"
+source "$HOME/.config/proxima/enterprise-demo.env"
+~~~
+
+Set the A and B variables to separate tenant-specific principals. For a multi-tenant scale run, create and provision the full tenant identity set on the provider first, then add one matching connection entry for each tenant. The benchmark deliberately fails when the selected tenant count exceeds the number of configured identities.
+
+### Provider-specific read probes
+
+The live profile measures the provider request using the configured tenant identity. SQL providers run a read-only query. MongoDB uses find_one against the tenant's collection when supplied. Redis reads a tenant-scoped key when supplied. DynamoDB issues GetItem using the tenant's IAM profile and partition key. Cassandra executes the configured read-only statement. Elasticsearch and OpenSearch issue a search against the configured tenant index. The runner records the operation and the provider-specific result alongside latency.
+
+The acceptance scripts continue to run their own isolation assertions. Configure the live workload's connection profiles with the same tenant boundary that the acceptance suite verifies. Use only disposable test records and read-only benchmark statements; do not put destructive SQL, update, delete, index, or administrative commands in a query field.
 
 ## 5. Security scenarios shown
 
