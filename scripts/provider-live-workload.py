@@ -112,7 +112,7 @@ def make_probe(provider,cfg):
         session=cluster.connect(cfg.get("keyspace"))
         statement=cfg.get("probe_query")
         if not statement: raise ValueError("Cassandra benchmark requires a tenant-keyspace probe_query")
-        if not statement.lstrip().upper().startswith("SELECT") or ";" in statement or re.search(r"\\b(insert|update|delete|drop|alter|create|grant|revoke)\\b",statement,re.I): raise ValueError("Cassandra probe_query must be a single read-only SELECT")
+        if not statement.lstrip().upper().startswith("SELECT") or ";" in statement or re.search(r"\b(insert|update|delete|drop|alter|create|grant|revoke)\b",statement,re.I): raise ValueError("Cassandra probe_query must be a single read-only SELECT")
         def query():
             row=session.execute(statement,timeout=float(cfg.get("query_timeout_seconds",10))).one()
             if row is None: raise RuntimeError("Configured Cassandra probe query returned no rows")
