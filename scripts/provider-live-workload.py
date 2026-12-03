@@ -27,23 +27,26 @@ def make_probe(provider,cfg):
     if provider in ("postgres","cockroach"):
         psycopg=importlib.import_module("psycopg")
         conn=psycopg.connect(cfg["dsn"],connect_timeout=int(cfg.get("connect_timeout",10)),autocommit=True)
-        return lambda:conn.execute("SELECT 1").fetchone(),conn.close
+        return lambda:conn.execute(cfg.get("query","SELECT 1")).fetchone(),conn.close
     if provider in ("mysql","mariadb"):
         pymysql=importlib.import_module("pymysql")
         conn=pymysql.connect(host=cfg["host"],port=int(cfg.get("port",3306)),user=cfg["username"],password=cfg["password"],database=cfg.get("database"),connect_timeout=int(cfg.get("connect_timeout",10)),autocommit=True)
         def query():
-            with conn.cursor() as cur: cur.execute("SELECT 1"); return cur.fetchone()
+            with conn.cursor() as cur: cur.execute(cfg.get("query","SELECT 1")); return cur.fetchone()
         return query,conn.close
     if provider=="mongodb":
         pymongo=importlib.import_module("pymongo"); client=pymongo.MongoClient(cfg["uri"],serverSelectionTimeoutMS=int(cfg.get("timeout_ms",10000)))
+        if cfg.get("collection"):
+            collection=client[cfg["database"]][cfg["collection"]]; tenant_id=cfg["tenant_id"]
+            return lambda:collection.find_one(cfg.get("filter",{"tenant_id":tenant_id}),{"_id":1}),client.close
         return lambda:client[cfg.get("database","admin")].command("ping"),client.close
     if provider=="redis":
         redis=importlib.import_module("redis"); client=redis.Redis.from_url(cfg["url"],socket_connect_timeout=float(cfg.get("timeout_seconds",10)),socket_timeout=float(cfg.get("timeout_seconds",10)))
-        return client.ping,client.close
+        return (lambda:client.get(cfg["probe_key"]),client.close) if cfg.get("probe_key") else (client.ping,client.close)
     if provider=="sqlserver":
         pyodbc=importlib.import_module("pyodbc"); conn=pyodbc.connect(cfg["connection_string"],timeout=int(cfg.get("connect_timeout",10)),autocommit=True)
         def query():
-            cur=conn.cursor(); cur.execute("SELECT 1"); row=cur.fetchone(); cur.close(); return row
+            cur=conn.cursor(); cur.execute(cfg.get("query","SELECT 1")); row=cur.fetchone(); cur.close(); return row
         return query,conn.close
     if provider=="sqlite":
         import sqlite3
@@ -52,7 +55,7 @@ def make_probe(provider,cfg):
     if provider=="oracle":
         oracledb=importlib.import_module("oracledb"); conn=oracledb.connect(user=cfg["username"],password=cfg["password"],dsn=cfg["dsn"])
         def query():
-            cur=conn.cursor(); cur.execute("SELECT 1 FROM DUAL"); row=cur.fetchone(); cur.close(); return row
+            cur=conn.cursor(); cur.execute(cfg.get("query","SELECT 1 FROM DUAL")); row=cur.fetchone(); cur.close(); return row
         return query,conn.close
     if provider=="dynamodb":
         boto3=importlib.import_module("boto3"); session=boto3.Session(profile_name=cfg.get("profile"),region_name=cfg.get("region"))
@@ -67,15 +70,15 @@ def make_probe(provider,cfg):
         auth_provider=auth.PlainTextAuthProvider(username=cfg["username"],password=cfg["password"])
         cluster=cluster_mod.Cluster(cfg.get("hosts",["127.0.0.1"]),port=int(cfg.get("port",9042)),auth_provider=auth_provider,connect_timeout=float(cfg.get("timeout_seconds",10)))
         session=cluster.connect(cfg.get("keyspace"))
-        return lambda:session.execute("SELECT release_version FROM system.local",timeout=float(cfg.get("query_timeout_seconds",10))).one(),cluster.shutdown
+        return lambda:session.execute(cfg.get("probe_query","SELECT release_version FROM system.local"),timeout=float(cfg.get("query_timeout_seconds",10))).one(),cluster.shutdown
     if provider=="elasticsearch":
         module=importlib.import_module("elasticsearch")
         client=module.Elasticsearch(cfg["url"],api_key=cfg.get("api_key"),basic_auth=(cfg["username"],cfg["password"]) if cfg.get("username") else None,verify_certs=bool(cfg.get("verify_certs",True)),request_timeout=float(cfg.get("timeout_seconds",10)))
-        return client.info,client.close
+        return (lambda:client.search(index=cfg["index"],query=cfg.get("query",{"match_all":{}}),size=1),client.close) if cfg.get("index") else (client.info,client.close)
     if provider=="opensearch":
         module=importlib.import_module("opensearchpy")
         client=module.OpenSearch(hosts=[cfg["url"]],http_auth=(cfg["username"],cfg["password"]) if cfg.get("username") else None,use_ssl=cfg.get("use_ssl",True),verify_certs=cfg.get("verify_certs",True),ca_certs=cfg.get("ca_certs"),timeout=float(cfg.get("timeout_seconds",10)))
-        return client.info,client.close
+        return (lambda:client.search(index=cfg["index"],body={"query":cfg.get("query",{"match_all":{}}),"size":1}),client.close) if cfg.get("index") else (client.info,client.close)
     raise ValueError(f"Unsupported provider: {provider}")
 
 def main():
@@ -138,7 +141,7 @@ def main():
         for future in futures: future.result()
     elapsed=max(0.000001,time.monotonic()-measurement_start[0])
     status="FAIL" if errors or not samples else ("PASS" if worker_count==a.concurrency and peak>=worker_count else "INCOMPLETE")
-    report={"schema_version":1,"run_id":run_id,"provider":a.provider,"provider_name":NAMES[a.provider],"status":status,"started_at_utc":start_wall,"finished_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"host":{"platform":platform.platform(),"cpu_count":os.cpu_count()},"workload":{"tenant_population":a.tenants,"configured_tenant_identities":len(tenants),"configured_concurrency":a.concurrency,"effective_worker_limit":worker_count,"peak_observed_in_flight":peak,"warmup_seconds":a.warmup_seconds,"measurement_duration_seconds":round(elapsed,4),"ramp_interval_ms":a.ramp_interval_ms,"operation":"provider-native ping / SELECT 1 round trip","completed_requests":completed,"failed_requests":len(errors),"requests_per_second":round(completed/elapsed,4)},"latency_ms":{"samples":len(samples),"min":round(min(samples),4) if samples else None,"mean":round(statistics.fmean(samples),4) if samples else None,"p50":percentile(samples,.50),"p90":percentile(samples,.90),"p95":percentile(samples,.95),"p99":percentile(samples,.99),"max":round(max(samples),4) if samples else None},"errors":errors[:100]}
+    report={"schema_version":1,"run_id":run_id,"provider":a.provider,"provider_name":NAMES[a.provider],"status":status,"started_at_utc":start_wall,"finished_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"host":{"platform":platform.platform(),"cpu_count":os.cpu_count()},"workload":{"tenant_population":a.tenants,"configured_tenant_identities":len(tenants),"configured_concurrency":a.concurrency,"effective_worker_limit":worker_count,"peak_observed_in_flight":peak,"warmup_seconds":a.warmup_seconds,"measurement_duration_seconds":round(elapsed,4),"ramp_interval_ms":a.ramp_interval_ms,"operation":"provider-native read probe (configured query/find/GET/GetItem/search; falls back to provider ping only when no data probe is configured)","completed_requests":completed,"failed_requests":len(errors),"requests_per_second":round(completed/elapsed,4)},"latency_ms":{"samples":len(samples),"min":round(min(samples),4) if samples else None,"mean":round(statistics.fmean(samples),4) if samples else None,"p50":percentile(samples,.50),"p90":percentile(samples,.90),"p95":percentile(samples,.95),"p99":percentile(samples,.99),"max":round(max(samples),4) if samples else None},"errors":errors[:100]}
     path=pathlib.Path(a.output); path.parent.mkdir(parents=True,exist_ok=True); path.write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))
     return 0 if status=="PASS" else (2 if status=="INCOMPLETE" else 1)
