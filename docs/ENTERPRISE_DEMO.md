@@ -143,7 +143,8 @@ The runner checks local tools, credentials and ports before executing each profi
 | Provider | Local tools / services | Configuration |
 |---|---|---|
 | PostgreSQL | Docker Compose v2, curl, Python 3, Cargo | Uses disposable local PostgreSQL/PgBouncer fixture |
-| MySQL 8 | Docker, mysql, mysqladmin, OpenSSL, Cargo, Python 3 | Disposable MySQL 8 fixture and MySQL gateway tenant suite |\n| MariaDB | Docker, mysql, mysqladmin, OpenSSL, Cargo, Python 3 | Disposable MariaDB 11.4 fixture and MariaDB gateway tenant suite |
+| MySQL 8 | Docker, mysql, mysqladmin, OpenSSL, Cargo, Python 3 | Disposable MySQL 8 fixture and MySQL gateway tenant suite |
+| MariaDB | Docker, mysql, mysqladmin, OpenSSL, Cargo, Python 3 | Disposable MariaDB 11.4 fixture and MariaDB gateway tenant suite |
 | CockroachDB | Docker, psql, timeout, OpenSSL, Python 3, Cargo | Disposable CockroachDB 25.2 secure cluster |
 | MongoDB | Docker, OpenSSL, nc, Cargo, Python 3 | Disposable MongoDB 8 fixture |
 | Redis | Docker, OpenSSL, redis-cli, Cargo, Python 3 | Disposable Redis TLS/ACL fixture |
