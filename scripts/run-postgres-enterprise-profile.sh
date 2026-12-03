@@ -127,7 +127,7 @@ python3 scripts/refresh-live-tenant-emergency-tokens.py --meta "$PRIVATE_DIR/lab
 echo "Running real PostgreSQL wire attacks and load through Proxima Engine..."
 container_ids="$(docker compose -p "$PROJECT" -f compose.dev.yaml -f "$PRIVATE_DIR/compose.live.yaml" ps -q | tr '\n' ' ')"
 printf 'timestamp_utc,container,cpu_percent,memory_usage,network_io,block_io\n' > "$RUN_DIR/resource-samples.csv"
-(set -o pipefail; cargo test -p proxima-engine --test tenant_security_live -- --ignored --nocapture 2>&1 | tee "$RUN_DIR/live-test.log") &
+(set -o pipefail; cargo test -p proxima-engine --test postgres_live_tenant_profile -- --ignored --nocapture 2>&1 | tee "$RUN_DIR/live-test.log") &
 test_pid=$!
 (
   while [[ ! -f "$RUN_DIR/test-finished" ]]; do
