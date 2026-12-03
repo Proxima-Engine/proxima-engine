@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Unified tenant-security acceptance orchestrator. Use disposable test resources only.
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+OUTPUT_DIR="${PROXIMA_VERIFY_OUTPUT_DIR:-$ROOT/verification-results}"
+mkdir -p "$OUTPUT_DIR"; chmod 700 "$OUTPUT_DIR" 2>/dev/null || true
+RUN_DIR="$OUTPUT_DIR/tenant-security-$RUN_ID"
+mkdir -p "$RUN_DIR"; chmod 700 "$RUN_DIR" 2>/dev/null || true
+RESULTS="$RUN_DIR/results.tsv"; : > "$RESULTS"
+DATABASE=all; NO_BUILD=0
+usage(){ cat <<'EOF'
+Proxima Engine tenant-security acceptance
+Usage: bash scripts/verify-tenant-security.sh [--database all|postgres|mysql|mariadb|cockroach|mongodb|redis|sqlserver|sqlite|oracle|dynamodb|cassandra|elasticsearch|opensearch] [--output-dir PATH] [--no-build]
+Examples:
+  bash scripts/verify-tenant-security.sh
+  bash scripts/verify-tenant-security.sh --database postgres
+  bash scripts/verify-tenant-security.sh --database dynamodb
+EOF
+}
+while (($#)); do
+ case "$1" in
+  --database) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; DATABASE="$2"; shift 2 ;;
+  --output-dir) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; OUTPUT_DIR="$2"; RUN_DIR="$OUTPUT_DIR/tenant-security-$RUN_ID"; mkdir -p "$RUN_DIR"; chmod 700 "$RUN_DIR" 2>/dev/null || true; RESULTS="$RUN_DIR/results.tsv"; : > "$RESULTS"; shift 2 ;;
+  --no-build) NO_BUILD=1; shift ;;
+  --help|-h) usage; exit 0 ;;
+  *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
+ esac
+done
+ALL=(postgres mysql mariadb cockroach mongodb redis sqlserver sqlite oracle dynamodb cassandra elasticsearch opensearch)
+if [[ "$DATABASE" == all ]]; then SELECTED=("${ALL[@]}"); else SELECTED=("$DATABASE"); fi
+for db in "${SELECTED[@]}"; do
+ case " ${ALL[*]} " in *" $db "*) ;; *) echo "Unsupported database: $db" >&2; usage >&2; exit 2 ;; esac
+done
+selected(){ [[ "$DATABASE" == all || "$DATABASE" == "$1" ]] || { [[ "$1" == mysql_mariadb && ( "$DATABASE" == mysql || "$DATABASE" == mariadb ) ]]; }; }
+has(){ command -v "$1" >/dev/null 2>&1; }
+record(){ printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$RESULTS"; }
+skip(){ record "$1" SKIP "$2" "$3"; printf 'SKIP  %-18s %s\n' "$1" "$2"; }
+need(){ local label="$1"; shift; local missing=(); for x in "$@"; do has "$x" || missing+=("$x"); done; if (("${#missing[@]}")); then skip "$label" "Missing tools: ${missing[*]}" "Install the listed prerequisites."; return 1; fi; }
+docker_ready(){ has docker && docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; }
+port_free(){ python3 - "$1" <<'PY'
+import socket,sys
+s=socket.socket()
+try: s.bind(("127.0.0.1",int(sys.argv[1])))
+except OSError: raise SystemExit(1)
+finally: s.close()
+PY
+}
+port_check(){ local label="$1"; shift; local busy=(); for p in "$@"; do port_free "$p" || busy+=("$p"); done; if (("${#busy[@]}")); then skip "$label" "Host port(s) already in use: ${busy[*]}" "Stop only the conflicting disposable test service or run another provider."; return 1; fi; }
+run_case(){
+ local name="$1" summary="$2"; shift 2; local log="$RUN_DIR/$name.log" started rc
+ started="$(date +%s)"; printf 'RUN   %-18s %s\n' "$name" "$summary"
+ set +e; "$@" >"$log" 2>&1; rc=$?; set -e
+ local elapsed=$(( $(date +%s)-started ))
+ if ((rc==0)); then record "$name" PASS "$elapsed" "$log"; printf 'PASS  %-18s %ss\n' "$name" "$elapsed"
+ else record "$name" FAIL "$elapsed" "$log"; printf 'FAIL  %-18s exit=%s; log=%s\n' "$name" "$rc" "$log"; tail -n 30 "$log" >&2 || true; fi
+}
+echo "Proxima Engine tenant-security acceptance | $RUN_ID | selection=$DATABASE"
+echo "Reports and private suite logs: $RUN_DIR"
+echo "This local command does not trigger GitHub Actions."
+if ((NO_BUILD==0)); then
+ if need engine_build cargo; then run_case engine_build "Build workspace binaries" cargo build --workspace --bins; fi
+fi
+if need break_glass cargo; then run_case break_glass "Signed emergency token, tenant binding, TTL and replay unit tests" cargo test -p proxima-engine tenant::tests; fi
+
+if selected postgres; then
+ if docker_ready && need postgres curl python3 cargo; then
+  if port_check postgres 6432 9090 15432; then run_case postgres "Disposable PostgreSQL/PgBouncer A/B isolation, cross-tenant write and invalid-token tests" bash scripts/test-pgbouncer-pooling.sh; fi
+ else skip postgres "Docker Compose v2, curl, Python 3 and Cargo are required." "Install Docker Desktop/Engine and Compose v2."; fi
+fi
+if selected mysql_mariadb; then
+ if need mysql_mariadb mysql mysqladmin openssl cargo; then
+  if mysqladmin --protocol=TCP -h 127.0.0.1 -P 3306 ping --silent >/dev/null 2>&1 && mysqladmin --protocol=TCP -h 127.0.0.1 -P 3308 ping --silent >/dev/null 2>&1; then
+   run_case mysql_mariadb "MySQL 8 and MariaDB 11.4 gateway isolation suites" bash scripts/test-mysql-gateways-ci.sh
+  else skip mysql_mariadb "Disposable MySQL and MariaDB services must be reachable on 127.0.0.1:3306 and :3308." "Start isolated provider fixtures; do not use production databases."; fi
+ else skip mysql_mariadb "mysql, mysqladmin, OpenSSL and Cargo are required." "Install the provider client tools."; fi
+fi
+if selected cockroach; then
+ if docker_ready && need cockroach psql timeout openssl python3 cargo; then
+  if port_check cockroach 26257 16433 19091; then run_case cockroach "Disposable CockroachDB 25.2 tenant isolation" bash scripts/test-cockroachdb-tenant-isolation-ci.sh; fi
+ else skip cockroach "Docker Compose, psql, timeout, OpenSSL, Python 3 and Cargo are required." "Install the local prerequisites."; fi
+fi
+if selected mongodb; then
+ if [[ -n "${PROXIMA_MONGODB_TEST_URI:-}" ]] && need mongodb openssl nc cargo; then
+  if port_check mongodb 27017 27018; then run_case mongodb "MongoDB gateway tenant isolation against the configured disposable test service" bash scripts/test-mongodb-tenant-isolation-ci.sh; fi
+ else skip mongodb "Set PROXIMA_MONGODB_TEST_URI; OpenSSL, nc and Cargo are required." "See docs/QUICKSTART-MONGODB.md and use a dedicated test deployment."; fi
+fi
+if selected redis; then
+ if docker_ready && need redis openssl redis-cli cargo; then
+  if port_check redis 6380 6389; then run_case redis "Disposable Redis TLS/ACL gateway tenant isolation" bash scripts/test-redis-tenant-gateway-ci.sh; fi
+ else skip redis "Docker Compose, OpenSSL, redis-cli and Cargo are required." "Install the local prerequisites."; fi
+fi
+if selected sqlserver; then
+ if docker_ready && need sqlserver openssl; then
+  if [[ -n "${MSSQL_SA_PASSWORD:-}" ]] && { has sqlcmd || [[ -x /opt/mssql-tools18/bin/sqlcmd ]]; }; then
+   if port_check sqlserver 1433; then run_case sqlserver "Disposable SQL Server 2022 tenant database/login isolation" bash scripts/test-sqlserver-tenant-isolation-ci.sh; fi
+  else skip sqlserver "Set MSSQL_SA_PASSWORD and install sqlcmd 18." "Use a disposable local SQL Server test."; fi
+ else skip sqlserver "Docker Compose and OpenSSL are required." "Install Docker Desktop/Engine and OpenSSL."; fi
+fi
+if selected sqlite; then if need sqlite cargo; then run_case sqlite "SQLite tenant file/path/symlink boundary tests" cargo test -p proxima-engine sqlite_tenant; fi; fi
+if selected oracle; then
+ if docker_ready && need oracle openssl; then
+  if [[ -n "${ORACLE_PASSWORD:-}" ]]; then if port_check oracle 1521; then run_case oracle "Disposable Oracle Free 23 schema-per-tenant isolation" bash scripts/test-oracle-tenant-isolation-ci.sh; fi
+  else skip oracle "ORACLE_PASSWORD is not set." "Set a strong disposable test password."; fi
+ else skip oracle "Docker Compose and OpenSSL are required." "Install Docker Desktop/Engine and OpenSSL."; fi
+fi
+if selected dynamodb; then
+ if [[ -n "${AWS_REGION:-}" && -n "${AWS_PROFILE_TENANT_A:-}" && -n "${AWS_PROFILE_TENANT_B:-}" && -n "${DYNAMODB_TEST_TABLE:-}" && -n "${DYNAMODB_SORT_KEY:-}" ]] && need dynamodb aws jq; then
+  run_case dynamodb "Real AWS IAM LeadingKeys tenant-partition denial tests" bash scripts/test-dynamodb-leading-keys-aws.sh
+ else skip dynamodb "Requires AWS CLI v2, jq, AWS_REGION, two tenant profiles, DYNAMODB_TEST_TABLE and DYNAMODB_SORT_KEY." "DynamoDB Local cannot validate IAM LeadingKeys."; fi
+fi
+if selected cassandra; then
+ if docker_ready && need cassandra openssl; then if port_check cassandra 19042; then run_case cassandra "Disposable Cassandra 5 keyspace/role isolation" bash scripts/test-cassandra-tenant-isolation-ci.sh; fi
+ else skip cassandra "Docker Compose and OpenSSL are required." "Install Docker Desktop/Engine and OpenSSL."; fi
+fi
+if selected elasticsearch; then
+ if [[ -n "${ELASTICSEARCH_URL:-}" && -n "${ELASTICSEARCH_ADMIN_USER:-}" && -n "${ELASTICSEARCH_ADMIN_PASSWORD:-}" ]] && need elasticsearch curl jq; then run_case elasticsearch "Elasticsearch native roles, DLS/FLS and tenant denial" bash scripts/test-elasticsearch-tenant-isolation.sh
+ else skip elasticsearch "Requires disposable HTTPS cluster and ELASTICSEARCH_URL, ELASTICSEARCH_ADMIN_USER, ELASTICSEARCH_ADMIN_PASSWORD, curl and jq." "Use the required security feature entitlement."; fi
+fi
+if selected opensearch; then
+ if [[ -n "${OPENSEARCH_URL:-}" && -n "${OPENSEARCH_ADMIN_USER:-}" && -n "${OPENSEARCH_ADMIN_PASSWORD:-}" ]] && need opensearch curl jq openssl; then run_case opensearch "OpenSearch Security roles, DLS/FLS and tenant denial" bash scripts/test-opensearch-tenant-isolation.sh
+ else skip opensearch "Requires disposable HTTPS cluster and OPENSEARCH_URL, OPENSEARCH_ADMIN_USER, OPENSEARCH_ADMIN_PASSWORD, curl, jq and OpenSSL." "Use a cluster with the Security plugin enabled."; fi
+fi
+
+STARTED_AT="$(head -n 1 "$RUN_DIR/run-meta" 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)"
+FINISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+export RESULTS RUN_DIR RUN_ID DATABASE FINISHED_AT
+python3 <<'PY'
+import csv,json,os,pathlib,platform,subprocess
+rows=[]
+with open(os.environ["RESULTS"],newline="") as f:
+ for r in csv.reader(f,delimiter="\t"):
+  if r: rows.append({"suite":r[0],"status":r[1],"duration_seconds":int(r[2]) if r[2].isdigit() else None,"detail":r[3]})
+try: commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True,stderr=subprocess.DEVNULL).strip()
+except Exception: commit=None
+def ver(args):
+ try:return subprocess.check_output(args,text=True,stderr=subprocess.STDOUT,timeout=5).strip().splitlines()[0]
+ except Exception:return None
+summary={s:sum(x["status"]==s for x in rows) for s in ("PASS","FAIL","SKIP")}
+report={"schema_version":1,"run_id":os.environ["RUN_ID"],"database_selection":os.environ["DATABASE"],"finished_at_utc":os.environ["FINISHED_AT"],"repository_commit":commit,"platform":platform.platform(),"docker":ver(["docker","--version"]),"cargo":ver(["cargo","--version"]),"results":rows,"summary":summary}
+out=pathlib.Path(os.environ["RUN_DIR"])
+(out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
+lines=["# Proxima Engine tenant-security acceptance report","",f"- Run: {report['run_id']}",f"- Selection: {report['database_selection']}",f"- Commit: {commit or 'unavailable'}",f"- Platform: {report['platform']}",f"- Docker: {report['docker'] or 'unavailable'}",f"- Cargo: {report['cargo'] or 'unavailable'}","",f"**Summary:** {summary['PASS']} PASS · {summary['FAIL']} FAIL · {summary['SKIP']} SKIP","","| Suite | Status | Duration | Detail |","|---|---|---:|---|"]
+for x in rows:
+ d=x["detail"].replace("|","\\|")
+ if d.endswith(".log"): d=pathlib.Path(d).name
+ lines.append(f"| {x['suite']} | **{x['status']}** | {x['duration_seconds'] if x['duration_seconds'] is not None else '—'} | {d} |")
+lines += ["","SKIP is not a passing result. Review local suite logs before sharing. Logs may contain environment output; redact secrets and customer data before publication.",""]
+(out/"report.md").write_text("\n".join(lines))
+print(f"Reports: {out/'report.md'} and {out/'report.json'}")
+PY
+FAILS="$(awk -F '\t' '$2=="FAIL"{n++} END{print n+0}' "$RESULTS")"
+PASSES="$(awk -F '\t' '$2=="PASS"{n++} END{print n+0}' "$RESULTS")"
+SKIPS="$(awk -F '\t' '$2=="SKIP"{n++} END{print n+0}' "$RESULTS")"
+echo "Completed: $PASSES PASS, $FAILS FAIL, $SKIPS SKIP."
+(( FAILS == 0 ))
