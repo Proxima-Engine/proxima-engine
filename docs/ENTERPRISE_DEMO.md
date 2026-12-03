@@ -173,7 +173,7 @@ sudo apt-get install -y \
   git curl jq openssl ca-certificates gnupg lsb-release \
   python3 python3-venv python3-pip \
   build-essential pkg-config libssl-dev \
-  netcat-openbsd postgresql-client default-mysql-client
+  netcat-openbsd postgresql-client default-mysql-client unixodbc-dev python3-dev libev-dev
 ```
 
 Install stable Rust and Cargo using rustup:
@@ -243,8 +243,8 @@ done
 | PostgreSQL live profile — dashboard | 19080 | Local dashboard endpoint |
 | PostgreSQL acceptance fixture — dashboard | 9080 | Acceptance Compose dashboard mapping |
 | PostgreSQL acceptance fixture — metrics | 9090 | Acceptance Compose metrics mapping |
-| MySQL 8 | 3306 | Disposable MySQL service |
-| MariaDB 11.4 | 3308 | Disposable MariaDB service |
+| MySQL 8 | 3306 | Disposable MySQL upstream service |\n| MySQL gateway | 3307 | Proxima MySQL protocol listener used by the benchmark configuration |
+| MariaDB 11.4 | 3308 | Disposable MariaDB upstream service |\n| MariaDB gateway | 3307 | Proxima MySQL-compatible listener used by the benchmark configuration (start one provider gateway at a time on this default port) |
 | CockroachDB | 26257 | SQL endpoint |
 | CockroachDB profile Engine | 16433 | Proxima integration listener |
 | CockroachDB metrics | 19091 | CockroachDB profile metrics |
@@ -330,7 +330,7 @@ Install the native client libraries in the same Python environment that runs the
 python3 -m pip install -r scripts/requirements-provider-bench.txt
 ~~~
 
-The provider profile object is an array of tenant connections. Each entry must contain a unique tenant_id and the credentials or connection details for that tenant. The number of entries must be at least the --tenants value for every selected provider. A tenant entry must use that tenant's own database identity, database, schema, keyspace, Redis ACL identity, IAM principal, API key or search role. Do not duplicate one administrator credential under multiple tenant IDs.
+The provider profile object is an array of tenant connections. Each entry must contain a unique tenant_id and the credentials or connection details for that tenant. The acceptance scripts create and remove their own disposable test fixtures. The live workload phase runs after acceptance and connects to the persistent service and Engine listener endpoints in this configuration; it does not reuse the temporary acceptance containers or create replacement database services. Start the configured provider services and gateway/native runtime paths before the workload phase. The number of entries must be at least the --tenants value for every selected provider. A tenant entry must use that tenant's own database identity, database, schema, keyspace, Redis ACL identity, IAM principal, API key or search role. Do not duplicate one administrator credential under multiple tenant IDs.
 
 ### Connect each profile through its Proxima provider path
 
