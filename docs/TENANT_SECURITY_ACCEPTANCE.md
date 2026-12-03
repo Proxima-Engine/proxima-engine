@@ -16,11 +16,11 @@ cd proxima-engine
 bash scripts/verify-tenant-security.sh
 ```
 
-The default command selects all providers, builds the workspace binaries once, runs available suites sequentially, records unavailable suites as SKIP with an explanation, and generates a consolidated report.
+The default command selects all providers, builds the debug and release workspace binaries required by the existing provider fixtures, runs available suites sequentially, records unavailable suites as SKIP with an explanation, and generates a consolidated report.
 
 ### Windows 10/11
 
-Use WSL 2 with Ubuntu (recommended) or Git for Windows Bash. For WSL 2, enable Docker Desktop's WSL integration for the Ubuntu distribution and install the Linux prerequisites inside Ubuntu. Clone the repository inside the WSL filesystem and run the same Bash command:
+Use WSL 2 with Ubuntu. Enable Docker Desktop's WSL integration for the Ubuntu distribution and install the Linux prerequisites inside Ubuntu. Clone the repository inside the WSL filesystem and run the same Bash command:
 
 ```bash
 git clone https://github.com/Proxima-Engine/proxima-engine.git
@@ -28,7 +28,7 @@ cd proxima-engine
 bash scripts/verify-tenant-security.sh
 ```
 
-The runner is a Bash workflow, not a native PowerShell implementation. SQL Server's sqlcmd and other provider CLIs must be installed in the same Linux/WSL environment executing the runner.
+The runner is a Bash workflow, not a native PowerShell implementation. From PowerShell, enter the Ubuntu distribution with `wsl -d Ubuntu`, change to the cloned repository directory and run the command above. SQL Server's sqlcmd and other provider CLIs must be installed in the same Linux/WSL environment executing the runner.
 
 ## Select a database
 
