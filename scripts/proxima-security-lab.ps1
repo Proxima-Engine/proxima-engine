@@ -41,6 +41,23 @@ if ($wsl) {
                 $i++
             } else { $wslArgs += $cliArgs[$i] }
         }
+        # WSL does not automatically inherit every Windows process variable.
+        # Forward provider credentials and PROXIMA_* overrides so external-provider
+        # suites behave the same from PowerShell as they do from an Ubuntu shell.
+        $forwardNames = @()
+        $forwardNames += (Get-ChildItem Env: | Where-Object {
+            $_.Name -like 'PROXIMA_*' -or
+            $_.Name -in @('AWS_REGION','AWS_DEFAULT_REGION','AWS_PROFILE','AWS_ACCESS_KEY_ID',
+                'AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN','AWS_SHARED_CREDENTIALS_FILE',
+                'AWS_CONFIG_FILE','MSSQL_SA_PASSWORD','ORACLE_PASSWORD','ORACLE_USER',
+                'ELASTICSEARCH_URL','ELASTICSEARCH_ADMIN_USER','ELASTICSEARCH_ADMIN_PASSWORD',
+                'OPENSEARCH_URL','OPENSEARCH_ADMIN_USER','OPENSEARCH_ADMIN_PASSWORD',
+                'DYNAMODB_TEST_TABLE','DYNAMODB_SORT_KEY','AWS_PROFILE_TENANT_A','AWS_PROFILE_TENANT_B')
+        } | ForEach-Object { $_.Name })
+        $existingWslEnv = @()
+        if ($env:WSLENV) { $existingWslEnv = $env:WSLENV.Split(':') }
+        $env:WSLENV = (@($existingWslEnv) + @($forwardNames) | Where-Object { $_ } | Select-Object -Unique) -join ':'
+
         Push-Location $root
         try {
             & wsl.exe --cd $linuxRoot bash scripts/verify-tenant-security.sh --demo @wslArgs
