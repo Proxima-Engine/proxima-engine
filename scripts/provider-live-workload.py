@@ -42,8 +42,8 @@ def collect_secret_values(value,key=""):
 def sanitize_error(message,secrets):
     for secret in sorted(set(secrets),key=len,reverse=True):
         if secret: message=message.replace(secret,"[REDACTED]")
-    message=re.sub(r"(?i)(://[^:/\\s]+:)[^@/\\s]+@",r"\\1[REDACTED]@",message)
-    message=re.sub(r"(?i)(password|passwd|token|secret|api[_-]?key)=([^&\\s]+)",r"\\1=[REDACTED]",message)
+    message=re.sub(r"(?i)(://[^:/\s]+:)[^@/\s]+@",r"\1[REDACTED]@",message)
+    message=re.sub(r"(?i)(password|passwd|token|secret|api[_-]?key)=([^&\s]+)",r"\1=[REDACTED]",message)
     return message
 
 def make_probe(provider,cfg):
