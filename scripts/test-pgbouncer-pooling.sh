@@ -100,14 +100,14 @@ run_tenant() {
 section "1. TENANT A — AUTHENTICATED OWN-DATA ACCESS"
 tenant_a_rows="$(run_tenant "$token_a" tenant-a-password \
   "SELECT string_agg(secret, ',' ORDER BY secret) FROM pgbouncer_tenant_test.records")"
-printf 'Identity: tenant_a\\nOperation: read tenant-owned records\\nObserved records: %s\\n' "$tenant_a_rows"
+printf 'Identity: tenant_a\nOperation: read tenant-owned records\nObserved records: %s\n' "$tenant_a_rows"
 test "$tenant_a_rows" = "A-secret"
 pass "Tenant A can read its own record and does not receive Tenant B's record."
 
 section "2. TENANT B — AUTHENTICATED OWN-DATA ACCESS"
 tenant_b_rows="$(run_tenant "$token_b" tenant-b-password \
   "SELECT string_agg(secret, ',' ORDER BY secret) FROM pgbouncer_tenant_test.records")"
-printf 'Identity: tenant_b\\nOperation: read tenant-owned records\\nObserved records: %s\\n' "$tenant_b_rows"
+printf 'Identity: tenant_b\nOperation: read tenant-owned records\nObserved records: %s\n' "$tenant_b_rows"
 test "$tenant_b_rows" = "B-secret"
 pass "Tenant B can read its own record and does not receive Tenant A's record."
 
@@ -136,62 +136,62 @@ done
 test "$tenant_a_pid" != "$tenant_b_pid"
 
 section "3. CROSS-TENANT READ ATTACK — TENANT A TARGETS TENANT B"
-printf 'Attacker identity: tenant_a\\nTarget identity: tenant_b\\nOperation: SELECT Tenant B records\\n'
+printf 'Attacker identity: tenant_a\nTarget identity: tenant_b\nOperation: SELECT Tenant B records\n'
 tenant_a_cross_read="$(run_tenant "$token_a" tenant-a-password \
   "SELECT count(*) FROM pgbouncer_tenant_test.records WHERE tenant_id='tenant_b'")"
-printf 'Engine/database response: %s unauthorized rows returned\\n' "$tenant_a_cross_read"
+printf 'Engine/database response: %s unauthorized rows returned\n' "$tenant_a_cross_read"
 test "$tenant_a_cross_read" = "0"
 pass "Cross-tenant read blocked by row-level security."
 
 section "4. CROSS-TENANT READ ATTACK — TENANT B TARGETS TENANT A"
-printf 'Attacker identity: tenant_b\\nTarget identity: tenant_a\\nOperation: SELECT Tenant A records\\n'
+printf 'Attacker identity: tenant_b\nTarget identity: tenant_a\nOperation: SELECT Tenant A records\n'
 tenant_b_cross_read="$(run_tenant "$token_b" tenant-b-password \
   "SELECT count(*) FROM pgbouncer_tenant_test.records WHERE tenant_id='tenant_a'")"
-printf 'Engine/database response: %s unauthorized rows returned\\n' "$tenant_b_cross_read"
+printf 'Engine/database response: %s unauthorized rows returned\n' "$tenant_b_cross_read"
 test "$tenant_b_cross_read" = "0"
 pass "Cross-tenant read blocked by row-level security."
 
 section "5. CROSS-TENANT WRITE ATTACK — TENANT A TARGETS TENANT B"
-printf 'Attacker identity: tenant_a\\nTarget identity: tenant_b\\nOperation: INSERT a record owned by Tenant B\\n'
+printf 'Attacker identity: tenant_a\nTarget identity: tenant_b\nOperation: INSERT a record owned by Tenant B\n'
 if write_output="$(run_tenant "$token_a" tenant-a-password \
   "INSERT INTO pgbouncer_tenant_test.records (tenant_id, secret) VALUES ('tenant_b', 'forbidden')" 2>&1)"; then
-  printf '%s\\n' "$write_output"
+  printf '%s\n' "$write_output"
   echo "FAIL: Tenant A cross-tenant insert unexpectedly succeeded" >&2
   exit 1
 else
-  printf 'Database rejection: %s\\n' "$write_output"
+  printf 'Database rejection: %s\n' "$write_output"
   blocked "Tenant A's cross-tenant write was rejected."
   pass "Unauthorized Tenant B record was not inserted."
 fi
 
 section "6. INVALID TENANT TOKEN"
-printf 'Identity: tenant_a\\nCredential: deliberately invalid token\\nOperation: SELECT 1\\n'
+printf 'Identity: tenant_a\nCredential: deliberately invalid token\nOperation: SELECT 1\n'
 if invalid_output="$(run_tenant "invalid-token" tenant-a-password "SELECT 1" 2>&1)"; then
-  printf '%s\\n' "$invalid_output"
+  printf '%s\n' "$invalid_output"
   echo "FAIL: invalid tenant token was accepted" >&2
   exit 1
 else
-  printf 'Engine rejection: %s\\n' "$invalid_output"
+  printf 'Engine rejection: %s\n' "$invalid_output"
   pass "Invalid tenant token rejected."
 fi
 
 section "7. MISSING TENANT CONTEXT"
-printf 'Identity: tenant_a\\nCredential: no tenant token supplied\\nOperation: SELECT 1\\n'
+printf 'Identity: tenant_a\nCredential: no tenant token supplied\nOperation: SELECT 1\n'
 if missing_output="$(PGPASSWORD=tenant-a-password PGOPTIONS='' \
   psql -X -A -t -v ON_ERROR_STOP=1 \
     "host=127.0.0.1 port=$PROXIMA_ENGINE_HOST_PORT dbname=appdb user=proxima sslmode=disable" \
     -c "SELECT 1" 2>&1)"; then
-  printf '%s\\n' "$missing_output"
+  printf '%s\n' "$missing_output"
   echo "FAIL: missing tenant token was accepted" >&2
   exit 1
 else
-  printf 'Engine rejection: %s\\n' "$missing_output"
+  printf 'Engine rejection: %s\n' "$missing_output"
   pass "Request without tenant context rejected."
 fi
 
 section "8. PGBOUNCER TENANT-ROLE POOL ISOLATION"
-printf 'Tenant A role: proxima_tenant_tenant_a\\nTenant A backend PID: %s\\n' "$tenant_a_pid"
-printf 'Tenant B role: proxima_tenant_tenant_b\\nTenant B backend PID: %s\\n' "$tenant_b_pid"
+printf 'Tenant A role: proxima_tenant_tenant_a\nTenant A backend PID: %s\n' "$tenant_a_pid"
+printf 'Tenant B role: proxima_tenant_tenant_b\nTenant B backend PID: %s\n' "$tenant_b_pid"
 test "$tenant_a_pid" != "$tenant_b_pid"
 pass "Each tenant reuses its own backend; tenant roles use separate backend pools."
 
