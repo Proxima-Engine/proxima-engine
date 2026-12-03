@@ -400,8 +400,8 @@ Example CSV shape:
 
 ~~~csv
 provider,tenant_id,connection_json
-postgres,tenant-00001,"{""dsn"":""postgresql://tenant-00001:REDACTED@127.0.0.1:6432/appdb""}"
-mysql,tenant-00001,"{""host"":""127.0.0.1"",""port"":3307,""username"":""tenant_00001"",""password"":""REDACTED"",""database"":""tenant_00001""}"
+postgres,tenant-00001,"{""dsn"":""postgresql://tenant-00001:REDACTED@127.0.0.1:6432/appdb"",""query"":""SELECT tenant_id FROM proxima_bench_probe LIMIT 1""}"
+mysql,tenant-00001,"{""host"":""127.0.0.1"",""port"":3307,""username"":""tenant_00001"",""password"":""REDACTED"",""database"":""tenant_00001"",""query"":""SELECT tenant_id FROM proxima_bench_probe LIMIT 1""}"
 mongodb,tenant-00001,"{""uri"":""mongodb://tenant_00001:REDACTED@127.0.0.1:27018/tenant_00001"",""database"":""tenant_00001"",""collection"":""records""}"
 redis,tenant-00001,"{""url"":""rediss://tenant_00001:REDACTED@127.0.0.1:6380/0"",""probe_key"":""proxima:{tenant-00001}:benchmark""}"
 ~~~
@@ -417,7 +417,7 @@ python3 scripts/build-provider-bench-config.py \
 chmod 600 "$HOME/.config/proxima/provider-bench-config.json"
 ~~~
 
-The generator validates provider names, unique tenant IDs per provider, unique provider credentials/identities, required connection fields and the minimum tenant count. With --require-all-providers, it requires at least the selected minimum count for every one of the 13 providers. It writes the resulting JSON with owner-only file permissions and does not print connection values or credentials.
+The generator validates provider names, unique tenant IDs per provider, unique provider credentials/identities, required connection fields (including tenant-scoped SQL/search queries where applicable) and the minimum tenant count. With --require-all-providers, it requires at least the selected minimum count for every one of the 13 providers. It writes the resulting JSON with owner-only file permissions and does not print connection values or credentials.
 
 The required connection fields for each provider are listed in the connection profile table above. Optional fields such as read-only SQL statements, MongoDB filters, timeout values, TLS settings and search query bodies can be included inside connection_json. The tenant_id is supplied in its own CSV column and must not be repeated inside connection_json.
 
@@ -439,7 +439,24 @@ This config generator assembles profiles for provisioned tenant identities. It d
 
 ### Provider-specific read probes
 
-The live profile measures the provider request using the configured tenant identity. SQL providers run a read-only query. MongoDB uses find_one against the required tenant collection. Redis reads the required tenant-scoped key. DynamoDB issues GetItem using the tenant's IAM profile and partition key. Cassandra executes the required read-only statement in the tenant keyspace. Elasticsearch and OpenSearch issue a search against the configured tenant index. The runner records the operation and the provider-specific result alongside latency.
+Every live profile reads a tenant-owned canary record through the configured provider path and verifies that the returned tenant identifier matches the connection profile's tenant_id before accepting the sample. SQL queries must return tenant_id as their first selected column. MongoDB find_one projects and verifies the document's tenant_id. Redis GET verifies that the stored value equals the tenant ID. DynamoDB GetItem verifies Item.tenant_id.S. Cassandra verifies the returned row's tenant_id. Elasticsearch and OpenSearch verify hits.hits[0]._source.tenant_id. A successful connection is not counted as a successful tenant probe unless the returned tenant value matches.
+
+Create a `proxima_bench_probe` table in each tenant's database, schema or SQLite file with a `tenant_id` column and insert exactly that tenant's identifier. Use these provider-specific read-only queries:
+
+~~~sql
+-- PostgreSQL, CockroachDB, MySQL 8, MariaDB and SQLite
+SELECT tenant_id FROM proxima_bench_probe LIMIT 1;
+
+-- Microsoft SQL Server
+SELECT TOP 1 tenant_id FROM dbo.proxima_bench_probe;
+
+-- Oracle Database
+SELECT tenant_id FROM proxima_bench_probe FETCH FIRST 1 ROWS ONLY;
+~~~
+
+For Cassandra, create `proxima_bench_probe` in each tenant keyspace with a `tenant_id` column and use `SELECT tenant_id FROM proxima_bench_probe LIMIT 1`. For MongoDB, insert a document containing the matching `tenant_id` into the configured collection. For Redis, set the configured tenant-specific `probe_key` value to that tenant ID. For DynamoDB, create the configured key item with a string attribute named `tenant_id` equal to the tenant ID. For Elasticsearch and OpenSearch, create a document in each configured tenant index with `_source.tenant_id` matching the profile and configure a term query on that field.
+
+The checked-in example JSON uses tenant-returning probes. The live runner rejects a missing canary, a mismatched tenant value, a missing read-only query or a provider response that cannot be tied to the configured tenant. Do not replace these probes with `SELECT 1`, an unfiltered search or a shared administrator connection.
 
 The acceptance scripts continue to run their own isolation assertions. Configure the live workload's connection profiles with the same tenant boundary that the acceptance suite verifies. Use only disposable test records and read-only benchmark statements; do not put destructive SQL, update, delete, index, or administrative commands in a query field.
 
@@ -494,9 +511,9 @@ For each provider, the profile:
 2. Verifies that the configured tenant identity count meets the requested tenant target.
 3. Opens native database clients using the individual tenant credentials and provider connection settings.
 4. Executes warm-up requests before recording latency samples.
-5. Ramps the worker population over the configured ramp interval.
-6. Measures provider-native read round trips during the measurement window.
-7. Records completed requests, failed requests, achieved in-flight concurrency, throughput and latency distribution.
+5. Ramps workers to readiness over the configured ramp interval before starting the common measurement window.
+6. Measures provider-native tenant-data read round trips during the common measurement window.
+7. Records completed requests, failed requests, active worker concurrency, peak simultaneous in-flight operations, throughput and latency distribution.
 8. Writes a provider-specific JSON report and process log.
 9. Closes the native clients opened by the workload workers.
 
@@ -507,9 +524,11 @@ The measured operation is a native provider request. SQL providers use a read-on
 | Metric | Meaning |
 |---|---|
 | Tenant population | Number of real tenant connection identities selected from the provider configuration |
-| Configured concurrency | Requested simultaneous worker count for this provider |
+| Tenant identities exercised | Number of identities whose canary returned the matching tenant_id |
+| Configured concurrency | Requested simultaneous live worker count for this provider |
 | Effective worker limit | Maximum worker count allowed by the local host safety cap |
-| Peak observed in-flight | Highest number of concurrent provider operations observed during measurement |
+| Peak observed concurrency | Highest number of live workload workers active in the measured window |
+| Peak in-flight operations | Highest number of provider requests executing simultaneously |
 | Completed requests | Successful provider round trips recorded during the measurement window |
 | Failed requests | Provider operations that returned an error |
 | Requests per second | Completed requests divided by the measured elapsed window |
@@ -527,7 +546,7 @@ Latency values are in milliseconds. The provider report also includes the run ID
 
 The --tenants option selects the number of distinct tenant connection entries used for each provider. The configuration must contain at least that many real tenant identities under every selected provider. For example, --tenants 50000 requires 50,000 provisioned tenant entries for PostgreSQL and 50,000 for MySQL, and the same for each other provider selected in that run.
 
-The --concurrency option sets the simultaneous live worker target independently for each provider. The --max-workers option controls the host-side thread cap. Set the worker cap equal to the requested concurrency when the machine can sustain it. If the worker cap is lower, the profile records the actual worker limit and observed concurrency and reports INCOMPLETE instead of presenting the lower achieved value as the requested target.
+The --concurrency option sets the simultaneous live worker target independently for each provider. The --max-workers option controls the host-side thread cap. Set the worker cap equal to the requested concurrency when the machine can sustain it. Each worker verifies its assigned tenant canaries and completes its ramp delay before all ready workers enter the common measurement window. The report records active worker concurrency separately from peak simultaneous in-flight database operations; fast responses therefore do not make a fully active worker population appear to have missed its concurrency target. If the worker cap is lower, the profile records the actual worker limit and reports INCOMPLETE instead of presenting the lower achieved value as the requested target.
 
 The providers are measured sequentially. This gives every provider the same host allocation during its own measurement window and avoids starting 13 database clusters and their workloads simultaneously. The report keeps the selected provider, configured target and observed result together.
 
@@ -539,7 +558,7 @@ A provider can have a passing acceptance suite and a failed or incomplete live w
 
 ### Provider-by-provider measurement artifacts
 
-Each provider writes provider-workloads/<provider>.json and provider-workloads/<provider>.log. The JSON contains its latency distribution, throughput, request counts, tenant population, configured concurrency, effective worker limit and observed concurrency. The acceptance suite logs remain under provider-acceptance/. The consolidated HTML, Markdown and JSON reports combine these provider-specific artifacts without substituting one provider's metrics for another's.
+Each provider writes provider-workloads/<provider>.json and provider-workloads/<provider>.log. The JSON contains its latency distribution, throughput, request counts, configured and exercised tenant identities, configured concurrency, effective worker limit, active worker concurrency and peak in-flight operations. The acceptance suite logs remain under provider-acceptance/. The consolidated HTML, Markdown and JSON reports combine these provider-specific artifacts without substituting one provider's metrics for another's.
 
 ## 7. Evidence and report structure
 
