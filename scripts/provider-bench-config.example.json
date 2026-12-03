@@ -16,12 +16,12 @@
     {"tenant_id": "tenant-b", "host": "${PROXIMA_BENCH_MARIADB_HOST}", "port": 3306, "username": "${PROXIMA_BENCH_MARIADB_USER_B}", "password": "${PROXIMA_BENCH_MARIADB_PASSWORD_B}", "database": "${PROXIMA_BENCH_MARIADB_DATABASE_B}"}
   ]},
   "mongodb": {"tenants": [
-    {"tenant_id": "tenant-a", "uri": "${PROXIMA_BENCH_MONGODB_URI_A}", "database": "admin"},
-    {"tenant_id": "tenant-b", "uri": "${PROXIMA_BENCH_MONGODB_URI_B}", "database": "admin"}
+    {"tenant_id": "tenant-a", "uri": "${PROXIMA_BENCH_MONGODB_URI_A}", "database": "${PROXIMA_BENCH_MONGODB_DATABASE_A}", "collection": "records"},
+    {"tenant_id": "tenant-b", "uri": "${PROXIMA_BENCH_MONGODB_URI_B}", "database": "${PROXIMA_BENCH_MONGODB_DATABASE_B}", "collection": "records"}
   ]},
   "redis": {"tenants": [
-    {"tenant_id": "tenant-a", "url": "${PROXIMA_BENCH_REDIS_URL_A}"},
-    {"tenant_id": "tenant-b", "url": "${PROXIMA_BENCH_REDIS_URL_B}"}
+    {"tenant_id": "tenant-a", "url": "${PROXIMA_BENCH_REDIS_URL_A}", "probe_key": "proxima:{tenant-a}:benchmark"},
+    {"tenant_id": "tenant-b", "url": "${PROXIMA_BENCH_REDIS_URL_B}", "probe_key": "proxima:{tenant-b}:benchmark"}
   ]},
   "sqlserver": {"tenants": [
     {"tenant_id": "tenant-a", "connection_string": "${PROXIMA_BENCH_SQLSERVER_CONNECTION_A}"},
@@ -40,15 +40,15 @@
     {"tenant_id": "tenant-b", "profile": "${PROXIMA_BENCH_DYNAMODB_PROFILE_B}", "region": "${AWS_REGION}", "table": "${PROXIMA_BENCH_DYNAMODB_TABLE}", "key": {"tenant_id": {"S": "tenant-b"}, "record_id": {"S": "benchmark"}}}
   ]},
   "cassandra": {"tenants": [
-    {"tenant_id": "tenant-a", "hosts": ["${PROXIMA_BENCH_CASSANDRA_HOST}"], "port": 9042, "username": "${PROXIMA_BENCH_CASSANDRA_USER_A}", "password": "${PROXIMA_BENCH_CASSANDRA_PASSWORD_A}", "keyspace": "${PROXIMA_BENCH_CASSANDRA_KEYSPACE_A}"},
-    {"tenant_id": "tenant-b", "hosts": ["${PROXIMA_BENCH_CASSANDRA_HOST}"], "port": 9042, "username": "${PROXIMA_BENCH_CASSANDRA_USER_B}", "password": "${PROXIMA_BENCH_CASSANDRA_PASSWORD_B}", "keyspace": "${PROXIMA_BENCH_CASSANDRA_KEYSPACE_B}"}
+    {"tenant_id": "tenant-a", "hosts": ["${PROXIMA_BENCH_CASSANDRA_HOST}"], "port": 9042, "username": "${PROXIMA_BENCH_CASSANDRA_USER_A}", "password": "${PROXIMA_BENCH_CASSANDRA_PASSWORD_A}", "keyspace": "${PROXIMA_BENCH_CASSANDRA_KEYSPACE_A}", "probe_query": "SELECT payload FROM proxima_bench_probe LIMIT 1"},
+    {"tenant_id": "tenant-b", "hosts": ["${PROXIMA_BENCH_CASSANDRA_HOST}"], "port": 9042, "username": "${PROXIMA_BENCH_CASSANDRA_USER_B}", "password": "${PROXIMA_BENCH_CASSANDRA_PASSWORD_B}", "keyspace": "${PROXIMA_BENCH_CASSANDRA_KEYSPACE_B}", "probe_query": "SELECT payload FROM proxima_bench_probe LIMIT 1"}
   ]},
   "elasticsearch": {"tenants": [
-    {"tenant_id": "tenant-a", "url": "${PROXIMA_BENCH_ELASTICSEARCH_URL}", "api_key": "${PROXIMA_BENCH_ELASTICSEARCH_API_KEY_A}"},
-    {"tenant_id": "tenant-b", "url": "${PROXIMA_BENCH_ELASTICSEARCH_URL}", "api_key": "${PROXIMA_BENCH_ELASTICSEARCH_API_KEY_B}"}
+    {"tenant_id": "tenant-a", "url": "${PROXIMA_BENCH_ELASTICSEARCH_URL}", "api_key": "${PROXIMA_BENCH_ELASTICSEARCH_API_KEY_A}", "index": "tenant-a-bench", "query": {"term": {"tenant_id": "tenant-a"}}},
+    {"tenant_id": "tenant-b", "url": "${PROXIMA_BENCH_ELASTICSEARCH_URL}", "api_key": "${PROXIMA_BENCH_ELASTICSEARCH_API_KEY_B}", "index": "tenant-b-bench", "query": {"term": {"tenant_id": "tenant-b"}}}
   ]},
   "opensearch": {"tenants": [
-    {"tenant_id": "tenant-a", "url": "${PROXIMA_BENCH_OPENSEARCH_URL}", "username": "${PROXIMA_BENCH_OPENSEARCH_USER_A}", "password": "${PROXIMA_BENCH_OPENSEARCH_PASSWORD_A}", "use_ssl": true, "verify_certs": true, "ca_certs": "${PROXIMA_BENCH_OPENSEARCH_CA_FILE}"},
+    {"tenant_id": "tenant-a", "url": "${PROXIMA_BENCH_OPENSEARCH_URL}", "username": "${PROXIMA_BENCH_OPENSEARCH_USER_A}", "password": "${PROXIMA_BENCH_OPENSEARCH_PASSWORD_A}", "use_ssl": true, "verify_certs": true, "ca_certs": "${PROXIMA_BENCH_OPENSEARCH_CA_FILE}", "index": "tenant-b-bench", "query": {"term": {"tenant_id": "tenant-b"}}, "index": "tenant-a-bench", "query": {"term": {"tenant_id": "tenant-a"}}},
     {"tenant_id": "tenant-b", "url": "${PROXIMA_BENCH_OPENSEARCH_URL}", "username": "${PROXIMA_BENCH_OPENSEARCH_USER_B}", "password": "${PROXIMA_BENCH_OPENSEARCH_PASSWORD_B}", "use_ssl": true, "verify_certs": true, "ca_certs": "${PROXIMA_BENCH_OPENSEARCH_CA_FILE}"}
   ]}
 }
