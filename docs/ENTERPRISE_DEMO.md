@@ -352,15 +352,15 @@ The gateway ports above are local defaults, not universal fixed ports. Use the l
 | CockroachDB | dsn | Configured read-only SQL query; defaults to SELECT 1 |
 | MySQL 8 | host, username, password, optional port and database | Configured read-only SQL query; defaults to SELECT 1 |
 | MariaDB | host, username, password, optional port and database | Configured read-only SQL query; defaults to SELECT 1 |
-| MongoDB | uri, database, collection | Tenant-filtered find_one when collection is configured; otherwise native ping |
-| Redis | url | GET for configured probe_key; otherwise native PING |
+| MongoDB | uri, database, collection | Tenant-filtered find_one against the required tenant collection |
+| Redis | url | GET for the required tenant-scoped probe_key |
 | Microsoft SQL Server | connection_string | Configured read-only SQL query; defaults to SELECT 1 |
 | SQLite | path | Configured read-only SQL query; defaults to SELECT 1 |
 | Oracle Database | username, password, dsn | Configured read-only SQL query; defaults to SELECT 1 FROM DUAL |
 | Amazon DynamoDB | profile, region, table, key | GetItem using the tenant IAM profile |
-| Apache Cassandra | username, password, keyspace and optional hosts / port | Configured probe_query; defaults to a native cluster query |
-| Elasticsearch | url, api_key or username / password, and preferably index | Search request against the tenant's configured index |
-| OpenSearch | url, username, password, optional CA file and index | Search request against the tenant's configured index |
+| Apache Cassandra | username, password, keyspace and optional hosts / port | Required read-only probe_query in the tenant keyspace |
+| Elasticsearch | url, api_key or username / password, and tenant index | Search request against the tenant's configured index |
+| OpenSearch | url, username, password, optional CA file and required tenant index | Search request against the tenant's configured index |
 
 The example file at scripts/provider-bench-config.example.json shows the exact JSON shape and environment variable names for all 13 providers. It includes tenant A and tenant B connection entries for each provider. Add the remaining tenant objects when increasing the tenant target. For SQL providers, an optional query field can select a provider-specific read-only query. For MongoDB, configure the tenant's collection and optional tenant filter. For Redis, configure a tenant-scoped probe_key. For Cassandra, configure a read-only probe_query. For Elasticsearch and OpenSearch, configure the tenant index and a tenant-scoped search query.
 
@@ -439,7 +439,7 @@ This config generator assembles profiles for provisioned tenant identities. It d
 
 ### Provider-specific read probes
 
-The live profile measures the provider request using the configured tenant identity. SQL providers run a read-only query. MongoDB uses find_one against the tenant's collection when supplied. Redis reads a tenant-scoped key when supplied. DynamoDB issues GetItem using the tenant's IAM profile and partition key. Cassandra executes the configured read-only statement. Elasticsearch and OpenSearch issue a search against the configured tenant index. The runner records the operation and the provider-specific result alongside latency.
+The live profile measures the provider request using the configured tenant identity. SQL providers run a read-only query. MongoDB uses find_one against the required tenant collection. Redis reads the required tenant-scoped key. DynamoDB issues GetItem using the tenant's IAM profile and partition key. Cassandra executes the required read-only statement in the tenant keyspace. Elasticsearch and OpenSearch issue a search against the configured tenant index. The runner records the operation and the provider-specific result alongside latency.
 
 The acceptance scripts continue to run their own isolation assertions. Configure the live workload's connection profiles with the same tenant boundary that the acceptance suite verifies. Use only disposable test records and read-only benchmark statements; do not put destructive SQL, update, delete, index, or administrative commands in a query field.
 
