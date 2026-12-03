@@ -237,11 +237,11 @@ done
 
 | Provider / service | Host port | Purpose |
 |---|---:|---|
-| PostgreSQL live profile — Proxima Engine | 6432 | PostgreSQL wire-protocol entry point |
-| PostgreSQL live profile — PostgreSQL | 15432 | Disposable database service |
-| PostgreSQL live profile — PgBouncer | 16432 | Transaction-pooling upstream |
-| PostgreSQL live profile — metrics | 19090 | Metrics and health endpoint |
-| PostgreSQL live profile — dashboard | 19080 | Local dashboard endpoint |
+| PostgreSQL acceptance fixture — Proxima Engine | 6432 | PostgreSQL wire-protocol entry point |
+| PostgreSQL acceptance fixture — PostgreSQL | 15432 | Disposable database service |
+| PostgreSQL acceptance fixture — PgBouncer | 16432 | Transaction-pooling upstream |
+| PostgreSQL acceptance fixture — metrics | 19090 | Metrics and health endpoint |
+| PostgreSQL acceptance fixture — dashboard | 19080 | Local dashboard endpoint |
 | PostgreSQL acceptance fixture — dashboard | 9080 | Acceptance Compose dashboard mapping |
 | PostgreSQL acceptance fixture — metrics | 9090 | Acceptance Compose metrics mapping |
 | MySQL 8 | 3306 | Disposable MySQL upstream service |
