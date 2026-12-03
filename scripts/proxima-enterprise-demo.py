@@ -20,6 +20,12 @@ def run(cmd,env,logfile,events,component):
 def read_json(p):
     try:return json.loads(p.read_text())
     except (OSError,ValueError):return None
+def command_version(command):
+    try:return subprocess.check_output(command,text=True,stderr=subprocess.STDOUT,timeout=5).strip().splitlines()[0]
+    except (OSError,subprocess.SubprocessError,IndexError):return None
+def memory_total_bytes():
+    try:return os.sysconf("SC_PAGE_SIZE")*os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError,OSError,ValueError):return None
 def main():
     ap=argparse.ArgumentParser(description="Run Proxima Engine enterprise multi-database security demo.")
     ap.add_argument("--database",choices=("all",)+PROVIDERS,default="all")
@@ -83,7 +89,9 @@ def main():
     except Exception: commit=None
     report={"schema_version":1,"run_id":runid,"finished_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),
       "repository":"Proxima-Engine/proxima-engine","commit":commit,"platform":platform.platform(),
-      "python":platform.python_version(),"selection":a.database,"overall_status":overall,"provider_summary":counts,
+      "python":platform.python_version(),"runtime_versions":{"docker":command_version(["docker","--version"]),"cargo":command_version(["cargo","--version"])},
+      "host":{"machine":platform.machine(),"logical_cpu_count":os.cpu_count(),"memory_total_bytes":memory_total_bytes()},
+      "selection":a.database,"overall_status":overall,"provider_summary":counts,
       "providers":providers,"shared_engine_checks":shared,"acceptance_exit_code":arc,
       "acceptance_elapsed_seconds":round(aelapsed,3),"postgresql_live_profile":pg,
       "workload_config":{"tenant_target":a.tenants,"concurrency_target":a.concurrency,"ramp_interval_ms":a.ramp_interval_ms,"port":a.port},
