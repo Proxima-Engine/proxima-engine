@@ -29,11 +29,13 @@ if ($wsl) {
       $linuxArgs += '--output-dir'; $linuxArgs += $linuxOutput; $i++
     } else { $linuxArgs += $demoArgs[$i] }
   }
-  & wsl.exe bash -lc ("cd '" + $linuxRoot.Replace("'","'\''") + "' && bash scripts/proxima-enterprise-demo.sh " + ($linuxArgs -join ' '))
+  $quotedArgs = @($linuxArgs | ForEach-Object { "'" + $_.Replace("'","'\''") + "'" })
+  $quotedRoot = "'" + $linuxRoot.Replace("'","'\''") + "'"
+  & wsl.exe bash -lc ("cd " + $quotedRoot + " && bash scripts/proxima-enterprise-demo.sh " + ($quotedArgs -join ' '))
   exit $LASTEXITCODE
 }
 $bash = Get-Command bash.exe -ErrorAction SilentlyContinue
 if (-not $bash) { throw 'Install WSL 2 with Ubuntu or Git Bash to run the enterprise demo.' }
 Push-Location $root
-try { & bash.exe scripts/proxima-enterprise-demo.sh @args; exit $LASTEXITCODE }
+try { & bash.exe scripts/proxima-enterprise-demo.sh @demoArgs; exit $LASTEXITCODE }
 finally { Pop-Location }
