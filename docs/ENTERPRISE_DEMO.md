@@ -576,30 +576,32 @@ The provider acceptance fixtures bind to loopback interfaces where they create l
 
 | Provider / service | Host port | Purpose |
 |---|---:|---|
-| PostgreSQL database fixture | 15432 | Disposable PostgreSQL service |
-| PostgreSQL Proxima listener | 6432 | PostgreSQL wire-protocol entry point for the acceptance fixture |
-| PostgreSQL PgBouncer | 16432 | Transaction-pooling upstream |
-| PostgreSQL metrics | 19090 | Profile metrics and health endpoint |
-| PostgreSQL dashboard | 19080 | Local dashboard endpoint |
-| PostgreSQL acceptance dashboard | 9080 | Acceptance Compose dashboard mapping |
-| PostgreSQL acceptance metrics | 9090 | Acceptance Compose metrics mapping |
-| MySQL 8 | 3306 | Disposable MySQL service |
-| MariaDB 11.4 | 3308 | Disposable MariaDB service |
+| PostgreSQL acceptance fixture — Proxima Engine | 6432 | PostgreSQL wire-protocol entry point |
+| PostgreSQL acceptance fixture — PostgreSQL | 15432 | Disposable database service |
+| PostgreSQL acceptance fixture — PgBouncer | 16432 | Transaction-pooling upstream |
+| PostgreSQL acceptance fixture — metrics | 19090 | Metrics and health endpoint |
+| PostgreSQL acceptance fixture — dashboard | 19080 | Local dashboard endpoint |
+| PostgreSQL acceptance Compose dashboard | 9080 | Acceptance Compose dashboard mapping |
+| PostgreSQL acceptance Compose metrics | 9090 | Acceptance Compose metrics mapping |
+| MySQL 8 upstream | 3306 | Disposable MySQL service |
+| MySQL gateway | 3307 | Proxima MySQL protocol listener used by the benchmark configuration |
+| MariaDB 11.4 upstream | 3308 | Disposable MariaDB service |
+| MariaDB gateway | 3309 | Proxima MySQL-compatible listener used by the benchmark configuration |
 | CockroachDB | 26257 | Secure SQL endpoint |
-| CockroachDB Proxima listener | 16433 | Integration listener |
-| CockroachDB metrics | 19091 | Profile metrics |
-| MongoDB | 27017 | Disposable MongoDB service |
-| MongoDB gateway | 27018 | Proxima MongoDB gateway test endpoint |
-| Redis gateway | 6380 | TLS gateway endpoint |
+| CockroachDB Proxima listener | 16433 | PostgreSQL-compatible Engine listener |
+| CockroachDB metrics | 19091 | Local metrics endpoint |
+| MongoDB upstream | 27017 | Disposable MongoDB service |
+| MongoDB gateway | 27018 | Proxima OP_MSG gateway endpoint |
+| Redis gateway | 6380 | Proxima Redis TLS gateway |
 | Redis upstream | 6389 | Redis TLS/ACL service |
-| Microsoft SQL Server | 1433 | SQL Server test instance |
+| Microsoft SQL Server | 1433 | SQL Server service; use the configured TDS gateway address for Engine-path tests |
 | Oracle Database | 1521 | Oracle Free listener |
 | Apache Cassandra | 19042 | Cassandra native transport |
 
-Check ports before running local acceptance fixtures:
+Check ports before running local acceptance fixtures or starting persistent gateway listeners:
 
 ~~~bash
-for port in 6432 15432 16432 19090 19080 9080 9090 3306 3308 26257 16433 19091 27017 27018 6380 6389 1433 1521 19042; do
+for port in 6432 15432 16432 19090 19080 9080 9090 3306 3307 3308 3309 26257 16433 19091 27017 27018 6380 6389 1433 1521 19042; do
   if timeout 1 bash -c "</dev/tcp/127.0.0.1/$port" 2>/dev/null; then
     printf 'IN USE  %s\n' "$port"
   else
@@ -608,11 +610,13 @@ for port in 6432 15432 16432 19090 19080 9080 9090 3306 3308 26257 16433 19091 2
 done
 ~~~
 
-The acceptance scripts check their required local ports before launching disposable fixtures. Stop only the conflicting test service or use the provider's supported endpoint override. The live workload configuration does not change database ports; it connects to the host and port in each tenant's provider-specific DSN, URI, URL or connection string.
+The acceptance scripts check the ports they need before launching disposable fixtures. Stop only the conflicting test service or use the provider's supported endpoint override. The live workload configuration does not change database ports; it connects to the host and port in each tenant's provider-specific DSN, URI, URL or connection string.
+
+For networked gateway providers, point the tenant connection profile at the Proxima listener configured on the Engine node. The default local profile ports are PostgreSQL 6432, CockroachDB 16433, MySQL 3307, MariaDB 3309, MongoDB 27018 and Redis 6380. MySQL and MariaDB use separate gateway listener ports in the benchmark configuration so both can remain available during the sequential provider workload run.
 
 SQLite has no listening port. DynamoDB uses the configured AWS region and optional endpoint URL. Elasticsearch and OpenSearch use the HTTPS endpoints supplied through their connection profiles. Their ports are controlled by the cluster deployment and are not changed by this runner.
 
-The PostgreSQL fixture environment variables can override its local ports. CockroachDB and the other container fixtures use the ports listed above unless their provider script exposes an override. The workload runner does not reconfigure or restart a live database service.
+The acceptance fixtures and persistent workload endpoints are separate. The acceptance scripts remove the temporary services they create. The workload phase uses the persistent service and gateway endpoints configured in the private benchmark file.
 
 ## 10. Cleanup and safe operation
 
