@@ -20,6 +20,21 @@ class ProviderLiveWorkloadTests(unittest.TestCase):
         self.assertEqual(WORKLOAD.percentile([1,2,3,4],0.5),2.5)
         self.assertEqual(WORKLOAD.percentile([1,2,3,4],0.95),3.85)
 
+    def test_example_config_has_two_tenant_profiles_for_all_providers(self):
+        import json
+        config=json.loads((ROOT/"provider-bench-config.example.json").read_text())
+        self.assertEqual(set(config),set(WORKLOAD.PROVIDERS))
+        for provider,profile in config.items():
+            tenants=profile["tenants"]
+            with self.subTest(provider=provider):
+                self.assertGreaterEqual(len(tenants),2)
+                self.assertEqual(len({entry["tenant_id"] for entry in tenants}),len(tenants))
+                for entry in tenants:
+                    if provider in ("postgres","cockroach","mysql","mariadb","sqlserver","sqlite","oracle"):
+                        self.assertTrue(entry.get("query"))
+                    if provider in ("elasticsearch","opensearch"):
+                        self.assertTrue(entry.get("query"))
+
     def test_environment_references_expand_recursively(self):
         os.environ["PROXIMA_TEST_VALUE"]="tenant-secret"
         try:
