@@ -399,7 +399,7 @@ The provider acceptance scripts exercise provider-appropriate combinations of:
 
 Shared Engine tests exercise signed emergency token binding, expiry, assignment and replay protections, together with break-glass audit outbox persistence and acknowledgement.
 
-The PostgreSQL live profile additionally exercises signed tenant startup identities, own-tenant reads, cross-tenant read/write/update/delete probes, invalid identity cases, high-concurrency tenant sessions and durable break-glass audit events.
+Each provider's live workload then uses its own configured tenant identities and provider-native client to exercise its read path under the requested concurrency. The workload measurements are reported beside that provider's acceptance results.
 
 ### Provider scenario coverage
 
@@ -421,29 +421,74 @@ The provider suites use the following concrete checks in the current repository:
 | Elasticsearch | Tenant document search | DLS filtering and cross-index denial | FLS field restriction and cluster privilege denial |
 | OpenSearch | Tenant document search | DLS filtering and cross-index denial | FLS field restriction and cluster privilege denial |
 
-The shared Engine test group separately exercises emergency token validation and durable audit outbox persistence/acknowledgement. The PostgreSQL live profile exercises the emergency audit path against its live fixture. The current provider acceptance scripts do not execute a separate live break-glass workflow against every provider.
+The shared Engine test group separately exercises emergency token validation and durable audit outbox persistence/acknowledgement. Each provider's acceptance suite retains its provider-specific security checks, and each provider's live workload produces an independent latency and throughput report.
 
 ## 6. Performance and workload evidence
 
-Performance numbers must be interpreted with their workload and provider context.
+Every supported provider receives its own live workload profile. PostgreSQL, MySQL, MariaDB, CockroachDB, MongoDB, Redis, Microsoft SQL Server, SQLite, Oracle Database, Amazon DynamoDB, Apache Cassandra, Elasticsearch and OpenSearch each produce an independent measurement report.
 
-### PostgreSQL live workload
+The runner executes provider acceptance suites first. It then starts the live profile for each selected provider in catalog order. Each profile connects using that provider's own configured tenant identities and native client library. The profiles use the same requested tenant count, concurrency target, warm-up period, measurement duration and ramp-up interval.
 
-The PostgreSQL profile provisions the configured tenant identity population and opens real PostgreSQL protocol sessions through the Proxima listener and PgBouncer. It records observed request latency distributions, request throughput, peak active sessions and security-event outcomes. The default configuration requests 50,000 tenant identities and up to 25,000 concurrent client sessions. The report records observed concurrency separately from the configured target.
+### Workload lifecycle
 
-The PostgreSQL profile reports minimum, mean, p50, p90, p95, p99 and maximum latency for its measured security scenarios, along with request counts, throughput, observed concurrency and resource samples.
+For each provider, the profile:
 
-### Other providers
+1. Loads that provider's tenant connection entries from the private JSON configuration.
+2. Verifies that the configured tenant identity count meets the requested tenant target.
+3. Opens native database clients using the individual tenant credentials and provider connection settings.
+4. Executes warm-up requests before recording latency samples.
+5. Ramps the worker population over the configured ramp interval.
+6. Measures provider-native read round trips during the measurement window.
+7. Records completed requests, failed requests, achieved in-flight concurrency, throughput and latency distribution.
+8. Writes a provider-specific JSON report and process log.
+9. Closes the native clients opened by the workload workers.
 
-The current provider acceptance suites produce real provider-specific security assertions and suite execution durations. They do not yet emit a common provider-by-provider query latency and throughput benchmark. The consolidated report keeps suite duration separate from query latency and does not copy PostgreSQL measurements into other provider rows.
+The measured operation is a native provider request. SQL providers use a read-only SQL query. MongoDB, Redis, DynamoDB, Cassandra, Elasticsearch and OpenSearch use their provider-native request path as configured in the tenant profile. The operation name is included in each report so results can be interpreted with the correct provider context.
 
-For a defensible performance comparison, record the Engine commit, provider version, host CPU and memory, connection/pool settings, tenant population, achieved concurrency, warm-up period, measured duration and operation mix alongside the latency percentiles. Compare providers only under documented, equivalent workload conditions.
+### Metrics emitted by every provider
+
+| Metric | Meaning |
+|---|---|
+| Tenant population | Number of real tenant connection identities selected from the provider configuration |
+| Configured concurrency | Requested simultaneous worker count for this provider |
+| Effective worker limit | Maximum worker count allowed by the local host safety cap |
+| Peak observed in-flight | Highest number of concurrent provider operations observed during measurement |
+| Completed requests | Successful provider round trips recorded during the measurement window |
+| Failed requests | Provider operations that returned an error |
+| Requests per second | Completed requests divided by the measured elapsed window |
+| Minimum latency | Fastest recorded request |
+| Mean latency | Arithmetic mean of recorded request latency |
+| p50 latency | Median request latency |
+| p90 latency | 90th percentile request latency |
+| p95 latency | 95th percentile request latency |
+| p99 latency | 99th percentile request latency |
+| Maximum latency | Slowest recorded request |
+
+Latency values are in milliseconds. The provider report also includes the run ID, provider name, start and finish timestamps, host platform and logical CPU count. The consolidated report presents the same metrics in the same provider matrix for all selected databases.
+
+### Tenant population and concurrency
+
+The --tenants option selects the number of distinct tenant connection entries used for each provider. The configuration must contain at least that many real tenant identities under every selected provider. For example, --tenants 50000 requires 50,000 provisioned tenant entries for PostgreSQL and 50,000 for MySQL, and the same for each other provider selected in that run.
+
+The --concurrency option sets the simultaneous live worker target independently for each provider. The --max-workers option controls the host-side thread cap. Set the worker cap equal to the requested concurrency when the machine can sustain it. If the worker cap is lower, the profile records the actual worker limit and observed concurrency and reports INCOMPLETE instead of presenting the lower achieved value as the requested target.
+
+The providers are measured sequentially. This gives every provider the same host allocation during its own measurement window and avoids starting 13 database clusters and their workloads simultaneously. The report keeps the selected provider, configured target and observed result together.
+
+### Interpreting the results
+
+Use the provider's own workload report and acceptance log when reviewing its result. Native request types differ by database, so interpret the numbers with the recorded operation, provider version, TLS configuration, client settings, host CPU and memory, tenant count, worker target, achieved concurrency, warm-up period and measurement duration visible. Use the same read query or operation and equivalent data shape when preparing a controlled cross-provider comparison.
+
+A provider can have a passing acceptance suite and a failed or incomplete live workload. The report shows those outcomes separately. The overall run is PASS only when every selected provider's acceptance suite and live workload pass and the shared Engine checks pass. Missing credentials, missing client libraries, missing tenant entries or a worker cap below the requested concurrency prevent a PASS result.
+
+### Provider-by-provider measurement artifacts
+
+Each provider writes provider-workloads/<provider>.json and provider-workloads/<provider>.log. The JSON contains its latency distribution, throughput, request counts, tenant population, configured concurrency, effective worker limit and observed concurrency. The acceptance suite logs remain under provider-acceptance/. The consolidated HTML, Markdown and JSON reports combine these provider-specific artifacts without substituting one provider's metrics for another's.
 
 ## 7. Evidence and report structure
 
 Each run creates a private directory similar to:
 
-```text
+~~~text
 verification-results/
 └── enterprise-demo-<run-id>/
     ├── report.html
@@ -455,22 +500,33 @@ verification-results/
     │   └── tenant-security-<run-id>/
     │       ├── report.json
     │       └── provider-specific logs
-    ├── postgresql-live-profile.log
-    └── postgresql-live-profile/
-        └── postgres-profile-<run-id>/
-            ├── report.json
-            ├── events.jsonl
-            └── measured workload artifacts
-```
+    └── provider-workloads/
+        ├── postgres.json and postgres.log
+        ├── mysql.json and mysql.log
+        ├── mariadb.json and mariadb.log
+        ├── cockroach.json and cockroach.log
+        ├── mongodb.json and mongodb.log
+        ├── redis.json and redis.log
+        ├── sqlserver.json and sqlserver.log
+        ├── sqlite.json and sqlite.log
+        ├── oracle.json and oracle.log
+        ├── dynamodb.json and dynamodb.log
+        ├── cassandra.json and cassandra.log
+        ├── elasticsearch.json and elasticsearch.log
+        └── opensearch.json and opensearch.log
+~~~
 
-- `report.html`: shareable provider result overview.
-- `report.md`: engineering summary, provider matrix and PostgreSQL workload results.
-- `report.json`: machine-readable run manifest, provider outcomes, shared checks and workload configuration.
-- `events.jsonl`: timestamped observed process output.
-- Provider logs: the native test output for diagnosing each provider.
-- PostgreSQL live artifacts: request-level measurements and audit evidence emitted by that workload.
+- report.html: shareable all-provider overview with acceptance status, workload status, observed concurrency, p95 latency and throughput.
+- report.md: engineering summary and full provider comparison table, including p50, p90, p95, p99 and maximum latency.
+- report.json: machine-readable run manifest, provider-specific acceptance outcomes, workload metrics, shared Engine checks, host metadata and workload configuration.
+- events.jsonl: timestamped observed process output from acceptance and workload commands.
+- provider-acceptance/: provider-specific tenant security assertions and their logs.
+- provider-workloads/<provider>.json: native workload metrics for that individual provider.
+- provider-workloads/<provider>.log: native client output and errors for that individual provider.
 
-The provider matrix uses PASS, FAIL, BLOCKED and NOT RUN. The runner exits with a non-zero status when the selected catalog is incomplete or a test fails. Keep the full local evidence directory for engineering review; redact credentials and customer data before publishing logs.
+The provider matrix uses PASS, FAIL, INCOMPLETE and BLOCKED states. PASS requires both the provider acceptance suite and its live workload to pass. INCOMPLETE identifies a missing live profile or a concurrency target that was not achieved. FAIL identifies a failed acceptance or workload operation. The runner exits with a non-zero status when the selected provider set is incomplete or a test fails.
+
+Keep the full local evidence directory for engineering review. The runner redacts recognized environment credential values from captured process output, but inspect every artifact before publishing it. Do not publish private connection configuration files, AWS profile data, API keys, passwords, tenant secrets or customer data.
 
 ## 8. Recommended recording outline
 
@@ -483,44 +539,83 @@ A clear 12–20 minute recording can follow this sequence:
 5. Open the relevant provider logs and demonstrate Tenant A/B isolation.
 6. Show representative invalid identity and unauthorized access attempts.
 7. Show the shared break-glass token and audit test results.
-8. Show the PostgreSQL live workload ramp, latency distributions, throughput and observed concurrency.
-9. Open the HTML and JSON reports and show the run ID and commit.
-10. Explain provider-specific prerequisites and how another engineer can reproduce the run.
+8. Open each provider's live workload report and compare its latency distributions, throughput, tenant population and observed concurrency under the same requested settings.
+9. Open the consolidated HTML and JSON reports and show the run ID, commit and all-provider metric table.
+10. Explain the provider-specific connection profiles, prerequisites and how another engineer can reproduce each workload.
 
 Keep the terminal output and report visible. Show the exact provider selected for each test and the actual outcome emitted by that test.
 
 ## 9. Ports and local services
 
-The PostgreSQL live profile uses these default host ports:
+The provider acceptance fixtures bind to loopback interfaces where they create local services. The live workload profiles connect to the endpoints configured in the tenant connection profile JSON. Networked provider ports are listed below; SQLite uses local files, DynamoDB uses the AWS endpoint and Elasticsearch/OpenSearch use their configured HTTPS endpoints.
 
-| Service | Host port |
-|---|---:|
-| Proxima PostgreSQL listener | 6432 |
-| PostgreSQL | 15432 |
-| PgBouncer | 16432 |
-| Metrics | 19090 |
-| Dashboard | 19080 |
+| Provider / service | Host port | Purpose |
+|---|---:|---|
+| PostgreSQL database fixture | 15432 | Disposable PostgreSQL service |
+| PostgreSQL Proxima listener | 6432 | PostgreSQL wire-protocol entry point for the acceptance fixture |
+| PostgreSQL PgBouncer | 16432 | Transaction-pooling upstream |
+| PostgreSQL metrics | 19090 | Profile metrics and health endpoint |
+| PostgreSQL dashboard | 19080 | Local dashboard endpoint |
+| PostgreSQL acceptance dashboard | 9080 | Acceptance Compose dashboard mapping |
+| PostgreSQL acceptance metrics | 9090 | Acceptance Compose metrics mapping |
+| MySQL 8 | 3306 | Disposable MySQL service |
+| MariaDB 11.4 | 3308 | Disposable MariaDB service |
+| CockroachDB | 26257 | Secure SQL endpoint |
+| CockroachDB Proxima listener | 16433 | Integration listener |
+| CockroachDB metrics | 19091 | Profile metrics |
+| MongoDB | 27017 | Disposable MongoDB service |
+| MongoDB gateway | 27018 | Proxima MongoDB gateway test endpoint |
+| Redis gateway | 6380 | TLS gateway endpoint |
+| Redis upstream | 6389 | Redis TLS/ACL service |
+| Microsoft SQL Server | 1433 | SQL Server test instance |
+| Oracle Database | 1521 | Oracle Free listener |
+| Apache Cassandra | 19042 | Cassandra native transport |
 
-Provider acceptance fixtures also use provider-specific ports, including MySQL 3306, MariaDB 3308, MongoDB 27017, Redis 6389 upstream / 6380 gateway, CockroachDB 26257, SQL Server 1433, Oracle 1521 and Cassandra 19042. Elasticsearch and OpenSearch use the configured HTTPS URLs.
+Check ports before running local acceptance fixtures:
 
-The scripts check their required ports before launching disposable fixtures. Stop only the conflicting test service or choose a free port where the profile supports an override.
+~~~bash
+for port in 6432 15432 16432 19090 19080 9080 9090 3306 3308 26257 16433 19091 27017 27018 6380 6389 1433 1521 19042; do
+  if timeout 1 bash -c "</dev/tcp/127.0.0.1/$port" 2>/dev/null; then
+    printf 'IN USE  %s\n' "$port"
+  else
+    printf 'FREE    %s\n' "$port"
+  fi
+done
+~~~
+
+The acceptance scripts check their required local ports before launching disposable fixtures. Stop only the conflicting test service or use the provider's supported endpoint override. The live workload configuration does not change database ports; it connects to the host and port in each tenant's provider-specific DSN, URI, URL or connection string.
+
+SQLite has no listening port. DynamoDB uses the configured AWS region and optional endpoint URL. Elasticsearch and OpenSearch use the HTTPS endpoints supplied through their connection profiles. Their ports are controlled by the cluster deployment and are not changed by this runner.
+
+The PostgreSQL fixture environment variables can override its local ports. CockroachDB and the other container fixtures use the ports listed above unless their provider script exposes an override. The workload runner does not reconfigure or restart a live database service.
 
 ## 10. Cleanup and safe operation
 
-Provider fixture scripts own and remove the containers, temporary certificates, users, roles, indices, API keys and canary data they create. The PostgreSQL live profile removes its uniquely named Compose project, volumes and generated fixture by default. With `--keep-resources`, it retains only the PostgreSQL live profile resources and prints the cleanup command.
+Provider acceptance fixture scripts own and remove the disposable containers, temporary certificates, users, roles, indices, API keys and canary data they create. The live workload runner does not create, migrate, delete or reconfigure provider resources. It connects with the tenant identities and read probes supplied in the private configuration file, runs its measured workload and closes the clients it opened.
 
-Use disposable databases, test accounts, synthetic records and dedicated AWS IAM principals. Never run destructive acceptance tests against production. Keep environment files and credentials out of Git. The runner redacts recognized credential values from captured process output; inspect artifacts before publishing them.
+The workload configuration must point to dedicated test resources. Use separate tenant identities with least-privilege read access. The query fields in the JSON configuration must contain read-only statements or provider-native read operations. For DynamoDB, prepare one benchmark item under each tenant's authorized partition. For Cassandra, prepare the configured probe table and rows in each tenant keyspace. For Elasticsearch and OpenSearch, prepare the tenant index and canary document before starting the profile. For Redis, prepare the tenant-scoped key. For MongoDB, prepare the configured collection and tenant-filtered record.
+
+Never run acceptance cleanup scripts against production. Never point a destructive acceptance fixture at a production endpoint. Keep environment files, connection profile JSON, signing keys and private certificates outside Git. The runner redacts recognized credential values from captured process output; inspect all artifacts before sharing them.
+
+The --max-workers value is a host resource control. Increase it only after confirming the machine's file-descriptor limit, available memory, CPU capacity and database connection limits. The achieved concurrency is included in each provider report.
 
 ## 11. Troubleshooting
 
-- Docker unavailable: start Docker Desktop or Docker Engine and verify `docker info` and `docker compose version`.
-- Rust build failure: install stable Rust and Cargo, then run `cargo --version`.
-- Provider blocked: read the provider result and its log for the exact missing tool, credential or port.
-- SQL Server cannot start: verify `MSSQL_SA_PASSWORD` meets SQL Server password requirements and that port 1433 is free.
-- Oracle cannot start: verify Docker memory allocation and `ORACLE_PASSWORD`; the initial image startup can take several minutes.
-- DynamoDB authorization fails: verify distinct IAM principals, table key schema and the `dynamodb:LeadingKeys` policy.
-- Search cluster returns 401/403 during setup: verify the administrator account, HTTPS endpoint and required security feature configuration.
-- PostgreSQL live profile cannot bind: select a free Engine listener port with `--port` and check the other documented PostgreSQL profile ports.
+- Docker unavailable: start Docker Desktop or Docker Engine and verify docker info and docker compose version.
+- Rust build failure: install stable Rust and Cargo, then run cargo --version.
+- Python client import error: activate the demo virtual environment and install scripts/requirements-provider-bench.txt; install the operating-system driver required by pyodbc or other native modules.
+- Benchmark configuration not found: pass the private JSON file through --config or set PROXIMA_PROVIDER_BENCH_CONFIG.
+- Tenant profile count too small: --tenants must not exceed the number of configured tenant entries under every selected provider. Provision the additional tenant identities and add their connection entries.
+- Missing environment variable: source the private environment file before launching the demo. The JSON template uses variable references that are expanded from the process environment.
+- Provider authentication failure: verify that each tenant entry uses that tenant's own principal, endpoint, database, schema, keyspace, IAM profile, API key or search role.
+- Provider data probe fails: verify the configured read query, collection, Redis key, DynamoDB key, Cassandra query or search index exists and is readable by the selected tenant principal.
+- Workload INCOMPLETE: the configured worker safety cap is below the requested concurrency or the provider did not reach the requested in-flight worker count. Increase --max-workers only if host and database limits allow it.
+- Connection limit or file descriptor errors: lower concurrency, raise the operating-system file-descriptor limit where appropriate, and confirm the provider's configured connection/session limits.
+- SQL Server cannot start: verify MSSQL_SA_PASSWORD meets SQL Server password requirements and that port 1433 is free.
+- Oracle cannot start: verify Docker memory allocation and ORACLE_PASSWORD; the initial image startup can take several minutes.
+- DynamoDB authorization fails: verify distinct IAM principals, table key schema, tenant partition keys and the dynamodb:LeadingKeys policy.
+- Search cluster returns 401/403: verify the administrator account, HTTPS endpoint, tenant API key or role mapping, and provider security feature configuration.
+- A provider acceptance suite passes but its workload fails: inspect that provider's provider-workloads/<provider>.log and its tenant connection entries. The two outcomes are intentionally reported separately.
 
 ## 12. Related engineering references
 
