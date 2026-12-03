@@ -3,6 +3,7 @@
 import argparse, csv, json, os, pathlib, sys, tempfile
 
 PROVIDERS=("postgres","mysql","mariadb","cockroach","mongodb","redis","sqlserver","sqlite","oracle","dynamodb","cassandra","elasticsearch","opensearch")
+IDENTITY_FIELD={"postgres":"dsn","cockroach":"dsn","mysql":"username","mariadb":"username","mongodb":"uri","redis":"url","sqlserver":"connection_string","sqlite":"path","oracle":"username","dynamodb":"profile","cassandra":"username","elasticsearch":"api_key","opensearch":"username"}
 REQUIRED={
  "postgres":("dsn",),"cockroach":("dsn",),
  "mysql":("host","username","password"),"mariadb":("host","username","password"),
@@ -21,7 +22,7 @@ def main():
  a=ap.parse_args()
  if a.minimum_tenants<1: ap.error("--minimum-tenants must be at least 1")
  profiles={provider:{"tenants":[]} for provider in PROVIDERS}
- seen={provider:set() for provider in PROVIDERS}
+ seen={provider:set() for provider in PROVIDERS}; seen_identity={provider:set() for provider in PROVIDERS}
  with open(a.input,newline="",encoding="utf-8") as handle:
   reader=csv.DictReader(handle)
   required_headers={"provider","tenant_id","connection_json"}
@@ -40,6 +41,9 @@ def main():
    if missing: ap.error(f"Row {row_number}: {provider} connection is missing required fields: {', '.join(missing)}")
    if provider=="elasticsearch" and not (connection.get("api_key") or (connection.get("username") and connection.get("password"))): ap.error(f"Row {row_number}: Elasticsearch requires an API key or username/password")
    if provider=="opensearch" and not (connection.get("username") and connection.get("password")): ap.error(f"Row {row_number}: OpenSearch requires tenant username/password")
+   identity=connection.get(IDENTITY_FIELD[provider]) or connection.get("username")
+   if identity in seen_identity[provider]: ap.error(f"Row {row_number}: duplicate provider identity for {provider}")
+   seen_identity[provider].add(identity)
    if "tenant_id" in connection: ap.error(f"Row {row_number}: keep tenant_id in its own CSV column")
    connection["tenant_id"]=tenant_id
    profiles[provider]["tenants"].append(connection)
