@@ -417,7 +417,7 @@ python3 scripts/build-provider-bench-config.py \
 chmod 600 "$HOME/.config/proxima/provider-bench-config.json"
 ~~~
 
-The generator validates provider names, unique tenant IDs per provider, required connection fields and the minimum tenant count. With --require-all-providers, it requires at least the selected minimum count for every one of the 13 providers. It writes the resulting JSON with owner-only file permissions and does not print connection values or credentials.
+The generator validates provider names, unique tenant IDs per provider, unique provider credentials/identities, required connection fields and the minimum tenant count. With --require-all-providers, it requires at least the selected minimum count for every one of the 13 providers. It writes the resulting JSON with owner-only file permissions and does not print connection values or credentials.
 
 The required connection fields for each provider are listed in the connection profile table above. Optional fields such as read-only SQL statements, MongoDB filters, timeout values, TLS settings and search query bodies can be included inside connection_json. The tenant_id is supplied in its own CSV column and must not be repeated inside connection_json.
 
