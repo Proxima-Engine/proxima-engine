@@ -21,7 +21,7 @@ services:
   pgbouncer:
     image: edoburu/pgbouncer:v1.24.1-p1
     ports:
-      - "127.0.0.1:16432:6432"
+      - "127.0.0.1:${PROXIMA_PGBOUNCER_HOST_PORT:-16432}:6432"
     volumes:
       - ./${PROXIMA_PGBOUNCER_CONFIG:-pgbouncer.ini}:/etc/pgbouncer/pgbouncer.ini:ro
       - ./pgbouncer-userlist.txt:/etc/pgbouncer/userlist.txt:ro
@@ -57,9 +57,9 @@ services:
         soft: 200000
         hard: 200000
     ports:
-      - "127.0.0.1:6432:6432"
-      - "127.0.0.1:9080:9080"
-      - "127.0.0.1:9090:9090"
+      - "127.0.0.1:${PROXIMA_ENGINE_HOST_PORT:-6432}:6432"
+      - "127.0.0.1:${PROXIMA_DASHBOARD_HOST_PORT:-9080}:9080"
+      - "127.0.0.1:${PROXIMA_METRICS_HOST_PORT:-9090}:9090"
     depends_on:
       pgbouncer:
         condition: service_started

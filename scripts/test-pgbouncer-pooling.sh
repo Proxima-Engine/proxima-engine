@@ -6,15 +6,27 @@ set -euo pipefail
 # The CI job already runs a PostgreSQL service on host port 5432.
 # Keep this disposable Compose database on a separate host port.
 export PROXIMA_POSTGRES_HOST_PORT="${PROXIMA_POSTGRES_HOST_PORT:-15432}"
+export PROXIMA_ENGINE_HOST_PORT="${PROXIMA_ENGINE_HOST_PORT:-6432}"
+export PROXIMA_METRICS_HOST_PORT="${PROXIMA_METRICS_HOST_PORT:-9090}"
+export PROXIMA_PGBOUNCER_HOST_PORT="${PROXIMA_PGBOUNCER_HOST_PORT:-16432}"
+RUN_ID="${PROXIMA_PGBOUNCER_RUN_ID:-$(date -u +%Y%m%d%H%M%S)-$RANDOM}"
+COMPOSE_PROJECT="${PROXIMA_PGBOUNCER_PROJECT:-proxima-pgbouncer-$RUN_ID}"
+if [[ ! "$COMPOSE_PROJECT" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+  echo "Invalid PROXIMA_PGBOUNCER_PROJECT name" >&2
+  exit 2
+fi
+if docker ps -aq --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" | grep -q . || docker volume ls -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" | grep -q .; then
+  echo "Compose project already has resources; choose a fresh PROXIMA_PGBOUNCER_PROJECT." >&2
+  exit 2
+fi
 
-COMPOSE=(docker compose -p proxima-pgbouncer-test -f compose.dev.yaml)
+COMPOSE=(docker compose -p "$COMPOSE_PROJECT" -f compose.dev.yaml)
 cleanup() {
   "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
 # Start from an isolated disposable database and generate a local signing key.
-"${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
 if [[ ! -f .proxima-dev/dev-config.json ]]; then
   python3 scripts/agata.py init
 fi
@@ -24,12 +36,12 @@ PROXIMA_TENANT_SIGNING_KEY="$(python3 -c 'import json; print(json.load(open(".pr
 "${COMPOSE[@]}" up --build -d
 
 for attempt in $(seq 1 40); do
-  if curl -fsS http://127.0.0.1:9090/healthz >/dev/null 2>&1; then
+  if curl -fsS http://127.0.0.1:$PROXIMA_METRICS_HOST_PORT/healthz >/dev/null 2>&1; then
     break
   fi
   sleep 2
 done
-curl -fsS http://127.0.0.1:9090/healthz >/dev/null
+curl -fsS http://127.0.0.1:$PROXIMA_METRICS_HOST_PORT/healthz >/dev/null
 
 # Create two least-privilege roles and a table with tenant-specific RLS policies.
 "${COMPOSE[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U proxima -d appdb <<'SQL'
@@ -77,7 +89,7 @@ run_tenant() {
   local sql="$3"
   PGPASSWORD="$password" PGOPTIONS="-c proxima_tenant_token=$token" \
     psql -X -A -t -v ON_ERROR_STOP=1 \
-      "host=127.0.0.1 port=6432 dbname=appdb user=proxima sslmode=disable" \
+      "host=127.0.0.1 port=$PROXIMA_ENGINE_HOST_PORT dbname=appdb user=proxima sslmode=disable" \
       -c "$sql"
 }
 
@@ -130,7 +142,7 @@ fi
 
 if PGPASSWORD=tenant-a-password PGOPTIONS='' \
   psql -X -A -t -v ON_ERROR_STOP=1 \
-    "host=127.0.0.1 port=6432 dbname=appdb user=proxima sslmode=disable" \
+    "host=127.0.0.1 port=$PROXIMA_ENGINE_HOST_PORT dbname=appdb user=proxima sslmode=disable" \
     -c "SELECT 1" >/dev/null 2>&1; then
   echo "FAIL: missing tenant token was accepted" >&2
   exit 1
