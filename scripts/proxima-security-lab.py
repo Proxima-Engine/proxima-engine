@@ -46,9 +46,10 @@ def main():
     p.add_argument("--concurrency", type=int, default=25000, help="Maximum concurrent PostgreSQL client sessions.")
     p.add_argument("--jobs", type=int, default=max(1,os.cpu_count() or 1))
     p.add_argument("--duration", type=int, default=60)
+    p.add_argument("--ramp-interval-ms", type=int, default=1000, help="Delay between staged PostgreSQL session-launch batches; 0 disables the delay.")
     p.add_argument("--port", type=int, default=int(os.environ.get("PROXIMA_ENGINE_HOST_PORT", "6432")) )
     a=p.parse_args()
-    if min(a.concurrency,a.jobs,a.duration,a.port)<1 or a.tenants<2 or a.port>65535: p.error("tenants must be at least 2; concurrency, jobs, duration and port must be positive; port must be <= 65535")
+    if min(a.concurrency,a.jobs,a.duration,a.port)<1 or a.tenants<2 or a.port>65535 or a.ramp_interval_ms<0: p.error("tenants must be at least 2; concurrency, jobs, duration and port must be positive; ramp interval cannot be negative; port must be <= 65535")
     if a.concurrency > 50000: p.error("concurrency cannot exceed the configured 50000-client PgBouncer profile")
     runid=datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]
     out=pathlib.Path(a.output_dir).expanduser().resolve()/("live-tenant-security-"+runid)
@@ -71,6 +72,7 @@ def main():
         live_env = env.copy()
         live_env["PROXIMA_LAB_TENANTS"] = str(a.tenants)
         live_env["PROXIMA_LAB_CONCURRENCY"] = str(a.concurrency)
+        live_env["PROXIMA_LAB_RAMP_INTERVAL_MS"] = str(a.ramp_interval_ms)
         live_env["PROXIMA_LAB_OUTPUT_DIR"] = bash_path(out/"postgres-live")
         live_env["PROXIMA_ENGINE_HOST_PORT"] = str(a.port)
         if a.no_build: live_env["PROXIMA_LAB_NO_BUILD"] = "1"
@@ -120,7 +122,7 @@ def main():
             with open(events,"a") as f: f.write(json.dumps({"timestamp_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"kind":"measured_load_summary","provider":"postgresql","result":benchmark})+"\n")
     try: commit=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True,stderr=subprocess.DEVNULL).strip()
     except Exception: commit=None
-    report={"schema_version":1,"run_id":runid,"finished_at_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"repository":"Proxima-Engine/proxima-engine","commit":commit,"platform":platform.platform(),"python":platform.python_version(),"provider_selection":a.database,"acceptance_exit_code":rc,"acceptance_elapsed_seconds":round(elapsed,3),"acceptance":acceptance,"postgresql_live_lab":postgres_live,"postgresql_benchmark":benchmark,"benchmark_config":{"workers":a.concurrency if a.benchmark else None,"jobs":a.jobs if a.benchmark else None,"duration_seconds":a.duration if a.benchmark else None,"listener_port":a.port}}
+    report={"schema_version":1,"run_id":runid,"finished_at_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"repository":"Proxima-Engine/proxima-engine","commit":commit,"platform":platform.platform(),"python":platform.python_version(),"provider_selection":a.database,"acceptance_exit_code":rc,"acceptance_elapsed_seconds":round(elapsed,3),"acceptance":acceptance,"postgresql_live_lab":postgres_live,"postgresql_benchmark":benchmark,"benchmark_config":{"workers":a.concurrency if a.benchmark else None,"jobs":a.jobs if a.benchmark else None,"duration_seconds":a.duration if a.benchmark else None,"listener_port":a.port},"load_ramp":{"interval_ms":a.ramp_interval_ms,"stages":5}}
     (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
     lines=["# Proxima Engine — Live Tenant Security Lab","",f"- Run: {runid}",f"- Commit: {commit or 'unavailable'}",f"- Provider selection: {a.database}",f"- Acceptance runner: {'PASS' if rc==0 else 'FAIL'} ({elapsed:.2f}s)"]
     if acceptance:
