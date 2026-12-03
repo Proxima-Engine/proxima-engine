@@ -1,98 +1,99 @@
-# Multi-Database Tenant Security Lab
+# Multi-Database Tenant Security
 
-Run the tenant-security acceptance tests for every supported database from one command. The runner executes provider-specific tests against real database services or provider APIs, records PASS, FAIL and SKIP separately, and creates one report.
+Clone Proxima Engine, install the required tools, and run the security suites for all supported databases.
 
-## Run every database
+## 1. Install prerequisites
 
-Requirements: Windows 11 with WSL 2 or Linux/Ubuntu, Docker Engine and Compose v2, Rust stable/Cargo, Python 3, Bash, OpenSSL, curl, and the provider-specific tools listed below. Start Docker before running.
+- Windows 11 with WSL 2 and Ubuntu, or Linux/Ubuntu.
+- Docker Engine and Docker Compose v2.
+- Rust stable and Cargo.
+- Python 3, Bash, OpenSSL, curl, jq.
+- Database client tools required by the providers you intend to test.
+
+Start Docker before running the tests.
+
+## 2. Clone and run
 
 ```bash
 git clone https://github.com/Proxima-Engine/proxima-engine.git
 cd proxima-engine
-bash scripts/verify-tenant-security.sh --demo --database all
+bash scripts/verify-tenant-security.sh --lab --database all
 ```
 
-This runs the full provider acceptance selection. It does not treat SKIP as PASS. Some providers need external credentials or a secured service; those are reported with the reason they could not run.
+The command builds the required Engine binaries, starts the disposable provider services, runs the selected database suites, and writes a combined report under `verification-results/`.
 
-## Supported databases and test profiles
+## 3. Databases covered
 
-| Database | Test profile | Requirements |
-|---|---|---|
-| PostgreSQL | Proxima Engine/PgBouncer live tenant boundary tests; additionally the optional high-scale profile described below. | Docker, PostgreSQL client, curl. |
-| MySQL 8 | MySQL gateway integration with separate tenant identities and databases. | Docker, mysql client and mysqladmin, OpenSSL. |
-| MariaDB | MariaDB gateway integration with separate tenant identities and databases. | Docker, mysql client and mysqladmin, OpenSSL. |
-| CockroachDB | Secure CockroachDB cluster with tenant roles, row-level security and Engine traffic. | Docker, psql, timeout, OpenSSL. |
-| MongoDB | MongoDB gateway tenant identity and database isolation integration. | Docker, mongosh in the container, nc, OpenSSL. |
-| Redis | Redis TLS/ACL gateway tests, tenant key separation, command restrictions and invalid credentials. | Docker, redis-cli, OpenSSL. |
-| Microsoft SQL Server | Separate tenant databases/logins; own-tenant operations, cross-database access, impersonation and privilege checks. | Docker, sqlcmd 18, OpenSSL, `MSSQL_SA_PASSWORD`. |
-| SQLite | Tenant file, path and symlink boundary tests. | Rust/Cargo. |
-| Oracle Database | Schema-per-tenant isolation tests. | Docker, OpenSSL, `ORACLE_PASSWORD`. |
-| Amazon DynamoDB | Real AWS IAM `LeadingKeys` partition-boundary tests using two distinct tenant principals. | AWS CLI v2, jq, AWS region, two AWS profiles, disposable table and sort-key configuration. |
-| Apache Cassandra | Disposable Cassandra keyspace and role isolation tests. | Docker, OpenSSL. |
-| Elasticsearch | Native security roles, document-level security, field-level security and tenant-denial tests. | Secured HTTPS cluster, curl, jq, admin URL/user/password. |
-| OpenSearch | Security plugin roles, document-level security, field-level security and tenant-denial tests. | Secured HTTPS cluster, curl, jq, OpenSSL, admin URL/user/password. |
+| Database | Tenant-security test |
+|---|---|
+| PostgreSQL | Engine/PgBouncer tenant isolation and cross-tenant request tests. |
+| MySQL 8 | Gateway identity and separate tenant database tests. |
+| MariaDB | Gateway identity and separate tenant database tests. |
+| CockroachDB | Tenant roles, row-level security and Engine traffic tests. |
+| MongoDB | Gateway tenant identity and database isolation tests. |
+| Redis | TLS/ACL gateway, tenant key separation and command restriction tests. |
+| Microsoft SQL Server | Separate tenant databases/logins, cross-database access and impersonation tests. |
+| SQLite | Tenant file, path and symlink boundary tests. |
+| Oracle Database | Schema-per-tenant isolation tests. |
+| Amazon DynamoDB | AWS IAM `LeadingKeys` partition-boundary tests. |
+| Apache Cassandra | Keyspace and role isolation tests. |
+| Elasticsearch | Native roles, document-level and field-level security tests. |
+| OpenSearch | Security roles, document-level and field-level security tests. |
 
-The provider profiles use each database's own security model. They are not all implemented as PostgreSQL-style row-level-security tests. A result applies only to the provider, version, configuration and scenarios actually exercised in that run.
-
-## Run one provider
+## 4. Run a selected database
 
 ```bash
-bash scripts/verify-tenant-security.sh --demo --database mysql
-bash scripts/verify-tenant-security.sh --demo --database mongodb
-bash scripts/verify-tenant-security.sh --demo --database redis
-bash scripts/verify-tenant-security.sh --demo --database dynamodb
+bash scripts/verify-tenant-security.sh --lab --database postgres
+bash scripts/verify-tenant-security.sh --lab --database mysql
+bash scripts/verify-tenant-security.sh --lab --database mongodb
+bash scripts/verify-tenant-security.sh --lab --database redis
+bash scripts/verify-tenant-security.sh --lab --database dynamodb
 ```
 
-Accepted values: `all`, `postgres`, `mysql`, `mariadb`, `cockroach`, `mongodb`, `redis`, `sqlserver`, `sqlite`, `oracle`, `dynamodb`, `cassandra`, `elasticsearch`, `opensearch`.
+Available values: `all`, `postgres`, `mysql`, `mariadb`, `cockroach`, `mongodb`, `redis`, `sqlserver`, `sqlite`, `oracle`, `dynamodb`, `cassandra`, `elasticsearch`, `opensearch`.
 
-## PostgreSQL high-scale profile
+## 5. Scale configuration
 
-The 50,000-tenant / up-to-25,000-concurrent-session workload is currently a PostgreSQL-specific load profile. It is an additional workload, not a substitute for the other provider suites and not evidence that the other databases have been tested at those same scale figures.
+The PostgreSQL live workload defaults to 50,000 tenant identities and up to 25,000 concurrent sessions. Set smaller values when testing on a machine with fewer resources:
 
 ```bash
-bash scripts/verify-tenant-security.sh --demo --database postgres --tenants 5000 --concurrency 500
+bash scripts/verify-tenant-security.sh --lab --database postgres --tenants 5000 --concurrency 500
 ```
 
-For the full PostgreSQL profile, omit the smaller tenant/concurrency options. It provisions tenant roles in one disposable PostgreSQL service; it does not start one database container per tenant.
+The tenant and concurrency options configure this PostgreSQL workload. Provider suites use their own database-native test fixtures and configuration.
 
-## Windows
+## 6. Windows
 
-Run from the WSL 2 Ubuntu shell in the cloned repository:
-
-```bash
-bash scripts/verify-tenant-security.sh --demo --database all
-```
-
-The PowerShell wrapper is also available from the repository root:
+Open Ubuntu in WSL 2, clone the repository inside the Linux filesystem, and run the command in section 2. The PowerShell launcher is also available:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/proxima-security-lab.ps1 -Database all
 ```
 
-## Configuration
+## 7. Provider configuration
 
-| Option | Default | Description |
-|---|---:|---|
-| `--database` | `all` | Run every provider suite or select one provider. |
-| `--tenants` | `50000` | PostgreSQL high-scale profile tenant identities only. |
-| `--concurrency` | `25000` | PostgreSQL high-scale profile client sessions only. |
-| `--ramp-interval-ms` | `1000` | PostgreSQL session launch batch delay; 0 disables it. |
-| `--port` | `6432` | PostgreSQL Proxima listener host port. |
-| `--output-dir` | `verification-results` | Report and log directory. |
-| `--no-build` | Off | Reuse binaries already built from this checkout. |
-| `--keep-resources` | Off | Preserve the PostgreSQL lab Compose project and private fixtures. |
+Some providers need additional tools, local services or credentials:
 
-PostgreSQL service ports can be changed with `PROXIMA_ENGINE_HOST_PORT` (6432), `PROXIMA_POSTGRES_HOST_PORT` (15432), `PROXIMA_PGBOUNCER_HOST_PORT` (16432), `PROXIMA_METRICS_HOST_PORT` (19090) and `PROXIMA_DASHBOARD_HOST_PORT` (19080). Provider-specific scripts may use their own documented ports and environment variables.
+- MySQL/MariaDB: `mysql`, `mysqladmin`, Docker.
+- CockroachDB: `psql`, Docker.
+- MongoDB: `nc`, Docker; the test uses `mongosh` inside its container.
+- Redis: `redis-cli`, Docker.
+- SQL Server: `sqlcmd`, Docker and `MSSQL_SA_PASSWORD`.
+- Oracle: Docker and `ORACLE_PASSWORD`.
+- DynamoDB: AWS CLI v2, `jq`, `AWS_REGION`, `AWS_PROFILE_TENANT_A`, `AWS_PROFILE_TENANT_B`, `DYNAMODB_TEST_TABLE` and `DYNAMODB_SORT_KEY`.
+- Elasticsearch: `ELASTICSEARCH_URL`, `ELASTICSEARCH_ADMIN_USER`, `ELASTICSEARCH_ADMIN_PASSWORD`, curl and jq.
+- OpenSearch: `OPENSEARCH_URL`, `OPENSEARCH_ADMIN_USER`, `OPENSEARCH_ADMIN_PASSWORD`, curl, jq and OpenSSL.
 
-## Reports
+Use disposable databases, AWS resources and credentials for testing.
 
-Each run writes a timestamped directory under `verification-results/`:
+## 8. Results
 
-- `report.md` — provider-by-provider PASS, FAIL and SKIP summary.
-- `report.html` — browser-readable provider results and PostgreSQL live metrics, when selected.
-- `report.json` — machine-readable results and run metadata.
-- `events.jsonl` — timestamped observed process output and measured summaries.
-- `acceptance-live.log` — complete provider acceptance output.
-- PostgreSQL-specific logs, event stream, metrics and resource samples when the PostgreSQL live profile runs.
+The run creates a timestamped directory under `verification-results/` containing:
 
-A skipped provider is not a passing provider. Review the report and the provider log for every SKIP or FAIL. The lab uses disposable test data and does not trigger GitHub Actions.
+- `report.md` and `report.html`: provider results.
+- `report.json`: machine-readable run summary.
+- `events.jsonl`: timestamped execution output.
+- `acceptance-live.log`: full provider-suite output.
+- PostgreSQL workload logs, metrics and resource samples when that workload runs.
+
+Each provider is reported as PASS, FAIL or SKIP, with its log location. Review the provider report after the run.
