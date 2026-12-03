@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 # Optional live evidence mode. Keep the established acceptance path unchanged.
-if [[ "${1:-}" == "--demo" ]]; then
+if [[ "${1:-}" == "--lab" || "${1:-}" == "--demo" ]]; then
   shift
   command -v python3 >/dev/null 2>&1 || { echo "Python 3 is required for --demo." >&2; exit 2; }
   exec python3 scripts/proxima-security-lab.py "$@"
