@@ -1,149 +1,86 @@
-# Engineering case study: tenant isolation under real PostgreSQL conditions
+# Engineering case study: unified multi-database tenant isolation
 
-**Agata Proxima · Proxima Engine · 9 November 2026**
+**Agata Proxima · Proxima Engine · Multi-database security architecture**
 
-Proxima Engine places tenant identity at the PostgreSQL connection boundary. It validates signed tenant context, maps the verified identity to a dedicated PostgreSQL role, and establishes the upstream session under that role. PostgreSQL grants, role attributes, and Row-Level Security (RLS) enforce row-level access.
+Agata Proxima is a database security and tenant-isolation platform designed to protect data across **twelve database systems** through one consistent platform architecture. Proxima Engine runs in the customer's environment, between application services and the databases they already operate. It establishes trusted tenant identity, resolves the correct provider-specific security boundary and constrains database access without replacing the database, moving customer data or requiring applications to abandon their existing drivers and SDKs.
 
-This case study records the completed engineering validation using real PostgreSQL processes, real SQL statements, Docker Compose services, signed tenant tokens, PgBouncer transaction pooling, and synthetic tenant records.
+The platform presents one unified operating model to organizations managing different database technologies. Enforcement is not reduced to a generic query filter: each database retains its own authentication, authorization, permissions and operational model. Proxima applies the appropriate controls for each provider while maintaining a consistent tenant identity and policy workflow.
 
-## Results
+## One platform across twelve database systems
 
-| Test | Result |
-|---|---|
-| PgBouncer transaction pooling | Passed; tenant role pools remained separate and backend reuse was verified |
-| RLS policy removal | Failed closed; zero visible rows |
-| Permissive RLS policy | Exposure reproduced; Tenant A read Tenant B's row and inserted a row labelled tenant_b |
-| PostgreSQL BYPASSRLS | Exposure reproduced; Tenant A's mapped role saw all rows despite FORCE ROW LEVEL SECURITY |
-| Strict policy and NOBYPASSRLS restored | Passed; Tenant A's row boundary was restored |
-| 100 distinct tenant identities | 100/100 passed; maximum 25 concurrent client processes |
-| 1,000 distinct tenant identities | 1,000/1,000 passed; maximum 50 concurrent client processes |
-| Signed-token checks | Valid accepted; missing, malformed, tampered, and expired tokens rejected |
-| Engine recovery | Valid token authenticated after restart; expired token remained rejected |
+| Database system | Integration path | Tenant-isolation boundary |
+|---|---|---|
+| PostgreSQL | Wire-protocol gateway | Verified tenant context, dedicated roles, least-privilege grants and row-level policies |
+| MySQL | MySQL protocol gateway | Authenticated tenant principal, fixed database mapping and restricted upstream account |
+| MariaDB | MySQL-compatible protocol gateway | Tenant identity binding, database assignment and restricted grants |
+| CockroachDB | PostgreSQL wire-compatible gateway | Tenant roles, database permissions and row-level policies |
+| MongoDB | OP_MSG protocol gateway | Authenticated database principal bound to the tenant's database |
+| Redis | RESP2 protocol gateway | Tenant key namespaces, authenticated identities and native ACL permissions |
+| Microsoft SQL Server | TDS protocol gateway | Tenant login identity, assigned database and restricted SQL permissions |
+| SQLite | Native embedded integration | Separate tenant database files, protected paths and filesystem permissions |
+| Oracle Database | Native provisioning integration | Dedicated tenant schema owners and least-privilege grants |
+| Amazon DynamoDB | AWS-native IAM integration | Restricted table resources and tenant partition-key conditions |
+| Apache Cassandra | Native provisioning integration | Tenant keyspaces, dedicated roles and restricted permissions |
+| Elasticsearch and OpenSearch | Provider security API integrations | Tenant index namespaces and provider-native roles and permissions |
 
-## 1. PgBouncer transaction pooling
+These are twelve database systems under one Agata Proxima platform—not twelve unrelated products and not one database's security model copied onto the others. The integration path differs where the underlying technology requires it; the platform's tenant identity, assignment, policy and operational model remains consistent.
 
-The dedicated test exercised the Engine-to-PgBouncer-to-PostgreSQL path with PgBouncer in transaction-pooling mode. It verified that sequential connections for each tenant reused that tenant role's PostgreSQL backend, that the two tenant roles used distinct backend processes and separate role-specific pools, that cross-tenant reads and writes were denied by RLS, and that missing or invalid tenant context was rejected.
+## How tenant isolation works across the platform
 
-```text
-PASS: PgBouncer transaction pooling reused each tenant role's backend, kept tenant pools separate, denied cross-tenant reads/writes, and rejected invalid/missing tenant context.
-Tenant A backend PID: 89
-Tenant B backend PID: 104
-```
+1. **Trusted identity:** The application backend authenticates the user and establishes organization and tenant membership. A tenant identifier supplied by an untrusted browser or client is never treated as authorization.
+2. **Tenant context:** The trusted backend supplies tenant identity through the provider's supported server-side connection, token or credential flow.
+3. **Identity validation:** Proxima Engine validates the supplied identity and resolves it to the configured tenant assignment.
+4. **Provider-specific enforcement:** The relevant gateway or native adapter applies the correct database boundary: a role, database, schema, key namespace, file, table partition or index scope.
+5. **Database-native authorization:** The database or service enforces its own permissions as an independent security layer.
+6. **Operational evidence:** Engine reports health, configuration state and available verification results through the configured operational workflow.
 
-Run: `bash scripts/test-pgbouncer-pooling.sh`
+The same workflow applies across the supported database catalogue. The enforcement mechanism changes to match the provider; the tenant-isolation objective does not.
 
-## 2. Deliberate RLS misconfiguration scenarios
+## Cloud control plane and customer data plane
 
-The RLS tests ran against an isolated disposable database with synthetic rows.
+Agata Proxima Cloud coordinates organization resources, database targets, tenant assignments, policy configuration and Engine node lifecycle. Proxima Engine runs in the customer's controlled environment and handles the database access path. Database traffic stays between the application, Engine and the customer's existing database service; the Cloud control plane does not sit in the query path.
 
-- **Baseline:** the strict policy exposed only Tenant A's own row.
-- **Policy removed:** access failed closed and returned zero visible rows.
-- **Permissive policy:** Tenant A read Tenant B's row and inserted a row labelled `tenant_b`.
-- **BYPASSRLS enabled:** Tenant A's mapped PostgreSQL role saw all rows despite `FORCE ROW LEVEL SECURITY`.
-- **Configuration restored:** restoring `NOBYPASSRLS` and the strict policy restored Tenant A's row boundary.
+This separation allows organizations to manage database security centrally while keeping database services, data and runtime enforcement in their own environment.
 
-```text
-PASS: baseline RLS exposes only each tenant's own row.
-DROP POLICY
-PASS: removing Tenant A's policy failed closed (zero visible rows).
-CREATE POLICY
-EXPECTED EXPOSURE: permissive RLS policy let Tenant A read Tenant B's row and insert a row labelled tenant_b.
-Observed rows before insert: A-secret,B-secret
-DROP POLICY
-CREATE POLICY
-ALTER ROLE
-EXPECTED EXPOSURE: Tenant A's mapped PostgreSQL role has BYPASSRLS and can see all rows despite FORCE ROW LEVEL SECURITY.
-Observed role and rows: proxima_tenant_tenant_a|A-inserted-into-B,A-secret,B-secret
-ALTER ROLE
-PASS: restoring NOBYPASSRLS and the strict policy restored Tenant A's row boundary.
-PASS: deliberate RLS misconfiguration scenarios reproduced in an isolated disposable database.
-NOTE: Proxima verified Tenant A's signed identity and mapped it to Tenant A's PostgreSQL role; PostgreSQL RLS and role attributes determined row visibility.
-```
+## Security engineering and failure handling
 
-These tests demonstrate the enforcement boundary: Proxima Engine verifies tenant identity and maps it to the tenant-specific PostgreSQL role; PostgreSQL's policies and role attributes determine row visibility. Least-privilege tenant roles, strict RLS policies, and controlled role administration are essential deployment controls.
+Tenant isolation must hold across normal requests, invalid identity, configuration errors and attempts to cross tenant boundaries. The platform's provider suites are designed around the same security questions, expressed through each database's native capabilities:
 
-## 3. 1,000 distinct tenant identities
+- Can one tenant read, modify, delete or enumerate another tenant's data?
+- Can a client switch database, schema, keyspace, namespace, file, table partition or index after authentication?
+- Are missing, malformed, expired, revoked or tampered credentials rejected?
+- Can prepared statements, transactions, pipelines, bulk operations or alternate protocol paths escape the tenant boundary?
+- Do reconnects, pool reuse, timeouts, restarts and concurrent requests preserve tenant identity?
+- Can administrative commands, elevated roles or provider-specific APIs bypass the intended restrictions?
+- Are denied operations confirmed not to have disclosed or modified another tenant's data?
 
-The test provisioned 1,000 distinct least-privilege PostgreSQL tenant roles and 1,000 synthetic records. It ran 100 tenant checks with at most 25 concurrent client processes, followed by 1,000 tenant checks with at most 50 concurrent client processes. Each check verified the expected PostgreSQL role and exactly that tenant's protected row.
+A secure result requires both denial of unauthorized access and evidence that the denied operation did not expose or mutate another tenant's records. Provider-native configuration is part of the security boundary: unsafe permissions or administrative privileges can undermine isolation even when Engine identity validation is functioning correctly.
 
-| Measure | 100 tenants | 1,000 tenants |
-|---|---:|---:|
-| Checks passed | 100/100 | 1,000/1,000 |
-| Failed checks | 0 | 0 |
-| Maximum concurrent client processes | 25 | 50 |
-| Elapsed time | 19.99 s | 220.92 s |
-| Observed validation throughput | 5.00 checks/s | 4.53 checks/s |
-| Client-command latency, median | 4.645 s | 10.932 s |
-| Client-command latency, p95 | 6.855 s | 14.762 s |
-| Client-command latency, maximum | 7.463 s | 18.385 s |
+## Provider verification and evidence
 
-```text
-Environment ready: 1,000 distinct tenant roles and 1,000 synthetic records.
-Starting 100-tenant validation (25 workers), followed by 1,000-tenant validation (50 workers).
+Agata Proxima uses one verification model across the database catalogue, with a separate real-service acceptance suite for each provider. The model records build, protocol, isolation, operational and release-candidate verification independently. Each result is tied to the exact provider version, Engine revision, configuration and test environment.
 
---- 100-tenant concurrency: 100 distinct tenants; at most 25 concurrent clients ---
-Progress: 100/100; failures=0
-Completed: 100; passed: 100; failed: 0
-Elapsed: 19.99s; observed validation throughput: 5.00 tenant checks/s
-Client-command latency: median=4.645s; p95=6.855s; max=7.463s
-PASS: every tenant saw exactly its own role and exactly its own protected row.
+The repository currently documents runtime dispatch and provider-specific integration paths for all twelve database systems. It also records where acceptance evidence has additional prerequisites or remains incomplete. Examples include real-server adversarial authentication checks, secured-cluster authorization tests, native lifecycle verification and cloud IAM enforcement. A configured handler, successful build, unit test, mock or local emulator is not equivalent to a complete real-service acceptance run.
 
---- 1,000-tenant concurrency: 1000 distinct tenants; at most 50 concurrent clients ---
-Progress: 100/1000; failures=0
-...
-Progress: 1000/1000; failures=0
-Completed: 1000; passed: 1000; failed: 0
-Elapsed: 220.92s; observed validation throughput: 4.53 tenant checks/s
-Client-command latency: median=10.932s; p95=14.762s; max=18.385s
-PASS: every tenant saw exactly its own role and exactly its own protected row.
+The consolidated verification process must report **PASS, FAIL, SKIP or NOT_IMPLEMENTED** separately. Skipped or unimplemented checks are never counted as passes. Cloud assignment activation is not production certification, and a successful run for one provider does not certify another. Production acceptance must be established independently for every provider and supported version using its documented real-service suite.
 
-PASS: 1,000 distinct tenant identities validated with bounded concurrency.
-SCOPE: 50 concurrent client processes maximum, not 1,000 simultaneous open connections.
-```
+Use the following engineering records for implementation details and reproducible provider evidence:
 
-Run: `bash scripts/test-concurrent-tenant-isolation.sh`
+- [Multi-database architecture](ARCHITECTURE.md)
+- [Provider Runtime Reference](PROVIDER_RUNTIME_REFERENCE.md)
+- [Database Production Verification](DATABASE_PRODUCTION_VERIFICATION.md)
+- [Tenant Security Acceptance](TENANT_SECURITY_ACCEPTANCE.md)
+- [Verification and test guide](VERIFICATION.md)
 
-## 4. Signed-token authentication and Engine recovery
+## What this case study establishes
 
-This test connected directly to the Engine endpoint in an isolated Compose environment. It verified valid, missing, malformed, tampered, and expired tenant tokens, stopped the Engine, then restarted it.
+Agata Proxima provides one multi-database security and tenant-isolation platform across twelve database systems. Proxima Engine connects to the databases organizations already use and applies the appropriate provider-native enforcement boundary through a consistent identity, assignment and operational model.
 
-```text
-PASS: valid signed token authenticated as proxima_tenant_tenant_a.
-PASS: missing tenant token was rejected.
-PASS: malformed tenant token was rejected.
-PASS: tampered tenant-token signature was rejected.
-PASS: expired tenant token was rejected.
-PASS: database connection failed while the Engine was stopped.
-PASS: Engine recovered; the still-valid signed token authenticated after restart.
-PASS: expired token remained rejected after Engine recovery.
+The platform's architecture is shared; its enforcement and acceptance evidence are provider-specific. This is what allows the system to support different database technologies without pretending that they behave identically, and without making an unverified production claim for any provider.
 
-PASS: authentication and recovery scenarios completed.
-SCOPE: disposable local Compose environment, synthetic tenant, and local signing key.
-```
+## Reproduce provider verification
 
-Run: `bash scripts/test-auth-recovery.sh`
-
-The recovery test connected directly to the Engine endpoint. PgBouncer transaction-pooling behavior is covered by the separate pooling test.
-
-## 5. What the results establish
-
-The executed scenarios demonstrate that Proxima Engine validates signed tenant context before establishing a tenant-bound database session; maps the verified tenant to its dedicated PostgreSQL role; maintains role separation through PgBouncer transaction pooling; rejects missing, malformed, tampered, and expired context; and resumes valid authentication after an Engine restart. The tenant-role mapping and protected-row boundary held across 1,000 distinct tenant identities in the bounded-concurrency run.
-
-The RLS scenarios also show why database configuration matters: permissive policies and `BYPASSRLS` expose rows. Production deployments use least-privilege tenant roles, strict tenant policies, and controlled role administration.
-
-## 6. Reproduce
-
-From the repository root:
-
-```bash
-bash scripts/test-pgbouncer-pooling.sh
-bash scripts/test-concurrent-tenant-isolation.sh
-bash scripts/test-auth-recovery.sh
-```
-
-The RLS policy and role-attribute scenarios were run against an isolated disposable database. All validation used synthetic tenant data and local test credentials.
-
-See [Verification and test guide](VERIFICATION.md) for the wider test workflow. The collected run summaries are in [engineering validation evidence](../evidence/engineering-validation-2026-11-09.md).
+From the Proxima Engine repository root, use the provider verification workflow and the exact provider-specific acceptance instructions documented in [Database Production Verification](DATABASE_PRODUCTION_VERIFICATION.md). Run each provider against its declared database version, real service, credentials, TLS configuration and deployment topology. Review the generated report and artifacts; do not treat SKIP or NOT_IMPLEMENTED as PASS.
 
 ---
 
