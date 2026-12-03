@@ -64,6 +64,8 @@ Select an individual database with `--database` when diagnosing a provider. The 
 
 [Watch the PostgreSQL demonstration](https://github.com/user-attachments/assets/bca488eb-829c-4672-bbe9-b25878e5401c)
 
+**Run the enterprise demo yourself:** Follow the [Enterprise Demo Guide](docs/ENTERPRISE_DEMO.md) to configure and run the live multi-database demonstration.
+
 ## Quickstart
 
 ### 1. Clone
