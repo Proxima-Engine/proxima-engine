@@ -2,7 +2,7 @@
 
 A reproducible, provider-by-provider demonstration of Proxima Engine tenant security, provider-native authorization, emergency access controls and measured workload behavior.
 
-This is the primary guide for recording and sharing an engineering demonstration with CTOs, platform teams, security engineers and database developers.
+This guide covers recording and sharing an engineering demonstration with CTOs, platform teams, security engineers and database developers.
 
 ## 1. What the demonstration is designed to prove
 
