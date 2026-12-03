@@ -7,15 +7,15 @@ NAMES={"postgres":"PostgreSQL","mysql":"MySQL 8","mariadb":"MariaDB","cockroach"
 SUITES={"postgres":"postgres","mysql":"mysql_mariadb","mariadb":"mysql_mariadb","cockroach":"cockroach","mongodb":"mongodb","redis":"redis","sqlserver":"sqlserver","sqlite":"sqlite","oracle":"oracle","dynamodb":"dynamodb","cassandra":"cassandra","elasticsearch":"elasticsearch","opensearch":"opensearch"}
 def redact(s,env):
     for v in sorted({v for k,v in env.items() if v and re.search(r"(PASS|TOKEN|SECRET|PRIVATE|API_KEY|CREDENTIAL)",k,re.I)},key=len,reverse=True): s=s.replace(v,"[REDACTED]")
-    s=re.sub(r"(?i)(password|passwd|token|secret|api[_-]?key|client_secret)=([^&\\s]+)",r"\\1=[REDACTED]",s)
-    return re.sub(r"(://[^:/\\s]+:)[^@/\\s]+@",r"\\1[REDACTED]@",s)
+    s=re.sub(r"(?i)(password|passwd|token|secret|api[_-]?key|client_secret)=([^&\s]+)",r"\1=[REDACTED]",s)
+    return re.sub(r"(://[^:/\s]+:)[^@/\s]+@",r"\1[REDACTED]@",s)
 def run(cmd,env,logfile,events,component):
     start=time.monotonic()
     with logfile.open("w",encoding="utf-8") as log, events.open("a",encoding="utf-8") as ev:
         p=subprocess.Popen(cmd,cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace")
         for raw in p.stdout:
-            line=redact(raw.rstrip(),env); print(line,flush=True); log.write(line+"\\n")
-            ev.write(json.dumps({"at":dt.datetime.now(dt.timezone.utc).isoformat(),"elapsed_seconds":round(time.monotonic()-start,6),"kind":"observed_process_output","component":component,"line":line})+"\\n")
+            line=redact(raw.rstrip(),env); print(line,flush=True); log.write(line+"\n")
+            ev.write(json.dumps({"at":dt.datetime.now(dt.timezone.utc).isoformat(),"elapsed_seconds":round(time.monotonic()-start,6),"kind":"observed_process_output","component":component,"line":line})+"\n")
         return p.wait(),time.monotonic()-start
 def read_json(p):
     try:return json.loads(p.read_text())
@@ -78,7 +78,7 @@ def main():
       "workload_config":{"tenant_target":a.tenants,"concurrency_target":a.concurrency,"ramp_interval_ms":a.ramp_interval_ms,"port":a.port},
       "measurement_scope":{"postgresql":"Live Engine request latency, throughput and observed concurrency are emitted by the PostgreSQL profile.",
       "other_providers":"Current provider acceptance suites emit security outcomes and suite duration; query-level latency and throughput are not emitted by those suites."}}
-    (out/"report.json").write_text(json.dumps(report,indent=2)+"\\n")
+    (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
     lines=["# Proxima Engine — Enterprise Multi-Database Demo","",f"- Overall status: **{overall}**",f"- Run: {runid}",f"- Commit: {commit or 'unavailable'}",f"- Platform: {platform.platform()}","","## Provider results","","| Provider | Result | Suite duration |","|---|---|---:|"]
     for x in providers: lines.append(f"| {x['name']} | **{x['status']}** | {x['suite_duration_seconds'] if x['suite_duration_seconds'] is not None else '—'} s |")
     lines += ["","## Shared Engine checks","","| Check | Result | Duration |","|---|---|---:|"]
@@ -96,11 +96,11 @@ def main():
       "","## Evidence directory","","- report.html — shareable overview.","- report.md — engineering summary.","- report.json — machine-readable provider matrix.",
       "- events.jsonl — timestamped observed process output.","- provider-acceptance/ — provider logs and acceptance report.",
       "- postgresql-live-profile/ — PostgreSQL workload logs and measured evidence when selected.",""]
-    (out/"report.md").write_text("\\n".join(lines))
+    (out/"report.md").write_text("\n".join(lines))
     trs="".join("<tr><td>"+html.escape(x["name"])+"</td><td>"+html.escape(x["status"])+"</td><td>"+html.escape(str(x["suite_duration_seconds"] or "—"))+"</td></tr>" for x in providers)
     page="<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Proxima Enterprise Demo</title><style>body{font:16px system-ui;max-width:1050px;margin:36px auto;padding:0 20px;background:#0b1220;color:#e5edf8}h1{color:#8fc7ff}table{width:100%;border-collapse:collapse}td,th{padding:12px;border-bottom:1px solid #26364c;text-align:left}</style></head><body><h1>Proxima Engine — Enterprise Multi-Database Demo</h1><p>"+html.escape(runid)+" · "+html.escape(a.database)+" · "+overall+"</p><table><thead><tr><th>Provider</th><th>Acceptance</th><th>Suite duration</th></tr></thead><tbody>"+trs+"</tbody></table><p>Evidence: report.md · report.json · events.jsonl</p></body></html>"
     (out/"report.html").write_text(page)
-    print("\\nHTML report: "+str(out/"report.html")); print("JSON report: "+str(out/"report.json"))
+    print("\nHTML report: "+str(out/"report.html")); print("JSON report: "+str(out/"report.json"))
     if overall=="FAIL": return 1
     if overall=="INCOMPLETE": return 2
     return 0
