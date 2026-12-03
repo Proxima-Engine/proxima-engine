@@ -119,7 +119,7 @@ bash scripts/proxima-enterprise-demo.sh \
   --ramp-interval-ms 5000
 ~~~
 
-The 50,000-tenant run requires at least 50,000 distinct tenant connection entries for each provider selected. The 25,000 concurrency target requests 25,000 simultaneous workers per provider. Set max-workers to the concurrency target when the host can sustain that many live database client workers. A lower worker cap is recorded and the provider result becomes INCOMPLETE if the requested concurrency is not achieved. The report always records requested and observed concurrency separately.
+The 50,000-tenant run requires at least 50,000 distinct tenant connection entries for each provider selected. The 25,000 concurrency target requests 25,000 simultaneous workers per provider. Set max-workers to the concurrency target when the host can sustain that many live database client workers. A lower worker cap is recorded and the provider result becomes INCOMPLETE if the requested concurrency is not achieved. The report always records requested and observed active-worker concurrency separately from peak simultaneous in-flight operations.
 
 | Option | Default | Meaning |
 |---|---:|---|
@@ -362,7 +362,7 @@ The gateway ports above are local defaults, not universal fixed ports. Use the l
 | Elasticsearch | url, api_key or username / password, and tenant index | Search request against the tenant's configured index |
 | OpenSearch | url, username, password, optional CA file and required tenant index | Search request against the tenant's configured index |
 
-The example file at scripts/provider-bench-config.example.json shows the exact JSON shape and environment variable names for all 13 providers. It includes tenant A and tenant B connection entries for each provider. Add the remaining tenant objects when increasing the tenant target. For SQL providers, an optional query field can select a provider-specific read-only query. For MongoDB, configure the tenant's collection and optional tenant filter. For Redis, configure a tenant-scoped probe_key. For Cassandra, configure a read-only probe_query. For Elasticsearch and OpenSearch, configure the tenant index and a tenant-scoped search query.
+The example file at scripts/provider-bench-config.example.json shows the exact JSON shape and environment variable names for all 13 providers. It includes tenant A and tenant B connection entries for each provider. Add the remaining tenant objects when increasing the tenant target. For PostgreSQL, CockroachDB, MySQL, MariaDB, SQL Server, SQLite and Oracle, each tenant entry must include a read-only query whose first selected column is that tenant's tenant_id. For MongoDB, configure the tenant's collection and optional tenant filter. For Redis, configure a tenant-scoped probe_key. For Cassandra, configure a read-only probe_query. For Elasticsearch and OpenSearch, configure the tenant index and a tenant-scoped search query.
 
 ### Environment variables used by the template
 
@@ -544,7 +544,7 @@ Latency values are in milliseconds. The provider report also includes the run ID
 
 ### Tenant population and concurrency
 
-The --tenants option selects the number of distinct tenant connection entries used for each provider. The configuration must contain at least that many real tenant identities under every selected provider. For example, --tenants 50000 requires 50,000 provisioned tenant entries for PostgreSQL and 50,000 for MySQL, and the same for each other provider selected in that run.
+The --tenants option selects the number of distinct tenant connection entries used for each provider. The configuration must contain at least that many real tenant identities under every selected provider. For example, --tenants 50000 requires 50,000 provisioned tenant entries for PostgreSQL, 50,000 for MySQL, 50,000 for MariaDB, and the same 50,000 identities for each other selected provider. The runner verifies each assigned identity against that provider's tenant-owned canary before the measured window.
 
 The --concurrency option sets the simultaneous live worker target independently for each provider. The --max-workers option controls the host-side thread cap. Set the worker cap equal to the requested concurrency when the machine can sustain it. Each worker verifies its assigned tenant canaries and completes its ramp delay before all ready workers enter the common measurement window. The report records active worker concurrency separately from peak simultaneous in-flight database operations; fast responses therefore do not make a fully active worker population appear to have missed its concurrency target. If the worker cap is lower, the profile records the actual worker limit and reports INCOMPLETE instead of presenting the lower achieved value as the requested target.
 
@@ -592,7 +592,7 @@ verification-results/
         └── opensearch.json and opensearch.log
 ~~~
 
-- report.html: shareable all-provider overview with acceptance status, workload status, observed concurrency, p95 latency and throughput.
+- report.html: shareable all-provider overview with acceptance status, workload status, exercised tenant identities, active worker concurrency, peak in-flight operations, p50/p90/p95/p99/max latency and throughput.
 - report.md: engineering summary and full provider comparison table, including p50, p90, p95, p99 and maximum latency.
 - report.json: machine-readable run manifest, provider-specific acceptance outcomes, workload metrics, shared Engine checks, host metadata and workload configuration.
 - events.jsonl: timestamped observed process output from acceptance and workload commands.
