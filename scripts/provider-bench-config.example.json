@@ -33,7 +33,7 @@
   ]},
   "oracle": {"tenants": [
     {"tenant_id": "tenant-a", "username": "${PROXIMA_BENCH_ORACLE_USER_A}", "password": "${PROXIMA_BENCH_ORACLE_PASSWORD_A}", "dsn": "${PROXIMA_BENCH_ORACLE_DSN}", "query": "SELECT tenant_id FROM proxima_bench_probe FETCH FIRST 1 ROWS ONLY"},
-    {"tenant_id": "tenant-b", "username": "${PROXIMA_BENCH_ORACLE_USER_B}", "password": "${PROXIMA_BENCH_ORACLE_PASSWORD_B}", "dsn": "${PROXIMA_BENCH_ORACLE_DSN}"}
+    {"tenant_id": "tenant-b", "username": "${PROXIMA_BENCH_ORACLE_USER_B}", "password": "${PROXIMA_BENCH_ORACLE_PASSWORD_B}", "dsn": "${PROXIMA_BENCH_ORACLE_DSN}", "query": "SELECT tenant_id FROM proxima_bench_probe FETCH FIRST 1 ROWS ONLY"}
   ]},
   "dynamodb": {"tenants": [
     {"tenant_id": "tenant-a", "profile": "${PROXIMA_BENCH_DYNAMODB_PROFILE_A}", "region": "${AWS_REGION}", "table": "${PROXIMA_BENCH_DYNAMODB_TABLE}", "key": {"tenant_id": {"S": "tenant-a"}, "record_id": {"S": "benchmark"}}},
