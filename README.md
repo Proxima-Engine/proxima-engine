@@ -64,6 +64,10 @@ The runner executes the provider-specific security acceptance suites, shared Eng
 
 Windows 11 users can run `.\scripts\proxima-enterprise-demo.ps1` from PowerShell with WSL 2 and Docker Desktop integration enabled.
 
+## PostgreSQL demonstration
+
+[Watch the PostgreSQL demonstration](https://github.com/user-attachments/assets/bca488eb-829c-4672-bbe9-b25878e5401c)
+
 ## Quickstart
 
 ### 1. Clone
