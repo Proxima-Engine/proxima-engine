@@ -23,39 +23,60 @@ def expand_env(value):
     if isinstance(value,str): return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}",lambda m:os.environ.get(m.group(1),m.group(0)),value)
     return value
 
+def validate_read_query(query):
+    normalized=query.strip().lower()
+    forbidden=("insert","update","delete","drop","alter","truncate","create","grant","revoke","execute","call","merge")
+    if not (normalized.startswith("select") or normalized.startswith("with")) or ";" in normalized or any(re.search(r"\\b"+word+r"\\b",normalized) for word in forbidden):
+        raise ValueError("SQL benchmark query must be a single read-only SELECT or WITH statement")
+
 def make_probe(provider,cfg):
     if provider in ("postgres","cockroach"):
         psycopg=importlib.import_module("psycopg")
+        query=cfg.get("query","SELECT 1"); validate_read_query(query)
         conn=psycopg.connect(cfg["dsn"],connect_timeout=int(cfg.get("connect_timeout",10)),autocommit=True)
-        return lambda:conn.execute(cfg.get("query","SELECT 1")).fetchone(),conn.close
+        return lambda:conn.execute(query).fetchone(),conn.close
     if provider in ("mysql","mariadb"):
         pymysql=importlib.import_module("pymysql")
+        sql=cfg.get("query","SELECT 1"); validate_read_query(sql)
         conn=pymysql.connect(host=cfg["host"],port=int(cfg.get("port",3306)),user=cfg["username"],password=cfg["password"],database=cfg.get("database"),connect_timeout=int(cfg.get("connect_timeout",10)),autocommit=True)
         def query():
-            with conn.cursor() as cur: cur.execute(cfg.get("query","SELECT 1")); return cur.fetchone()
+            with conn.cursor() as cur: cur.execute(sql); return cur.fetchone()
         return query,conn.close
     if provider=="mongodb":
         pymongo=importlib.import_module("pymongo"); client=pymongo.MongoClient(cfg["uri"],serverSelectionTimeoutMS=int(cfg.get("timeout_ms",10000)))
         if cfg.get("collection"):
             collection=client[cfg["database"]][cfg["collection"]]; tenant_id=cfg["tenant_id"]
-            return lambda:collection.find_one(cfg.get("filter",{"tenant_id":tenant_id}),{"_id":1}),client.close
+            def query():
+                result=collection.find_one(cfg.get("filter",{"tenant_id":tenant_id}),{"_id":1})
+                if result is None: raise RuntimeError("Configured tenant MongoDB probe document does not exist")
+                return result
+            return query,client.close
         return lambda:client[cfg.get("database","admin")].command("ping"),client.close
     if provider=="redis":
         redis=importlib.import_module("redis"); client=redis.Redis.from_url(cfg["url"],socket_connect_timeout=float(cfg.get("timeout_seconds",10)),socket_timeout=float(cfg.get("timeout_seconds",10)))
-        return (lambda:client.get(cfg["probe_key"]),client.close) if cfg.get("probe_key") else (client.ping,client.close)
+        if cfg.get("probe_key"):
+            def query():
+                value=client.get(cfg["probe_key"])
+                if value is None: raise RuntimeError("Configured tenant Redis probe key does not exist")
+                return value
+            return query,client.close
+        return client.ping,client.close
     if provider=="sqlserver":
-        pyodbc=importlib.import_module("pyodbc"); conn=pyodbc.connect(cfg["connection_string"],timeout=int(cfg.get("connect_timeout",10)),autocommit=True)
+        pyodbc=importlib.import_module("pyodbc"); sql=cfg.get("query","SELECT 1"); validate_read_query(sql)
+        conn=pyodbc.connect(cfg["connection_string"],timeout=int(cfg.get("connect_timeout",10)),autocommit=True)
         def query():
-            cur=conn.cursor(); cur.execute(cfg.get("query","SELECT 1")); row=cur.fetchone(); cur.close(); return row
+            cur=conn.cursor(); cur.execute(sql); row=cur.fetchone(); cur.close(); return row
         return query,conn.close
     if provider=="sqlite":
         import sqlite3
+        sql=cfg.get("query","SELECT 1"); validate_read_query(sql)
         conn=sqlite3.connect(cfg["path"],timeout=float(cfg.get("timeout_seconds",10)),check_same_thread=False)
-        return lambda:conn.execute(cfg.get("query","SELECT 1")).fetchone(),conn.close
+        return lambda:conn.execute(sql).fetchone(),conn.close
     if provider=="oracle":
-        oracledb=importlib.import_module("oracledb"); conn=oracledb.connect(user=cfg["username"],password=cfg["password"],dsn=cfg["dsn"])
+        oracledb=importlib.import_module("oracledb"); sql=cfg.get("query","SELECT 1 FROM DUAL"); validate_read_query(sql)
+        conn=oracledb.connect(user=cfg["username"],password=cfg["password"],dsn=cfg["dsn"])
         def query():
-            cur=conn.cursor(); cur.execute(cfg.get("query","SELECT 1 FROM DUAL")); row=cur.fetchone(); cur.close(); return row
+            cur=conn.cursor(); cur.execute(sql); row=cur.fetchone(); cur.close(); return row
         return query,conn.close
     if provider=="dynamodb":
         boto3=importlib.import_module("boto3"); session=boto3.Session(profile_name=cfg.get("profile"),region_name=cfg.get("region"))
@@ -70,15 +91,33 @@ def make_probe(provider,cfg):
         auth_provider=auth.PlainTextAuthProvider(username=cfg["username"],password=cfg["password"])
         cluster=cluster_mod.Cluster(cfg.get("hosts",["127.0.0.1"]),port=int(cfg.get("port",9042)),auth_provider=auth_provider,connect_timeout=float(cfg.get("timeout_seconds",10)))
         session=cluster.connect(cfg.get("keyspace"))
-        return lambda:session.execute(cfg.get("probe_query","SELECT release_version FROM system.local"),timeout=float(cfg.get("query_timeout_seconds",10))).one(),cluster.shutdown
+        statement=cfg.get("probe_query","SELECT release_version FROM system.local")
+        if not statement.lstrip().upper().startswith("SELECT"): raise ValueError("Cassandra probe_query must be a read-only SELECT")
+        def query():
+            row=session.execute(statement,timeout=float(cfg.get("query_timeout_seconds",10))).one()
+            if row is None: raise RuntimeError("Configured Cassandra probe query returned no rows")
+            return row
+        return query,cluster.shutdown
     if provider=="elasticsearch":
         module=importlib.import_module("elasticsearch")
         client=module.Elasticsearch(cfg["url"],api_key=cfg.get("api_key"),basic_auth=(cfg["username"],cfg["password"]) if cfg.get("username") else None,verify_certs=bool(cfg.get("verify_certs",True)),request_timeout=float(cfg.get("timeout_seconds",10)))
-        return (lambda:client.search(index=cfg["index"],query=cfg.get("query",{"match_all":{}}),size=1),client.close) if cfg.get("index") else (client.info,client.close)
+        if cfg.get("index"):
+            def query():
+                result=client.search(index=cfg["index"],query=cfg.get("query",{"match_all":{}}),size=1)
+                if not result.get("hits",{}).get("hits"): raise RuntimeError("Configured Elasticsearch tenant search returned no documents")
+                return result
+            return query,client.close
+        return client.info,client.close
     if provider=="opensearch":
         module=importlib.import_module("opensearchpy")
         client=module.OpenSearch(hosts=[cfg["url"]],http_auth=(cfg["username"],cfg["password"]) if cfg.get("username") else None,use_ssl=cfg.get("use_ssl",True),verify_certs=cfg.get("verify_certs",True),ca_certs=cfg.get("ca_certs"),timeout=float(cfg.get("timeout_seconds",10)))
-        return (lambda:client.search(index=cfg["index"],body={"query":cfg.get("query",{"match_all":{}}),"size":1}),client.close) if cfg.get("index") else (client.info,client.close)
+        if cfg.get("index"):
+            def query():
+                result=client.search(index=cfg["index"],body={"query":cfg.get("query",{"match_all":{}}),"size":1})
+                if not result.get("hits",{}).get("hits"): raise RuntimeError("Configured OpenSearch tenant search returned no documents")
+                return result
+            return query,client.close
+        return client.info,client.close
     raise ValueError(f"Unsupported provider: {provider}")
 
 def main():
