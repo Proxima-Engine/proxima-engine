@@ -17,7 +17,17 @@ TMP_BASE="$(printenv TMPDIR 2>/dev/null || true)"; [[ -n "$TMP_BASE" ]] || TMP_B
 PRIVATE_DIR="$(mktemp -d "$TMP_BASE/proxima-live-lab.XXXXXX")"
 USERLIST="$PRIVATE_DIR/pgbouncer-userlist.txt"
 mkdir -p "$RUN_DIR"; chmod 700 "$RUN_DIR" "$PRIVATE_DIR" 2>/dev/null || true
-cleanup() { docker compose -p "$PROJECT" -f compose.dev.yaml -f "$PRIVATE_DIR/compose.live.yaml" down -v >/dev/null 2>&1 || true; rm -rf "$PRIVATE_DIR"; }
+cleanup() {
+  if [[ "${PROXIMA_LAB_KEEP_RESOURCES:-0}" == "1" ]]; then
+    echo "PRESERVED: Compose project $PROJECT"
+    echo "PRESERVED: private fixture directory $PRIVATE_DIR (contains disposable credentials)"
+    echo "Stop and remove only this lab with:"
+    echo "  docker compose -p '$PROJECT' -f compose.dev.yaml -f '$PRIVATE_DIR/compose.live.yaml' down -v"
+  else
+    docker compose -p "$PROJECT" -f compose.dev.yaml -f "$PRIVATE_DIR/compose.live.yaml" down -v >/dev/null 2>&1 || true
+    rm -rf "$PRIVATE_DIR"
+  fi
+}
 trap cleanup EXIT INT TERM
 
 [[ "$TENANTS" =~ ^[0-9]+$ ]] && ((TENANTS>=2)) || { echo "PROXIMA_LAB_TENANTS must be at least 2." >&2; exit 2; }
