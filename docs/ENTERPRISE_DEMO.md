@@ -223,58 +223,45 @@ Install the client for each selected provider in the same environment that runs 
 
 ### Provider port allocation
 
-The local fixtures bind to loopback interfaces. Check the ports before the run:
+The local fixtures bind to loopback interfaces. Check the full provider port matrix before starting acceptance fixtures or persistent Engine listeners:
 
-```bash
-for port in 6432 15432 16432 19090 19080 3306 3308 26257 16433 19091 27017 27018 6380 6389 1433 1521 19042; do
+~~~bash
+for port in 6432 15432 16432 19090 19080 9080 9090 3306 3307 3308 3309 26257 16433 19091 27017 27018 6380 6389 1433 1521 19042; do
   if timeout 1 bash -c "</dev/tcp/127.0.0.1/$port" 2>/dev/null; then
     printf 'IN USE  %s\n' "$port"
   else
     printf 'FREE    %s\n' "$port"
   fi
 done
-```
+~~~
 
 | Provider / service | Host port | Purpose |
 |---|---:|---|
-| PostgreSQL acceptance fixture — Proxima Engine | 6432 | PostgreSQL wire-protocol entry point |
-| PostgreSQL acceptance fixture — PostgreSQL | 15432 | Disposable database service |
-| PostgreSQL acceptance fixture — PgBouncer | 16432 | Transaction-pooling upstream |
-| PostgreSQL acceptance fixture — metrics | 19090 | Metrics and health endpoint |
-| PostgreSQL acceptance fixture — dashboard | 19080 | Local dashboard endpoint |
-| PostgreSQL acceptance fixture — dashboard | 9080 | Acceptance Compose dashboard mapping |
-| PostgreSQL acceptance fixture — metrics | 9090 | Acceptance Compose metrics mapping |
-| MySQL 8 | 3306 | Disposable MySQL upstream service |
-| MySQL gateway | 3307 | Proxima MySQL protocol listener used by the benchmark configuration |
-| MariaDB 11.4 | 3308 | Disposable MariaDB upstream service |
-| MariaDB gateway | 3309 | Proxima MySQL-compatible listener used by the benchmark configuration |
-| CockroachDB | 26257 | SQL endpoint |
-| CockroachDB profile Engine | 16433 | Proxima integration listener |
-| CockroachDB metrics | 19091 | CockroachDB profile metrics |
-| MongoDB | 27017 | Disposable MongoDB service |
-| MongoDB gateway | 27018 | Proxima MongoDB gateway test endpoint |
-| Redis gateway | 6380 | TLS gateway endpoint |
+| PostgreSQL Engine listener | 6432 | PostgreSQL wire-protocol entry point |
+| PostgreSQL service | 15432 | Disposable database service |
+| PgBouncer upstream | 16432 | Transaction-pooling upstream |
+| PostgreSQL metrics | 19090 | Local metrics and health endpoint |
+| PostgreSQL dashboard | 19080 | Local dashboard endpoint |
+| PostgreSQL acceptance metrics | 9090 | Acceptance Compose metrics mapping |
+| PostgreSQL acceptance dashboard | 9080 | Acceptance Compose dashboard mapping |
+| MySQL 8 upstream | 3306 | Disposable MySQL service |
+| MySQL gateway | 3307 | Proxima MySQL protocol listener |
+| MariaDB upstream | 3308 | Disposable MariaDB service |
+| MariaDB gateway | 3309 | Proxima MySQL-compatible listener |
+| CockroachDB service | 26257 | Secure SQL endpoint |
+| CockroachDB Engine listener | 16433 | PostgreSQL-compatible Proxima listener |
+| CockroachDB metrics | 19091 | Local metrics endpoint |
+| MongoDB service | 27017 | Disposable MongoDB service |
+| MongoDB gateway | 27018 | Proxima OP_MSG listener |
+| Redis gateway | 6380 | Proxima Redis TLS listener |
 | Redis upstream | 6389 | Redis TLS/ACL service |
-| Microsoft SQL Server | 1433 | SQL Server test instance |
-| Oracle Database | 1521 | Oracle Free listener |
+| Microsoft SQL Server | 1433 | SQL Server service |
+| Oracle Database | 1521 | Oracle service |
 | Apache Cassandra | 19042 | Cassandra native transport |
 
-SQLite runs against local files. DynamoDB uses AWS endpoints and IAM. Elasticsearch and OpenSearch use the HTTPS endpoints supplied through their environment variables; their endpoint ports are defined by the cluster deployment. The runner does not create or reconfigure those external services.
+SQLite uses local files. DynamoDB uses the configured AWS endpoint and region. Elasticsearch and OpenSearch use their secured HTTPS cluster endpoints.
 
-The unified runner sets the PostgreSQL live-profile metrics and dashboard mappings to 19090 and 19080. The standalone PostgreSQL acceptance script retains its own 9090 and 9080 defaults. Do not start both PostgreSQL profiles against the same host ports at the same time.
-
-Override the PostgreSQL host ports through environment variables before launching the demo. The `--port` option changes only the Proxima Engine listener; the other four services use their corresponding environment variables:
-
-```bash
-PROXIMA_ENGINE_HOST_PORT=16440 \
-PROXIMA_POSTGRES_HOST_PORT=15440 \
-PROXIMA_PGBOUNCER_HOST_PORT=16441 \
-PROXIMA_METRICS_HOST_PORT=19040 \
-PROXIMA_DASHBOARD_HOST_PORT=19041 \
-bash scripts/proxima-enterprise-demo.sh --database postgres
-```
-
-Choose five distinct free ports. The example values are illustrative; all five services must use distinct free ports.
+The acceptance fixtures create and remove temporary database services. The live workload phase connects to the persistent provider services and gateway listeners configured in the private tenant connection profile. The workload runner does not change ports or reconfigure a provider.
 
 ### Provider environment configuration
 
