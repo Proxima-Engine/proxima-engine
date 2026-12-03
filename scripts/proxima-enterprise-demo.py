@@ -63,6 +63,7 @@ def main():
             wrc,workload_elapsed=run(workload_cmd,env,out/"provider-workloads"/f"{key}.log",events,f"{key}-live-workload")
             profile=read_json(profile_path); workload_status=(profile or {}).get("status","FAIL")
             if wrc==1: workload_status="FAIL"
+            elif wrc==2 and not profile: workload_status="BLOCKED"
             elif wrc==2 and workload_status=="INCOMPLETE": workload_status="INCOMPLETE"
             if not profile: workload_detail="The provider workload did not produce a report; inspect its provider-specific log."
         else:
