@@ -2,7 +2,7 @@
 set -euo pipefail
 MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-proxima-mysql-ci}"
 MARIADB_ROOT_PASSWORD="${MARIADB_ROOT_PASSWORD:-proxima-mariadb-ci}"
-GATEWAY_PID=""
+GATEWAY_PID=""\nSELECTION="${PROXIMA_MYSQL_GATEWAY_SELECTION:-all}"
 cleanup() { if [[ -n "$GATEWAY_PID" ]]; then kill "$GATEWAY_PID" 2>/dev/null || true; wait "$GATEWAY_PID" 2>/dev/null || true; GATEWAY_PID=""; fi; }
 trap cleanup EXIT
 # The gateway intentionally refuses to start without a TLS certificate and key.
