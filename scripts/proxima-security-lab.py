@@ -77,7 +77,7 @@ def main():
     print("PROXIMA ENGINE — MULTI-DATABASE TENANT SECURITY LAB")
     print("Run: "+runid+" | providers: "+a.database)
     print("Evidence: "+str(out))
-    print("All selected provider acceptance suites run first. SKIP is not PASS.")
+    print("Running selected provider acceptance suites.")
     if a.database in ("all", "postgres"):
         print("The PostgreSQL high-scale live workload runs after the provider results.")
     print("This local command does not invoke GitHub Actions.")
