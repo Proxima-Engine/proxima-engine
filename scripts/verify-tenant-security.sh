@@ -94,12 +94,20 @@ run_mysql_mariadb_fixtures(){
   sleep 2
  done
  if ((ready==0)); then docker logs "$mysql_id" >&2 || true; docker logs "$mariadb_id" >&2 || true; return 1; fi
- bash scripts/test-mysql-gateways-ci.sh
+ if selected mysql; then run_case mysql "Disposable MySQL 8 gateway tenant isolation" env PROXIMA_MYSQL_GATEWAY_SELECTION=mysql bash scripts/test-mysql-gateways-ci.sh; fi
+ if selected mariadb; then run_case mariadb "Disposable MariaDB 11.4 gateway tenant isolation" env PROXIMA_MYSQL_GATEWAY_SELECTION=mariadb bash scripts/test-mysql-gateways-ci.sh; fi
 }
-if selected mysql_mariadb; then
+if selected mysql || selected mariadb; then
  if docker_ready && need mysql_mariadb mysql mysqladmin openssl cargo python3; then
-  if port_check mysql_mariadb 3306 3308; then run_case mysql_mariadb "Disposable MySQL 8 and MariaDB 11.4 gateway tenant isolation" run_mysql_mariadb_fixtures; fi
- else skip mysql_mariadb "Docker Compose, mysql client, mysqladmin, OpenSSL and Cargo are required." "Install Docker and the provider client tools."; fi
+  if port_free 3306 && port_free 3308; then run_mysql_mariadb_fixtures
+  else
+   if selected mysql; then skip mysql "Host port 3306 or 3308 is already in use." "Stop only the conflicting disposable test service."; fi
+   if selected mariadb; then skip mariadb "Host port 3306 or 3308 is already in use." "Stop only the conflicting disposable test service."; fi
+  fi
+ else
+  if selected mysql; then skip mysql "Docker, mysql, mysqladmin, OpenSSL, Cargo and Python 3 are required." "Install the local provider tools."; fi
+  if selected mariadb; then skip mariadb "Docker, mysql, mysqladmin, OpenSSL, Cargo and Python 3 are required." "Install the local provider tools."; fi
+ fi
 fi
 if selected cockroach; then
  if docker_ready && need cockroach psql timeout openssl python3 cargo; then
