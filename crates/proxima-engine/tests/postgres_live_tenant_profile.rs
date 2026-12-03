@@ -532,6 +532,7 @@ async fn postgres_live_tenant_attack_and_load_profile() -> Result<(), Box<dyn st
                 "min_ms":samples.iter().copied().reduce(f64::min),
                 "mean_ms":if samples.is_empty(){None}else{Some(samples.iter().sum::<f64>()/samples.len() as f64)},
                 "p50_ms":percentile(samples,.50),
+                "p90_ms":percentile(samples,.90),
                 "p95_ms":percentile(samples,.95),
                 "p99_ms":percentile(samples,.99),
                 "max_ms":samples.iter().copied().reduce(f64::max)
@@ -557,7 +558,7 @@ async fn postgres_live_tenant_attack_and_load_profile() -> Result<(), Box<dyn st
     });
     fs::write(metrics_path,serde_json::to_vec_pretty(&metrics)?)?;
     if !failures.is_empty() {
-        return Err(format!("{} tenant workload failures; see lab metrics/events",failures.len()).into());
+        return Err(format!("{} tenant workload failures; see profile metrics/events",failures.len()).into());
     }
     println!("POSTGRESQL LIVE TENANT PROFILE: PASS — {} tenant identities exercised.",meta.tenant_count);
     Ok(())
