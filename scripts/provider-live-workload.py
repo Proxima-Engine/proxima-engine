@@ -26,7 +26,7 @@ def expand_env(value):
 def validate_read_query(query):
     normalized=query.strip().lower()
     forbidden=("insert","update","delete","drop","alter","truncate","create","grant","revoke","execute","call","merge")
-    if not (normalized.startswith("select") or normalized.startswith("with")) or ";" in normalized or any(re.search(r"\\b"+word+r"\\b",normalized) for word in forbidden):
+    if not (normalized.startswith("select") or normalized.startswith("with")) or ";" in normalized or any(re.search(r"\b"+word+r"\b",normalized) for word in forbidden):
         raise ValueError("SQL benchmark query must be a single read-only SELECT or WITH statement")
 
 def make_probe(provider,cfg):
@@ -44,6 +44,7 @@ def make_probe(provider,cfg):
         return query,conn.close
     if provider=="mongodb":
         pymongo=importlib.import_module("pymongo"); client=pymongo.MongoClient(cfg["uri"],serverSelectionTimeoutMS=int(cfg.get("timeout_ms",10000)))
+        if not cfg.get("collection"): raise ValueError("MongoDB benchmark requires a tenant-scoped collection")
         if cfg.get("collection"):
             collection=client[cfg["database"]][cfg["collection"]]; tenant_id=cfg["tenant_id"]
             def query():
@@ -54,6 +55,7 @@ def make_probe(provider,cfg):
         return lambda:client[cfg.get("database","admin")].command("ping"),client.close
     if provider=="redis":
         redis=importlib.import_module("redis"); client=redis.Redis.from_url(cfg["url"],socket_connect_timeout=float(cfg.get("timeout_seconds",10)),socket_timeout=float(cfg.get("timeout_seconds",10)))
+        if not cfg.get("probe_key"): raise ValueError("Redis benchmark requires a tenant-scoped probe_key")
         if cfg.get("probe_key"):
             def query():
                 value=client.get(cfg["probe_key"])
@@ -92,6 +94,7 @@ def make_probe(provider,cfg):
         cluster=cluster_mod.Cluster(cfg.get("hosts",["127.0.0.1"]),port=int(cfg.get("port",9042)),auth_provider=auth_provider,connect_timeout=float(cfg.get("timeout_seconds",10)))
         session=cluster.connect(cfg.get("keyspace"))
         statement=cfg.get("probe_query")\n        if not statement: raise ValueError("Cassandra benchmark requires a tenant-keyspace probe_query")
+        if not statement: raise ValueError("Cassandra benchmark requires a tenant-keyspace probe_query")
         if not statement.lstrip().upper().startswith("SELECT"): raise ValueError("Cassandra probe_query must be a read-only SELECT")
         def query():
             row=session.execute(statement,timeout=float(cfg.get("query_timeout_seconds",10))).one()
@@ -101,6 +104,7 @@ def make_probe(provider,cfg):
     if provider=="elasticsearch":
         module=importlib.import_module("elasticsearch")
         client=module.Elasticsearch(cfg["url"],api_key=cfg.get("api_key"),basic_auth=(cfg["username"],cfg["password"]) if cfg.get("username") else None,verify_certs=bool(cfg.get("verify_certs",True)),request_timeout=float(cfg.get("timeout_seconds",10)))
+        if not cfg.get("index"): raise ValueError("Elasticsearch/OpenSearch benchmark requires a tenant index")
         if cfg.get("index"):
             def query():
                 result=client.search(index=cfg["index"],query=cfg.get("query",{"match_all":{}}),size=1)
