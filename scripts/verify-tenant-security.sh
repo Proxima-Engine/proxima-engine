@@ -55,7 +55,11 @@ port_check(){ local label="$1"; shift; local busy=(); for p in "$@"; do port_fre
 run_case(){
  local name="$1" summary="$2"; shift 2; local log="$RUN_DIR/$name.log" started rc
  started="$(date +%s)"; printf 'RUN   %-18s %s\n' "$name" "$summary"
- set +e; "$@" >"$log" 2>&1; rc=$?; set -e
+ set +e
+ "$@" 2>&1 | tee "$log"
+ local pipeline_status=( "${PIPESTATUS[@]}" )
+ rc="${pipeline_status[0]}"
+ set -e
  local elapsed=$(( $(date +%s)-started ))
  if ((rc==0)); then record "$name" PASS "$elapsed" "$log"; printf 'PASS  %-18s %ss\n' "$name" "$elapsed"
  else record "$name" FAIL "$elapsed" "$log"; printf 'FAIL  %-18s exit=%s; log=%s\n' "$name" "$rc" "$log"; tail -n 30 "$log" >&2 || true; fi
@@ -68,8 +72,13 @@ if ((NO_BUILD==0)); then
  if need engine_build cargo; then run_case engine_build "Build debug and release workspace binaries" build_engine_binaries; else skip engine_build "Cargo is not installed." "Install the stable Rust toolchain and Cargo."; fi
 fi
 if need break_glass cargo; then
- run_case break_glass_tokens "Signed emergency token, tenant binding, expiry, assignment and replay rejection" cargo test -p proxima-engine tenant::tests
- run_case break_glass_audit "Durable emergency-access audit outbox persistence and acknowledgement" cargo test -p proxima-engine break_glass::tests
+ echo
+ echo "========== BREAK-GLASS TOKEN CONTROLS =========="
+ echo "The Rust test harness will print each named scenario and its individual result."
+ run_case break_glass_tokens "Signed tenant context, tamper rejection, expiry, emergency tenant binding, lifetime limit and replay rejection" cargo test -p proxima-engine tenant::tests -- --nocapture
+ echo
+ echo "========== BREAK-GLASS AUDIT OUTBOX =========="
+ run_case break_glass_audit "Emergency-access audit event persistence and acknowledgement" cargo test -p proxima-engine break_glass::tests -- --nocapture
 else
  skip break_glass_tokens "Cargo is not installed." "Install stable Rust and Cargo."
  skip break_glass_audit "Cargo is not installed." "Install stable Rust and Cargo."

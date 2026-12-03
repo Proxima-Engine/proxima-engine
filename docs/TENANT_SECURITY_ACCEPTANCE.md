@@ -68,6 +68,14 @@ The PostgreSQL acceptance suite exercises tenant-local reads, cross-tenant read 
 
 Provider suites then exercise the relevant native boundary: row-level security, database-per-tenant, schema-per-tenant, keyspace-per-tenant, tenant ACLs, IAM partition-key conditions, native search roles or isolated SQLite files.
 
+## Live terminal demonstration output
+
+The acceptance runner streams each suite's output to the terminal while retaining the same output in its private per-suite log. The PostgreSQL PgBouncer fixture labels the Tenant A and Tenant B own-data checks, both directions of cross-tenant read attempts, the cross-tenant write attempt, invalid-token rejection, missing-tenant-context rejection and backend-pool separation. It prints the observed query result or rejection message before reporting the assertion result.
+
+The shared Engine break-glass token tests are printed by the Rust test harness with individual test names and outcomes. The audit-outbox test reports its individual test result. A PASS means the corresponding assertion completed successfully; an attempted attack being blocked is an expected security success. A FAIL means the expected control did not hold. A SKIP means the scenario did not execute and must not be presented as verified.
+
+The PostgreSQL output describes the scenarios and responses actually exercised by the fixture; it is not a simulated attack transcript. Use disposable test resources only.
+
 ## Provider acceptance matrix
 
 | Provider | Existing suite invoked | Fixture and prerequisites |
