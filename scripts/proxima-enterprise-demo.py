@@ -98,7 +98,7 @@ def main():
       "measurement_scope":{"postgresql":"Live Engine request latency, throughput and observed concurrency are emitted by the PostgreSQL profile.",
       "other_providers":"Current provider acceptance suites emit security outcomes and suite duration; query-level latency and throughput are not emitted by those suites."}}
     (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
-    lines=["# Proxima Engine — Enterprise Multi-Database Demo","",f"- Overall status: **{overall}**",f"- Run: {runid}",f"- Commit: {commit or 'unavailable'}",f"- Platform: {platform.platform()}","","## Provider results","","| Provider | Result | Suite duration |","|---|---|---:|"]
+    lines=["# Proxima Engine — Enterprise Multi-Database Demo","",f"- Overall status: **{overall}**",f"- Run: {runid}",f"- Commit: {commit or 'unavailable'}",f"- Platform: {platform.platform()}",f"- Machine: {platform.machine()} · logical CPUs: {os.cpu_count()} · memory bytes: {memory_total_bytes()}",f"- Docker: {command_version(["docker","--version"]) or 'unavailable'}",f"- Cargo: {command_version(["cargo","--version"]) or 'unavailable'}","","## Provider results","","| Provider | Result | Suite duration |","|---|---|---:|"]
     for x in providers: lines.append(f"| {x['name']} | **{x['status']}** | {x['suite_duration_seconds'] if x['suite_duration_seconds'] is not None else '—'} s |")
     lines += ["","## Shared Engine checks","","| Check | Result | Duration |","|---|---|---:|"]
     for x in shared: lines.append(f"| {x.get('suite')} | **{x.get('status')}** | {x.get('duration_seconds')} s |")
