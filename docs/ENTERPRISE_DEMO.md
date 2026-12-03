@@ -216,6 +216,7 @@ cargo --version
 python3 --version
 openssl version
 curl --version
+python3 scripts/test_provider_live_workload.py
 bash scripts/proxima-enterprise-demo.sh --help
 ```
 
@@ -509,13 +510,14 @@ For each provider, the profile:
 
 1. Loads that provider's tenant connection entries from the private JSON configuration.
 2. Verifies that the configured tenant identity count meets the requested tenant target.
-3. Opens native database clients using the individual tenant credentials and provider connection settings.
-4. Executes warm-up requests before recording latency samples.
-5. Ramps workers to readiness over the configured ramp interval before starting the common measurement window.
-6. Measures provider-native tenant-data read round trips during the common measurement window.
-7. Records completed requests, failed requests, active worker concurrency, peak simultaneous in-flight operations, throughput and latency distribution.
-8. Writes a provider-specific JSON report and process log.
-9. Closes the native clients opened by the workload workers.
+3. Assigns each tenant profile to its provider workload worker.
+4. Opens native database clients and successfully reads the tenant-owned canary for every assigned identity, checking that the returned tenant_id matches the profile.
+5. Executes warm-up requests before recording latency samples.
+6. Ramps workers to readiness over the configured ramp interval; the common measurement window begins after every worker is ready.
+7. Measures provider-native tenant-data read round trips during the common measurement window.
+8. Records completed requests, failed requests, active worker concurrency, peak simultaneous in-flight operations, throughput and latency distribution.
+9. Writes a provider-specific JSON report and process log.
+10. Closes the native clients opened by the workload workers.
 
 The measured operation is a native provider request. SQL providers use a read-only SQL query. MongoDB, Redis, DynamoDB, Cassandra, Elasticsearch and OpenSearch use their provider-native request path as configured in the tenant profile. The operation name is included in each report so results can be interpreted with the correct provider context.
 
