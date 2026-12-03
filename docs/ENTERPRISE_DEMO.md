@@ -429,8 +429,8 @@ bash scripts/proxima-enterprise-demo.sh \
   --database all \
   --config "$HOME/.config/proxima/provider-bench-config.json" \
   --tenants 50000 \
-  --concurrency 25000 \
-  --max-workers 25000 \
+  --concurrency 50000 \
+  --max-workers 50000 \
   --duration-seconds 60 \
   --warmup-seconds 10 \
   --ramp-interval-ms 5000
