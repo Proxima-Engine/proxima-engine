@@ -60,6 +60,12 @@ Select an individual database with `--database` when diagnosing a provider. The 
 
 [Open the Tenant Security Acceptance guide](docs/TENANT_SECURITY_ACCEPTANCE.md) for installation, provider-by-provider commands, environment variables, ports, cleanup and report details.
 
+## Run the enterprise demo yourself
+
+Want to see Proxima Engine's tenant-security workflow in action? Follow the step-by-step enterprise demo guide to prepare your environment, run the provider acceptance suites, launch the PostgreSQL live workload, and review the generated evidence.
+
+**[Open the Enterprise Demo Guide](docs/ENTERPRISE_DEMO.md)**
+
 ## PostgreSQL demonstration
 
 [Watch the PostgreSQL demonstration](https://github.com/user-attachments/assets/bca488eb-829c-4672-bbe9-b25878e5401c)
