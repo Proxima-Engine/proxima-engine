@@ -117,6 +117,12 @@ jobs:
           EOF
           docker compose -f compose.customer.yaml config --quiet
           docker compose -f compose.customer.yaml --profile mongodb config --quiet
+      - name: Validate enterprise multi-database workload harness
+        run: |
+          python3 -m py_compile scripts/provider-live-workload.py scripts/proxima-enterprise-demo.py scripts/build-provider-bench-config.py scripts/test_provider_live_workload.py
+          python3 scripts/test_provider_live_workload.py
+          python3 -m json.tool scripts/provider-bench-config.example.json > /dev/null
+          bash -n scripts/proxima-enterprise-demo.sh scripts/verify-tenant-security.sh
       - name: Run engine tests
         run: cargo test -p proxima-engine
       - name: Build release engine

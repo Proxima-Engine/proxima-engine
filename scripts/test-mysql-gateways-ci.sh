@@ -3,6 +3,7 @@ set -euo pipefail
 MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-proxima-mysql-ci}"
 MARIADB_ROOT_PASSWORD="${MARIADB_ROOT_PASSWORD:-proxima-mariadb-ci}"
 GATEWAY_PID=""
+SELECTION="${PROXIMA_MYSQL_GATEWAY_SELECTION:-all}"
 cleanup() { if [[ -n "$GATEWAY_PID" ]]; then kill "$GATEWAY_PID" 2>/dev/null || true; wait "$GATEWAY_PID" 2>/dev/null || true; GATEWAY_PID=""; fi; }
 trap cleanup EXIT
 # The gateway intentionally refuses to start without a TLS certificate and key.
@@ -65,9 +66,19 @@ run_suite() {
  fi
  cleanup
 }
-wait_db 3306 "$MYSQL_ROOT_PASSWORD"
-wait_db 3308 "$MARIADB_ROOT_PASSWORD"
-provision 3306 "$MYSQL_ROOT_PASSWORD"
-provision 3308 "$MARIADB_ROOT_PASSWORD"
-run_suite mysql_gateway_integration 3306
-run_suite mariadb_gateway_integration 3308
+case "$SELECTION" in
+  all)
+    wait_db 3306 "$MYSQL_ROOT_PASSWORD"; wait_db 3308 "$MARIADB_ROOT_PASSWORD"
+    provision 3306 "$MYSQL_ROOT_PASSWORD"; provision 3308 "$MARIADB_ROOT_PASSWORD"
+    run_suite mysql_gateway_integration 3306; run_suite mariadb_gateway_integration 3308
+    ;;
+  mysql)
+    wait_db 3306 "$MYSQL_ROOT_PASSWORD"; provision 3306 "$MYSQL_ROOT_PASSWORD"
+    run_suite mysql_gateway_integration 3306
+    ;;
+  mariadb)
+    wait_db 3308 "$MARIADB_ROOT_PASSWORD"; provision 3308 "$MARIADB_ROOT_PASSWORD"
+    run_suite mariadb_gateway_integration 3308
+    ;;
+  *) echo "Unsupported PROXIMA_MYSQL_GATEWAY_SELECTION: $SELECTION" >&2; exit 2 ;;
+esac
