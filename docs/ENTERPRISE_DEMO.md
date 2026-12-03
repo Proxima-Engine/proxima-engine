@@ -243,8 +243,10 @@ done
 | PostgreSQL live profile — dashboard | 19080 | Local dashboard endpoint |
 | PostgreSQL acceptance fixture — dashboard | 9080 | Acceptance Compose dashboard mapping |
 | PostgreSQL acceptance fixture — metrics | 9090 | Acceptance Compose metrics mapping |
-| MySQL 8 | 3306 | Disposable MySQL upstream service |\n| MySQL gateway | 3307 | Proxima MySQL protocol listener used by the benchmark configuration |
-| MariaDB 11.4 | 3308 | Disposable MariaDB upstream service |\n| MariaDB gateway | 3307 | Proxima MySQL-compatible listener used by the benchmark configuration (start one provider gateway at a time on this default port) |
+| MySQL 8 | 3306 | Disposable MySQL upstream service |
+| MySQL gateway | 3307 | Proxima MySQL protocol listener used by the benchmark configuration |
+| MariaDB 11.4 | 3308 | Disposable MariaDB upstream service |
+| MariaDB gateway | 3307 | Proxima MySQL-compatible listener used by the benchmark configuration (start one provider gateway at a time on this default port) |
 | CockroachDB | 26257 | SQL endpoint |
 | CockroachDB profile Engine | 16433 | Proxima integration listener |
 | CockroachDB metrics | 19091 | CockroachDB profile metrics |
