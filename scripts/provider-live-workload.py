@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""Uniform live query workload for every configured Proxima provider profile.
+"""Uniform live tenant-data workload for every configured Proxima provider.
 
-Each tenant entry is a real provider identity/connection supplied by the operator.
-One native client is kept per worker/tenant; every sample measures a provider-native
-ping or SELECT 1 round trip. Provider security assertions are emitted separately by
-the tenant-security acceptance suites.
+Each configured tenant identity is probed and verified before measurement. Every
+worker owns its provider clients; measured operations use tenant-scoped read paths.
 """
 from __future__ import annotations
 import argparse, concurrent.futures, datetime as dt, importlib, json, math, os, pathlib, platform, re, statistics, threading, time, uuid, sys
@@ -46,24 +44,33 @@ def sanitize_error(message,secrets):
     message=re.sub(r"(?i)(password|passwd|token|secret|api[_-]?key)=([^&\s]+)",r"\1=[REDACTED]",message)
     return message
 
+def verify_tenant_value(value, tenant_id, provider):
+    if isinstance(value, bytes):
+        value=value.decode("utf-8",errors="replace")
+    if str(value) != str(tenant_id):
+        raise RuntimeError(f"{provider} probe returned a row outside tenant {tenant_id}")
+
 def make_probe(provider,cfg):
     if provider in ("postgres","cockroach"):
         psycopg=importlib.import_module("psycopg")
-        query=cfg.get("query","SELECT 1"); validate_read_query(query)
+        query=cfg["query"]; validate_read_query(query)
+        tenant_id=cfg["tenant_id"]
         conn=psycopg.connect(cfg["dsn"],connect_timeout=int(cfg.get("connect_timeout",10)),autocommit=True)
         def probe():
             row=conn.execute(query).fetchone()
             if row is None: raise RuntimeError("Configured SQL tenant probe returned no rows")
+            verify_tenant_value(row[0],tenant_id,provider)
             return row
         return probe,conn.close
     if provider in ("mysql","mariadb"):
         pymysql=importlib.import_module("pymysql")
-        sql=cfg.get("query","SELECT 1"); validate_read_query(sql)
+        sql=cfg["query"]; validate_read_query(sql); tenant_id=cfg["tenant_id"]
         conn=pymysql.connect(host=cfg["host"],port=int(cfg.get("port",3306)),user=cfg["username"],password=cfg["password"],database=cfg.get("database"),connect_timeout=int(cfg.get("connect_timeout",10)),autocommit=True)
         def query():
             with conn.cursor() as cur:
                 cur.execute(sql); row=cur.fetchone()
                 if row is None: raise RuntimeError("Configured SQL tenant probe returned no rows")
+                verify_tenant_value(row[0],tenant_id,provider)
                 return row
         return query,conn.close
     if provider=="mongodb":
@@ -71,55 +78,63 @@ def make_probe(provider,cfg):
         pymongo=importlib.import_module("pymongo"); client=pymongo.MongoClient(cfg["uri"],serverSelectionTimeoutMS=int(cfg.get("timeout_ms",10000)))
         collection=client[cfg["database"]][cfg["collection"]]; tenant_id=cfg["tenant_id"]
         def query():
-            result=collection.find_one(cfg.get("filter",{"tenant_id":tenant_id}),{"_id":1})
+            result=collection.find_one(cfg.get("filter",{"tenant_id":tenant_id}),{"_id":1,"tenant_id":1})
             if result is None: raise RuntimeError("Configured tenant MongoDB probe document does not exist")
+            verify_tenant_value(result.get("tenant_id"),tenant_id,provider)
             return result
         return query,client.close
     if provider=="redis":
         if not cfg.get("probe_key"): raise ValueError("Redis benchmark requires a tenant-scoped probe_key")
         redis=importlib.import_module("redis"); client=redis.Redis.from_url(cfg["url"],socket_connect_timeout=float(cfg.get("timeout_seconds",10)),socket_timeout=float(cfg.get("timeout_seconds",10)))
+        tenant_id=cfg["tenant_id"]
         def query():
             value=client.get(cfg["probe_key"])
             if value is None: raise RuntimeError("Configured tenant Redis probe key does not exist")
+            verify_tenant_value(value,tenant_id,provider)
             return value
         return query,client.close
     if provider=="sqlserver":
-        pyodbc=importlib.import_module("pyodbc"); sql=cfg.get("query","SELECT 1"); validate_read_query(sql)
+        pyodbc=importlib.import_module("pyodbc"); sql=cfg["query"]; validate_read_query(sql); tenant_id=cfg["tenant_id"]
         conn=pyodbc.connect(cfg["connection_string"],timeout=int(cfg.get("connect_timeout",10)),autocommit=True)
         def query():
             cur=conn.cursor(); cur.execute(sql); row=cur.fetchone(); cur.close()
             if row is None: raise RuntimeError("Configured SQL Server tenant probe returned no rows")
+            verify_tenant_value(row[0],tenant_id,provider)
             return row
         return query,conn.close
     if provider=="sqlite":
         import sqlite3
-        sql=cfg.get("query","SELECT 1"); validate_read_query(sql)
+        sql=cfg["query"]; validate_read_query(sql); tenant_id=cfg["tenant_id"]
         conn=sqlite3.connect(cfg["path"],timeout=float(cfg.get("timeout_seconds",10)),check_same_thread=False)
         def query():
             row=conn.execute(sql).fetchone()
             if row is None: raise RuntimeError("Configured SQLite tenant probe returned no rows")
+            verify_tenant_value(row[0],tenant_id,provider)
             return row
         return query,conn.close
     if provider=="oracle":
-        oracledb=importlib.import_module("oracledb"); sql=cfg.get("query","SELECT 1 FROM DUAL"); validate_read_query(sql)
+        oracledb=importlib.import_module("oracledb"); sql=cfg["query"]; validate_read_query(sql); tenant_id=cfg["tenant_id"]
         conn=oracledb.connect(user=cfg["username"],password=cfg["password"],dsn=cfg["dsn"])
         def query():
             cur=conn.cursor(); cur.execute(sql); row=cur.fetchone(); cur.close()
             if row is None: raise RuntimeError("Configured Oracle tenant probe returned no rows")
+            verify_tenant_value(row[0],tenant_id,provider)
             return row
         return query,conn.close
     if provider=="dynamodb":
         boto3=importlib.import_module("boto3"); session=boto3.Session(profile_name=cfg.get("profile"),region_name=cfg.get("region"))
-        client=session.client("dynamodb",endpoint_url=cfg.get("endpoint_url")); table=cfg["table"]; key=cfg["key"]
+        client=session.client("dynamodb",endpoint_url=cfg.get("endpoint_url")); table=cfg["table"]; key=cfg["key"]; tenant_id=cfg["tenant_id"]
         def query():
             result=client.get_item(TableName=table,Key=key,ConsistentRead=bool(cfg.get("consistent_read",False)))
             if "Item" not in result: raise RuntimeError("Configured tenant benchmark item does not exist")
+            verify_tenant_value(result["Item"].get("tenant_id",{}).get("S"),tenant_id,provider)
             return result["Item"]
         return query,lambda:None
     if provider=="cassandra":
         cluster_mod=importlib.import_module("cassandra.cluster"); auth=importlib.import_module("cassandra.auth")
         statement=cfg.get("probe_query")
         if not statement: raise ValueError("Cassandra benchmark requires a tenant-keyspace probe_query")
+        tenant_id=cfg["tenant_id"]
         if not statement.lstrip().upper().startswith("SELECT") or ";" in statement or re.search(r"\b(insert|update|delete|drop|alter|create|grant|revoke)\b",statement,re.I): raise ValueError("Cassandra probe_query must be a single read-only SELECT")
         auth_provider=auth.PlainTextAuthProvider(username=cfg["username"],password=cfg["password"])
         cluster=cluster_mod.Cluster(cfg.get("hosts",["127.0.0.1"]),port=int(cfg.get("port",9042)),auth_provider=auth_provider,connect_timeout=float(cfg.get("timeout_seconds",10)))
@@ -127,6 +142,7 @@ def make_probe(provider,cfg):
         def query():
             row=session.execute(statement,timeout=float(cfg.get("query_timeout_seconds",10))).one()
             if row is None: raise RuntimeError("Configured Cassandra probe query returned no rows")
+            verify_tenant_value(getattr(row,"tenant_id",row[0]),tenant_id,provider)
             return row
         return query,cluster.shutdown
     if provider=="elasticsearch":
@@ -134,8 +150,10 @@ def make_probe(provider,cfg):
         module=importlib.import_module("elasticsearch")
         client=module.Elasticsearch(cfg["url"],api_key=cfg.get("api_key"),basic_auth=(cfg["username"],cfg["password"]) if cfg.get("username") else None,verify_certs=bool(cfg.get("verify_certs",True)),request_timeout=float(cfg.get("timeout_seconds",10)))
         def query():
-            result=client.search(index=cfg["index"],query=cfg.get("query",{"match_all":{}}),size=1)
-            if not result.get("hits",{}).get("hits"): raise RuntimeError("Configured Elasticsearch tenant search returned no documents")
+            result=client.search(index=cfg["index"],query=cfg["query"],size=1)
+            hits=result.get("hits",{}).get("hits",[])
+            if not hits: raise RuntimeError("Configured Elasticsearch tenant search returned no documents")
+            verify_tenant_value(hits[0].get("_source",{}).get("tenant_id"),cfg["tenant_id"],provider)
             return result
         return query,client.close
     if provider=="opensearch":
@@ -143,8 +161,10 @@ def make_probe(provider,cfg):
         module=importlib.import_module("opensearchpy")
         client=module.OpenSearch(hosts=[cfg["url"]],http_auth=(cfg["username"],cfg["password"]) if cfg.get("username") else None,use_ssl=cfg.get("use_ssl",True),verify_certs=cfg.get("verify_certs",True),ca_certs=cfg.get("ca_certs"),timeout=float(cfg.get("timeout_seconds",10)))
         def query():
-            result=client.search(index=cfg["index"],body={"query":cfg.get("query",{"match_all":{}}),"size":1})
-            if not result.get("hits",{}).get("hits"): raise RuntimeError("Configured OpenSearch tenant search returned no documents")
+            result=client.search(index=cfg["index"],body={"query":cfg["query"],"size":1})
+            hits=result.get("hits",{}).get("hits",[])
+            if not hits: raise RuntimeError("Configured OpenSearch tenant search returned no documents")
+            verify_tenant_value(hits[0].get("_source",{}).get("tenant_id"),cfg["tenant_id"],provider)
             return result
         return query,client.close
     raise ValueError(f"Unsupported provider: {provider}")
@@ -181,8 +201,8 @@ def main():
         return 2
     secret_values=collect_secret_values(entries[:a.tenants])
     run_id=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]
-    stop=threading.Event(); lock=threading.Lock(); samples=[]; errors=[]; active=0; peak=0; completed=0
-    tenants=entries[:a.tenants]; worker_count=min(a.concurrency,a.max_workers); barrier=threading.Barrier(worker_count+1); measurement_start=[None]
+    stop=threading.Event(); lock=threading.Lock(); samples=[]; errors=[]; active_workers=0; peak_workers=0; in_flight=0; peak_in_flight=0; completed=0; exercised=set()
+    tenants=entries[:a.tenants]; worker_count=min(a.concurrency,a.max_workers); ready_barrier=threading.Barrier(worker_count+1); measurement_start=[None]
     def worker(worker_id):
         nonlocal active,peak,completed
         tenant_shard=tenants[worker_id::worker_count]
@@ -192,6 +212,15 @@ def main():
             key=entry["tenant_id"]
             if key not in clients: clients[key]=make_probe(a.provider,entry)
             return clients[key][0]()
+        # Verify every assigned tenant identity and its tenant-owned canary before measurement.
+        for entry in tenant_shard:
+            try:
+                invoke(entry)
+                with lock: exercised.add(entry["tenant_id"])
+            except Exception as exc:
+                with lock: errors.append({"tenant_id":entry["tenant_id"],"error":sanitize_error(str(exc),secret_values)[:500]})
+                stop.set()
+                break
         warm_end=time.monotonic()+a.warmup_seconds
         while time.monotonic()<warm_end and not stop.is_set():
             entry=tenant_shard[cursor%len(tenant_shard)]; cursor+=1
@@ -199,33 +228,39 @@ def main():
             except Exception as exc:
                 with lock: errors.append({"tenant_id":entry["tenant_id"],"error":sanitize_error(str(exc),secret_values)[:500]})
                 stop.set(); break
-        barrier.wait()
         ramp_delay=(worker_id/max(1,worker_count-1))*(a.ramp_interval_ms/1000)
         if ramp_delay: time.sleep(ramp_delay)
+        ready_barrier.wait()
+        with lock:
+            active_workers+=1
+            peak_workers=max(peak_workers,active_workers)
         deadline=measurement_start[0]+a.duration_seconds
         while not stop.is_set() and time.monotonic()<deadline:
             entry=tenant_shard[cursor%len(tenant_shard)]; cursor+=1
-            with lock: active+=1; peak=max(peak,active)
+            with lock:
+                in_flight+=1
+                peak_in_flight=max(peak_in_flight,in_flight)
             started=time.perf_counter()
             try:
                 invoke(entry)
                 with lock: samples.append((time.perf_counter()-started)*1000); completed+=1
             except Exception as exc:
-                with lock: errors.append({"tenant_id":entry["tenant_id"],"error":str(exc)[:500]})
+                with lock: errors.append({"tenant_id":entry["tenant_id"],"error":sanitize_error(str(exc),secret_values)[:500]})
                 stop.set()
             finally:
-                with lock: active-=1
+                with lock: in_flight-=1
+        with lock: active_workers-=1
         for _,close in clients.values():
             try: close()
             except Exception: pass
     start_wall=dt.datetime.now(dt.timezone.utc).isoformat()
     with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as pool:
         futures=[pool.submit(worker,i) for i in range(worker_count)]
-        measurement_start[0]=time.monotonic(); barrier.wait()
+        measurement_start[0]=time.monotonic(); ready_barrier.wait()
         for future in futures: future.result()
     elapsed=max(0.000001,time.monotonic()-measurement_start[0])
-    status="FAIL" if errors or not samples else ("PASS" if worker_count==a.concurrency and peak>=worker_count else "INCOMPLETE")
-    report={"schema_version":1,"run_id":run_id,"provider":a.provider,"provider_name":NAMES[a.provider],"status":status,"started_at_utc":start_wall,"finished_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"host":{"platform":platform.platform(),"cpu_count":os.cpu_count()},"workload":{"tenant_population":a.tenants,"configured_tenant_identities":len(tenants),"tenant_identities_exercised":len(tenants),"configured_concurrency":a.concurrency,"effective_worker_limit":worker_count,"peak_observed_in_flight":peak,"warmup_seconds":a.warmup_seconds,"measurement_duration_seconds":round(elapsed,4),"ramp_interval_ms":a.ramp_interval_ms,"operation":"provider-native tenant read operation (SQL SELECT, MongoDB find_one, Redis GET, DynamoDB GetItem, Cassandra SELECT, Elasticsearch/OpenSearch search)","completed_requests":completed,"failed_requests":len(errors),"requests_per_second":round(completed/elapsed,4)},"latency_ms":{"samples":len(samples),"min":round(min(samples),4) if samples else None,"mean":round(statistics.fmean(samples),4) if samples else None,"p50":percentile(samples,.50),"p90":percentile(samples,.90),"p95":percentile(samples,.95),"p99":percentile(samples,.99),"max":round(max(samples),4) if samples else None},"errors":errors[:100]}
+    status="FAIL" if errors or not samples else ("PASS" if worker_count==a.concurrency and len(exercised)==a.tenants and peak_workers==worker_count else "INCOMPLETE")
+    report={"schema_version":2,"run_id":run_id,"provider":a.provider,"provider_name":NAMES[a.provider],"status":status,"started_at_utc":start_wall,"finished_at_utc":dt.datetime.now(dt.timezone.utc).isoformat(),"host":{"platform":platform.platform(),"cpu_count":os.cpu_count()},"workload":{"tenant_population_requested":a.tenants,"tenant_identities_configured":len(tenants),"tenant_identities_exercised":len(exercised),"configured_concurrency":a.concurrency,"effective_worker_limit":worker_count,"peak_observed_concurrency":peak_workers,"peak_observed_in_flight_requests":peak_in_flight,"warmup_seconds":a.warmup_seconds,"measurement_duration_seconds":round(elapsed,4),"ramp_interval_ms":a.ramp_interval_ms,"operation":"tenant-scoped provider-native read with returned tenant identity verification","completed_requests":completed,"failed_requests":len(errors),"requests_per_second":round(completed/elapsed,4)},"latency_ms":{"samples":len(samples),"min":round(min(samples),4) if samples else None,"mean":round(statistics.fmean(samples),4) if samples else None,"p50":percentile(samples,.50),"p90":percentile(samples,.90),"p95":percentile(samples,.95),"p99":percentile(samples,.99),"max":round(max(samples),4) if samples else None},"errors":errors[:100]}
     path=pathlib.Path(a.output); path.parent.mkdir(parents=True,exist_ok=True); path.write_text(json.dumps(report,indent=2)+"\n")
     print(json.dumps(report,indent=2))
     return 0 if status=="PASS" else (2 if status=="INCOMPLETE" else 1)
