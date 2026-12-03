@@ -48,6 +48,18 @@ The integrations retain each provider's protocol and authorization model. Use th
 - **Provider security** — protocol-aware gateways for networked database protocols and native authorization integrations for embedded, cloud-native and service-native providers.
 - **Verification and operations** — provider-specific test suites, runtime health, Prometheus metrics and signed acknowledgement/evidence workflows.
 
+## Tenant security acceptance
+
+Run the tenant-isolation acceptance workflow across the supported database providers with one local command. The runner executes the available provider-specific suites, checks prerequisites, and produces consolidated Markdown and JSON evidence.
+
+```bash
+bash scripts/verify-tenant-security.sh
+```
+
+Select an individual database with `--database` when diagnosing a provider. The workflow supports Linux, Ubuntu and Windows through WSL 2 or Git Bash. Cloud-native providers that require real AWS IAM or secured search clusters use dedicated test credentials and report SKIP until those prerequisites are supplied.
+
+[Open the Tenant Security Acceptance guide](docs/TENANT_SECURITY_ACCEPTANCE.md) for installation, provider-by-provider commands, environment variables, ports, cleanup and report details.
+
 ## PostgreSQL demonstration
 
 [Watch the PostgreSQL demonstration](https://github.com/user-attachments/assets/bca488eb-829c-4672-bbe9-b25878e5401c)
