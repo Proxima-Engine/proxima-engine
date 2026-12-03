@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live evidence wrapper for Proxima's provider acceptance runner.
 
-Only observed subprocess output and measured pgbench transactions are recorded.
+Only observed subprocess output and measured client requests/transactions are recorded.
 No synthetic security events or fabricated latency values are generated.
 """
 import argparse, datetime, html, json, os, pathlib, platform, shutil, statistics
