@@ -60,6 +60,36 @@ Select an individual database with `--database` when diagnosing a provider. The 
 
 [Open the Tenant Security Acceptance guide](docs/TENANT_SECURITY_ACCEPTANCE.md) for installation, provider-by-provider commands, environment variables, ports, cleanup and report details.
 
+## Live tenant security lab
+
+Run the live adversarial PostgreSQL workload and the provider acceptance matrix from one entry point:
+
+```bash
+bash scripts/verify-tenant-security.sh --demo
+```
+
+The PostgreSQL profile provisions **50,000 distinct tenant roles and signed identities** in one disposable PostgreSQL service, then drives up to **25,000 concurrent client sessions** through the real Proxima PostgreSQL wire listener and PgBouncer transaction pool. Each tenant reads its own marker and attempts cross-tenant reads and writes in both directions, role impersonation, and row-security bypass. The run also probes missing, expired, tampered and unassigned identities, plus valid, expired, replayed, wrong-tenant and overlong break-glass credentials. It records actual request outcomes, per-scenario p50/p95/p99 latency, throughput and durable emergency-audit outbox evidence.
+
+The database service count is not multiplied by tenant count: this reference profile uses one PostgreSQL service with 50,000 tenant roles and a bounded PgBouncer upstream pool. Other supported providers run their provider-native acceptance suites through the existing matrix; the PostgreSQL 50k profile is not presented as a 50k-tenant result for every provider.
+
+For a smaller first run, configure the tenant population and concurrent sessions independently:
+
+```bash
+PROXIMA_LAB_TENANTS=5000 PROXIMA_LAB_CONCURRENCY=500 \
+  bash scripts/verify-tenant-security.sh --demo --database postgres
+```
+
+On Linux/WSL, raise the shell file-descriptor limit before a high-concurrency run, for example `ulimit -n 65536`. Listener ports are configurable through `PROXIMA_ENGINE_HOST_PORT`, `PROXIMA_POSTGRES_HOST_PORT`, `PROXIMA_PGBOUNCER_HOST_PORT`, `PROXIMA_METRICS_HOST_PORT` and `PROXIMA_DASHBOARD_HOST_PORT`. The lab checks port availability and only removes resources belonging to its unique Compose project.
+
+Windows PowerShell 5.1 and PowerShell 7:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/proxima-security-lab.ps1
+pwsh -NoProfile -File scripts/proxima-security-lab.ps1
+```
+
+The PowerShell entry point uses WSL 2 when available, otherwise Git Bash plus Python 3. Each run writes a private evidence directory containing JSONL request events, per-scenario metrics, raw logs, and Markdown/HTML/JSON reports. See [Live Tenant Security Lab](docs/LIVE_TENANT_SECURITY_LAB.md).
+
 ## PostgreSQL demonstration
 
 [Watch the PostgreSQL demonstration](https://github.com/user-attachments/assets/bca488eb-829c-4672-bbe9-b25878e5401c)
