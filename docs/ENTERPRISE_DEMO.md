@@ -222,6 +222,19 @@ SQLite runs against local files. DynamoDB uses AWS endpoints and IAM. Elasticsea
 
 The unified runner sets the PostgreSQL live-profile metrics and dashboard mappings to 19090 and 19080. The standalone PostgreSQL acceptance script retains its own 9090 and 9080 defaults. Do not start both PostgreSQL profiles against the same host ports at the same time.
 
+Override the PostgreSQL host ports through environment variables before launching the demo. The `--port` option changes only the Proxima Engine listener; the other four services use their corresponding environment variables:
+
+```bash
+PROXIMA_ENGINE_HOST_PORT=16440 \
+PROXIMA_POSTGRES_HOST_PORT=15440 \
+PROXIMA_PGBOUNCER_HOST_PORT=16441 \
+PROXIMA_METRICS_HOST_PORT=19040 \
+PROXIMA_DASHBOARD_HOST_PORT=19041 \
+bash scripts/proxima-enterprise-demo.sh --database postgres
+```
+
+Choose five distinct free ports. The example values are illustrative; all five services must use distinct free ports.
+
 ### Provider environment configuration
 
 Create a private shell environment file outside the repository, then source it before running the demo. Do not commit the file:
