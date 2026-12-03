@@ -96,8 +96,21 @@ def main():
     if min(a.tenants,a.concurrency,a.duration_seconds,a.max_workers)<1 or a.warmup_seconds<0 or a.ramp_interval_ms<0: ap.error("invalid workload values")
     cfg=expand_env(json.loads(pathlib.Path(a.config).read_text()))
     entries=cfg.get(a.provider,{}).get("tenants",[])
-    if len(entries)<a.tenants: raise SystemExit(f"{a.provider} has {len(entries)} configured tenant identities; --tenants={a.tenants} requires at least that many real identities")
-    if any(not isinstance(x,dict) or not x.get("tenant_id") for x in entries[:a.tenants]): raise SystemExit("Every tenant profile must include tenant_id")
+    if len(entries)<a.tenants:
+        print(f"BLOCKED: {a.provider} has {len(entries)} tenant entries; requested {a.tenants}.",file=sys.stderr)
+        return 2
+    if any(not isinstance(x,dict) or not x.get("tenant_id") for x in entries[:a.tenants]):
+        print("BLOCKED: every selected tenant profile must include tenant_id.",file=sys.stderr)
+        return 2
+    def unresolved(value):
+        if isinstance(value,dict): return sum((unresolved(v) for v in value.values()),[])
+        if isinstance(value,list): return sum((unresolved(v) for v in value),[])
+        if isinstance(value,str): return re.findall(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}",value)
+        return []
+    missing=sorted(set(unresolved(entries[:a.tenants])))
+    if missing:
+        print("BLOCKED: missing benchmark environment variables: "+", ".join(missing),file=sys.stderr)
+        return 2
     run_id=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:8]
     stop=threading.Event(); lock=threading.Lock(); samples=[]; errors=[]; active=0; peak=0; completed=0
     tenants=entries[:a.tenants]; worker_count=min(a.concurrency,a.max_workers); barrier=threading.Barrier(worker_count+1); measurement_start=[None]
