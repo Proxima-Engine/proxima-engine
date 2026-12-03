@@ -114,7 +114,7 @@ def main():
                 try:
                     for line in f.read_text(errors="replace").splitlines():
                         cols=line.split()
-                        if len(cols)>=3: lat.append(float(cols[2]))
+                        if len(cols)>=3: lat.append(float(cols[2]) / 1000.0)
                 except (OSError,ValueError): pass
             benchmark={"status":"PASS" if brc==0 and lat else "FAIL","exit_code":brc,"elapsed_seconds":round(belapsed,3),"workers":a.concurrency,"jobs":a.jobs,"duration_seconds":a.duration,"tenant_scope":"one signed tenant identity supplied to all benchmark connections","transactions":len(lat),"throughput_per_second":round(len(lat)/belapsed,2) if belapsed else None,"latency_ms":{"min":min(lat) if lat else None,"mean":statistics.fmean(lat) if lat else None,"p50":percentile(lat,.5),"p90":percentile(lat,.9),"p95":percentile(lat,.95),"p99":percentile(lat,.99),"max":max(lat) if lat else None}}
             with open(events,"a") as f: f.write(json.dumps({"timestamp_utc":datetime.datetime.now(datetime.timezone.utc).isoformat(),"kind":"measured_load_summary","provider":"postgresql","result":benchmark})+"\n")
