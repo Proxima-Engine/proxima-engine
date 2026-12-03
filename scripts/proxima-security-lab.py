@@ -10,6 +10,13 @@ import subprocess, sys, time, uuid
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PROVIDERS = ("postgres","mysql","mariadb","cockroach","mongodb","redis","sqlserver","sqlite","oracle","dynamodb","cassandra","elasticsearch","opensearch")
 
+def bash_path(path):
+    if os.name == "nt":
+        cygpath = shutil.which("cygpath")
+        if cygpath:
+            return subprocess.check_output([cygpath, "-u", str(path)], text=True).strip()
+    return str(path)
+
 def percentile(values, p):
     if not values: return None
     values = sorted(values)
@@ -48,7 +55,7 @@ def main():
     out.mkdir(parents=True,mode=0o700)
     events=out/"events.jsonl"
     env=os.environ.copy()
-    env["PROXIMA_VERIFY_OUTPUT_DIR"]=str(out/"acceptance")
+    env["PROXIMA_VERIFY_OUTPUT_DIR"]=bash_path(out/"acceptance")
     env["PROXIMA_ENGINE_HOST_PORT"]=str(a.port)
     env.setdefault("PROXIMA_POSTGRES_HOST_PORT","15432")
     env.setdefault("PROXIMA_METRICS_HOST_PORT","19090")
@@ -64,7 +71,7 @@ def main():
         live_env = env.copy()
         live_env["PROXIMA_LAB_TENANTS"] = str(a.tenants)
         live_env["PROXIMA_LAB_CONCURRENCY"] = str(a.concurrency)
-        live_env["PROXIMA_LAB_OUTPUT_DIR"] = str(out/"postgres-live")
+        live_env["PROXIMA_LAB_OUTPUT_DIR"] = bash_path(out/"postgres-live")
         live_env["PROXIMA_ENGINE_HOST_PORT"] = str(a.port)
         if a.no_build: live_env["PROXIMA_LAB_NO_BUILD"] = "1"
         live_rc, live_elapsed = stream(
@@ -79,7 +86,7 @@ def main():
                 for event_file in live_events:
                     destination.write(event_file.read_text(encoding="utf-8", errors="replace"))
         postgres_live = {"exit_code":live_rc,"elapsed_seconds":round(live_elapsed,3),"report":live_report}
-    cmd=["bash","scripts/verify-tenant-security.sh","--database",a.database,"--output-dir",str(out/"acceptance")]
+    cmd=["bash","scripts/verify-tenant-security.sh","--database",a.database,"--output-dir",bash_path(out/"acceptance")]
     if a.no_build: cmd.append("--no-build")
     rc,elapsed=stream(cmd,env,events,out/"acceptance-live.log","acceptance")
     reports=list((out/"acceptance").glob("tenant-security-*/report.json"))
