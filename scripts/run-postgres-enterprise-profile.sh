@@ -169,4 +169,4 @@ lines += ["","## Evidence","- events.jsonl: actual PostgreSQL request events and
 PY
 echo "Evidence: $RUN_DIR/report.md | events: $RUN_DIR/events.jsonl | metrics: $RUN_DIR/metrics.json"
 if ((test_rc!=0)); then echo "PostgreSQL live lab failed; inspect the evidence directory." >&2; exit "$test_rc"; fi
-echo "POSTGRESQL LIVE TENANT LAB: PASS"
+echo "POSTGRESQL LIVE TENANT PROFILE: PASS"
