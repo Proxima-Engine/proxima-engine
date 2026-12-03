@@ -62,7 +62,6 @@ Use this index to go directly to the task you need to complete.
 - [Provider verification commands](VERIFICATION.md)
 - [Database production verification](DATABASE_PRODUCTION_VERIFICATION.md)
 - [Engineering validation case study](ENGINEERING_CASE_STUDY.md)
-- [Enterprise multi-database demo](ENTERPRISE_DEMO.md)
 
 ## Operate
 
