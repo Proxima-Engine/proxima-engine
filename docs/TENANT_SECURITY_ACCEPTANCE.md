@@ -55,6 +55,7 @@ Options:
 bash scripts/verify-tenant-security.sh --help
 bash scripts/verify-tenant-security.sh --no-build
 PROXIMA_VERIFY_OUTPUT_DIR="$HOME/proxima-security-results" bash scripts/verify-tenant-security.sh
+PROXIMA_ENGINE_HOST_PORT=16432 PROXIMA_METRICS_HOST_PORT=19090 PROXIMA_PGBOUNCER_HOST_PORT=16433 bash scripts/verify-tenant-security.sh --database postgres
 ```
 
 Use --no-build only when the required binaries have already been built from the same checkout. PROXIMA_VERIFY_OUTPUT_DIR changes the report and log destination.
@@ -71,7 +72,7 @@ Provider suites then exercise the relevant native boundary: row-level security, 
 
 | Provider | Existing suite invoked | Fixture and prerequisites |
 |---|---|---|
-| PostgreSQL | scripts/test-pgbouncer-pooling.sh | Starts isolated PostgreSQL/PgBouncer/Engine Compose stack. Uses host ports 6432, 9090 and PostgreSQL host port PROXIMA_POSTGRES_HOST_PORT (default 15432). |
+| PostgreSQL | scripts/test-pgbouncer-pooling.sh | Starts isolated PostgreSQL/PgBouncer/Engine Compose stack. Uses configurable host ports PROXIMA_ENGINE_HOST_PORT (6432), PROXIMA_METRICS_HOST_PORT (9090), PROXIMA_DASHBOARD_HOST_PORT (9080), PROXIMA_PGBOUNCER_HOST_PORT (16432) and PROXIMA_POSTGRES_HOST_PORT (15432) by default. The Compose project name is unique per run; set PROXIMA_PGBOUNCER_PROJECT to override it. |
 | MySQL and MariaDB | scripts/test-mysql-gateways-ci.sh | Requires disposable MySQL at 127.0.0.1:3306 and MariaDB at 127.0.0.1:3308, their configured root passwords, mysql client tools and built gateway binaries. |
 | CockroachDB | scripts/test-cockroachdb-tenant-isolation-ci.sh | Starts CockroachDB 25.2; uses host networking and ports 26257, 16433 and 19091. Requires Docker, psql, timeout, OpenSSL and built Engine binary. |
 | MongoDB | scripts/test-mongodb-tenant-isolation-ci.sh | Requires a dedicated disposable MongoDB service and PROXIMA_MONGODB_TEST_URI. Current fixture expects upstream 27017 and gateway 27018. Requires nc and OpenSSL. |
@@ -158,7 +159,7 @@ Use a dedicated HTTPS cluster with the OpenSearch Security plugin enabled.
 
 ## Ports and configuration boundaries
 
-The orchestrator does not reserve ports globally or silently rewrite the existing provider scripts. It checks known fixed ports before starting suites that bind them. PostgreSQL's disposable Compose host port is configurable through PROXIMA_POSTGRES_HOST_PORT. Other existing provider scripts currently declare their own ports; see the matrix before running concurrent stacks. Run one provider suite at a time and do not stop services you do not own.
+The orchestrator does not reserve ports globally or silently rewrite provider configuration. It checks known fixed ports before starting suites that bind them. The PostgreSQL Compose fixture supports PROXIMA_POSTGRES_HOST_PORT, PROXIMA_ENGINE_HOST_PORT, PROXIMA_METRICS_HOST_PORT, PROXIMA_DASHBOARD_HOST_PORT and PROXIMA_PGBOUNCER_HOST_PORT. Other existing provider scripts currently declare their own ports; see the matrix before running concurrent stacks. Run one provider suite at a time and do not stop services you do not own.
 
 ## Reports and evidence
 
