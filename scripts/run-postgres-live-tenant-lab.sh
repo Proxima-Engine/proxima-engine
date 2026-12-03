@@ -130,7 +130,10 @@ test_rc=$?
 touch "$RUN_DIR/test-finished"
 wait "$stats_pid" || true
 set -e
-audit_count="$(docker compose -p "$PROJECT" -f compose.dev.yaml -f "$PRIVATE_DIR/compose.live.yaml" exec -T engine sh -lc 'grep -lF security.break_glass.used /var/lib/proxima/break-glass-outbox/event-*.json 2>/dev/null | wc -l' | tr -d '[:space:]' || echo 0)"
+mkdir -p "$RUN_DIR/break-glass-audit"
+docker compose -p "$PROJECT" -f compose.dev.yaml -f "$PRIVATE_DIR/compose.live.yaml" cp engine:/var/lib/proxima/break-glass-outbox/. "$RUN_DIR/break-glass-audit/" >/dev/null 2>&1 || true
+audit_count="$(grep -lF security.break_glass.used "$RUN_DIR"/break-glass-audit/event-*.json 2>/dev/null | wc -l | tr -d '[:space:]')"
+[[ -n "$audit_count" ]] || audit_count=0
 echo "$audit_count" > "$RUN_DIR/break-glass-audit-count.txt"
 require_audit="$(printenv PROXIMA_LAB_REQUIRE_BREAK_GLASS_AUDIT 2>/dev/null || true)"; [[ -n "$require_audit" ]] || require_audit=1
 if [[ "$require_audit" == 1 ]] && ((audit_count<2)); then
@@ -146,7 +149,7 @@ report={"run_id":sys.argv[2],"provider":"PostgreSQL","tenant_population":int(sys
 lines=["# PostgreSQL Live Tenant Security Lab","",f"- Run: {report['run_id']}",f"- Tenant identities provisioned: {report['tenant_population']:,}",f"- Maximum concurrent client sessions configured: {report['concurrent_client_session_limit']:,}",f"- Peak concurrent sessions observed: {metrics.get('peak_concurrent_sessions')}",f"- Proxima Engine port: {report['engine_port']}",f"- Durable break-glass audit events observed: {report['break_glass_audit_events']}",f"- Test exit code: {report['exit_code']}","","## Measured scenario latency"]
 for name,dist in metrics.get("security_event_distributions",{}).items():
  lines.append(f"- {name}: n={dist.get('samples')} · p50={dist.get('p50_ms')} ms · p95={dist.get('p95_ms')} ms · p99={dist.get('p99_ms')} ms")
-lines += ["","## Evidence","- events.jsonl: actual PostgreSQL request events and outcomes.","- metrics.json: per-scenario latency distributions.","- live-test.log: live test output.\n- resource-samples.csv: one-second Docker CPU, memory, network and block-I/O samples.","- break-glass-audit-count.txt: durable Engine outbox event count.","","Tenant identities are provisioned as roles in one PostgreSQL service, not as 50,000 database servers. PgBouncer limits upstream PostgreSQL sessions independently from client concurrency."]
+lines += ["","## Evidence","- events.jsonl: actual PostgreSQL request events and outcomes.","- metrics.json: per-scenario latency distributions.","- live-test.log: live test output.\n- resource-samples.csv: one-second Docker CPU, memory, network and block-I/O samples.","- break-glass-audit/: copied durable Engine audit event records.\n- break-glass-audit-count.txt: durable Engine outbox event count.","","Tenant identities are provisioned as roles in one PostgreSQL service, not as 50,000 database servers. PgBouncer limits upstream PostgreSQL sessions independently from client concurrency."]
 (out/"report.md").write_text("\n".join(lines)+"\n")
 PY
 echo "Evidence: $RUN_DIR/report.md | events: $RUN_DIR/events.jsonl | metrics: $RUN_DIR/metrics.json"
