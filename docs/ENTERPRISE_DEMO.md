@@ -140,6 +140,28 @@ Shared Engine tests exercise signed emergency token binding, expiry, assignment 
 
 The PostgreSQL live profile additionally exercises signed tenant startup identities, own-tenant reads, cross-tenant read/write/update/delete probes, invalid identity cases, high-concurrency tenant sessions and durable break-glass audit events.
 
+### Provider scenario coverage
+
+The provider suites use the following concrete checks in the current repository:
+
+| Provider | Own-tenant operation | Cross-tenant boundary | Additional checks |
+|---|---|---|---|
+| PostgreSQL | Signed tenant sessions and own-row reads | Cross-tenant read filtering and write/update/delete rejection | Missing, invalid, expired and tampered identity cases; live concurrency and durable break-glass audit |
+| MySQL 8 | Own-database reads and prepared writes through the gateway | Cross-database read/write and database-switch rejection | Invalid password and post-denial tenant binding |
+| MariaDB | Own-database reads and prepared writes through the gateway | Cross-database read/write and database-switch rejection | Invalid password and post-denial tenant binding |
+| CockroachDB | Tenant-role reads through Proxima | RLS-filtered reads and denied cross-tenant writes | Signed tenant tokens and provider role policies |
+| MongoDB | Own database reads through the gateway | Cross-database reads/writes and cross-database lookup rejection | Database enumeration, transaction admission and topology-field checks |
+| Redis | Own-namespace reads and writes through TLS gateway | Tenant key namespace separation | Unsupported administrative command denial and invalid credential rejection |
+| Microsoft SQL Server | Separate tenant database read/write | Cross-database access and tenant database switching | Elevated-role, impersonation and invalid-password checks |
+| SQLite | Tenant file access under native provider tests | File path and symlink boundary checks | Local embedded-provider path handling |
+| Oracle Database | Separate schema owner access | Cross-schema data visibility checks | Privilege and role inspection, including elevated privilege checks |
+| Amazon DynamoDB | Own-partition GetItem access | Cross-partition GetItem and Query denial | Scan denial and distinct AWS IAM principal verification |
+| Apache Cassandra | Own-keyspace reads and writes | Cross-keyspace read denial | Role grants and unauthorized schema operation denial |
+| Elasticsearch | Tenant document search | DLS filtering and cross-index denial | FLS field restriction and cluster privilege denial |
+| OpenSearch | Tenant document search | DLS filtering and cross-index denial | FLS field restriction and cluster privilege denial |
+
+The shared Engine test group separately exercises emergency token validation and durable audit outbox persistence/acknowledgement. The PostgreSQL live profile exercises the emergency audit path against its live fixture. The current provider acceptance scripts do not execute a separate live break-glass workflow against every provider.
+
 ## 6. Performance and workload evidence
 
 Performance numbers must be interpreted with their workload and provider context.
