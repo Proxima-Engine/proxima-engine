@@ -5,7 +5,6 @@ Use this index to go directly to the task you need to complete.
 ## Get running
 
 - [Repository README](../README.md) — clone, configure, build and start the Engine.
-- [Enterprise multi-database demo](ENTERPRISE_DEMO.md) — run the provider security demonstration and inspect its evidence.
 - [PostgreSQL quickstart](QUICKSTART.md) — local PostgreSQL, SQL query, health and metrics.
 - [MySQL quickstart](QUICKSTART-MYSQL.md)
 - [MariaDB quickstart](QUICKSTART-MARIADB.md)
@@ -62,6 +61,7 @@ Use this index to go directly to the task you need to complete.
 - [Provider verification commands](VERIFICATION.md)
 - [Database production verification](DATABASE_PRODUCTION_VERIFICATION.md)
 - [Engineering validation case study](ENGINEERING_CASE_STUDY.md)
+- [Security demo](DEVELOPER_SECURITY_DEMO.md)
 
 ## Operate
 
