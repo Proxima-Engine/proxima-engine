@@ -392,6 +392,51 @@ source "$HOME/.config/proxima/enterprise-demo.env"
 
 Set the A and B variables to separate tenant-specific principals. For a multi-tenant scale run, create and provision the full tenant identity set on the provider first, then add one matching connection entry for each tenant. The benchmark deliberately fails when the selected tenant count exceeds the number of configured identities.
 
+### Generate large tenant connection profiles
+
+For a large tenant population, do not hand-edit thousands of JSON objects. Export the already-provisioned tenant connection details into a private CSV file with three columns: provider, tenant_id and connection_json. The connection_json column contains one provider-specific JSON object with that tenant's connection settings and credentials. Keep the CSV outside the repository and set its permissions to owner-only.
+
+Example CSV shape:
+
+~~~csv
+provider,tenant_id,connection_json
+postgres,tenant-00001,"{""dsn"":""postgresql://tenant-00001:REDACTED@127.0.0.1:6432/appdb""}"
+mysql,tenant-00001,"{""host"":""127.0.0.1"",""port"":3307,""username"":""tenant_00001"",""password"":""REDACTED"",""database"":""tenant_00001""}"
+mongodb,tenant-00001,"{""uri"":""mongodb://tenant_00001:REDACTED@127.0.0.1:27018/tenant_00001"",""database"":""tenant_00001"",""collection"":""records""}"
+redis,tenant-00001,"{""url"":""rediss://tenant_00001:REDACTED@127.0.0.1:6380/0"",""probe_key"":""proxima:{tenant-00001}:benchmark""}"
+~~~
+
+Generate the private benchmark JSON after exporting the full tenant set:
+
+~~~bash
+python3 scripts/build-provider-bench-config.py \
+  --input "$HOME/.config/proxima/tenant-connections.csv" \
+  --output "$HOME/.config/proxima/provider-bench-config.json" \
+  --minimum-tenants 50000 \
+  --require-all-providers
+chmod 600 "$HOME/.config/proxima/provider-bench-config.json"
+~~~
+
+The generator validates provider names, unique tenant IDs per provider, required connection fields and the minimum tenant count. With --require-all-providers, it requires at least the selected minimum count for every one of the 13 providers. It writes the resulting JSON with owner-only file permissions and does not print connection values or credentials.
+
+The required connection fields for each provider are listed in the connection profile table above. Optional fields such as read-only SQL statements, MongoDB filters, timeout values, TLS settings and search query bodies can be included inside connection_json. The tenant_id is supplied in its own CSV column and must not be repeated inside connection_json.
+
+Once the JSON is generated, run the same workload command for the full provider catalog:
+
+~~~bash
+bash scripts/proxima-enterprise-demo.sh \
+  --database all \
+  --config "$HOME/.config/proxima/provider-bench-config.json" \
+  --tenants 50000 \
+  --concurrency 25000 \
+  --max-workers 25000 \
+  --duration-seconds 60 \
+  --warmup-seconds 10 \
+  --ramp-interval-ms 5000
+~~~
+
+This config generator assembles profiles for provisioned tenant identities. It does not create provider users, IAM principals, databases, keyspaces, indices or gateway registry entries. Those must already exist and be scoped to the matching tenant before a live workload is started.
+
 ### Provider-specific read probes
 
 The live profile measures the provider request using the configured tenant identity. SQL providers run a read-only query. MongoDB uses find_one against the tenant's collection when supplied. Redis reads a tenant-scoped key when supplied. DynamoDB issues GetItem using the tenant's IAM profile and partition key. Cassandra executes the configured read-only statement. Elasticsearch and OpenSearch issue a search against the configured tenant index. The runner records the operation and the provider-specific result alongside latency.
