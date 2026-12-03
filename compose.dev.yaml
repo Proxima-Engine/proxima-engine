@@ -24,7 +24,7 @@ services:
       - "127.0.0.1:${PROXIMA_PGBOUNCER_HOST_PORT:-16432}:6432"
     volumes:
       - ./${PROXIMA_PGBOUNCER_CONFIG:-pgbouncer.ini}:/etc/pgbouncer/pgbouncer.ini:ro
-      - ${PROXIMA_PGBOUNCER_USERLIST:-pgbouncer-userlist.txt}:/etc/pgbouncer/userlist.txt:ro
+      - ./pgbouncer-userlist.txt:/etc/pgbouncer/userlist.txt:ro
     ulimits:
       nofile:
         soft: 200000
@@ -44,8 +44,6 @@ services:
       PROXIMA_LISTEN_ADDR: 0.0.0.0:6432
       PROXIMA_UPSTREAM_ADDR: pgbouncer:6432
       PROXIMA_TENANT_SIGNING_KEY: ${PROXIMA_TENANT_SIGNING_KEY:-}
-      PROXIMA_BREAK_GLASS_REPLAY_DIR: ${PROXIMA_BREAK_GLASS_REPLAY_DIR:-/var/lib/proxima/replays}
-      PROXIMA_BREAK_GLASS_OUTBOX_DIR: ${PROXIMA_BREAK_GLASS_OUTBOX_DIR:-/var/lib/proxima/break-glass-outbox}
       PROXIMA_MAX_CONNECTIONS: ${PROXIMA_MAX_CONNECTIONS:-4096}
       PROXIMA_MYSQL_MAX_CONNECTIONS: ${PROXIMA_MYSQL_MAX_CONNECTIONS:-128}
       PROXIMA_MONGODB_MAX_CONNECTIONS: ${PROXIMA_MONGODB_MAX_CONNECTIONS:-256}
