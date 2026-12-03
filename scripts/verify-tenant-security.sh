@@ -80,29 +80,37 @@ if selected postgres; then
   if port_check postgres "${PROXIMA_ENGINE_HOST_PORT:-6432}" "${PROXIMA_DASHBOARD_HOST_PORT:-9080}" "${PROXIMA_METRICS_HOST_PORT:-9090}" "${PROXIMA_POSTGRES_HOST_PORT:-15432}" "${PROXIMA_PGBOUNCER_HOST_PORT:-16432}"; then run_case postgres "Disposable PostgreSQL/PgBouncer A/B isolation, cross-tenant write and invalid-token tests" bash scripts/test-pgbouncer-pooling.sh; fi
  else skip postgres "Docker Compose v2, curl, Python 3 and Cargo are required." "Install Docker Desktop/Engine and Compose v2."; fi
 fi
-run_mysql_mariadb_fixtures(){
+run_mysql_provider_fixture(){
+ local provider="$1" container port root_password ready=0
  MYSQL_ROOT_PASSWORD="${MYSQL_ROOT_PASSWORD:-proxima-mysql-ci}"
  MARIADB_ROOT_PASSWORD="${MARIADB_ROOT_PASSWORD:-proxima-mariadb-ci}"
  export MYSQL_ROOT_PASSWORD MARIADB_ROOT_PASSWORD
- local mysql_id="proxima-verify-mysql-$RUN_ID" mariadb_id="proxima-verify-mariadb-$RUN_ID" ready=0
- docker run -d --name "$mysql_id" -p 127.0.0.1:3306:3306 -e MYSQL_ROOT_PASSWORD="$MYSQL_ROOT_PASSWORD" mysql:8.0 >/dev/null || return 1
- OWNED_CONTAINERS+=("$mysql_id")
- docker run -d --name "$mariadb_id" -p 127.0.0.1:3308:3306 -e MARIADB_ROOT_PASSWORD="$MARIADB_ROOT_PASSWORD" mariadb:11.4 >/dev/null || return 1
- OWNED_CONTAINERS+=("$mariadb_id")
+ if [[ "$provider" == mysql ]]; then
+  container="proxima-verify-mysql-$RUN_ID"; port=3306; root_password="$MYSQL_ROOT_PASSWORD"
+  docker run -d --name "$container" -p 127.0.0.1:3306:3306 -e MYSQL_ROOT_PASSWORD="$MYSQL_ROOT_PASSWORD" mysql:8.0 >/dev/null || return 1
+ else
+  container="proxima-verify-mariadb-$RUN_ID"; port=3308; root_password="$MARIADB_ROOT_PASSWORD"
+  docker run -d --name "$container" -p 127.0.0.1:3308:3306 -e MARIADB_ROOT_PASSWORD="$MARIADB_ROOT_PASSWORD" mariadb:11.4 >/dev/null || return 1
+ fi
+ OWNED_CONTAINERS+=("$container")
  for attempt in $(seq 1 90); do
-  if mysqladmin --protocol=TCP -h 127.0.0.1 -P 3306 -uroot -p"$MYSQL_ROOT_PASSWORD" ping --silent >/dev/null 2>&1 && mysqladmin --protocol=TCP -h 127.0.0.1 -P 3308 -uroot -p"$MARIADB_ROOT_PASSWORD" ping --silent >/dev/null 2>&1; then ready=1; break; fi
+  if mysqladmin --protocol=TCP -h 127.0.0.1 -P "$port" -uroot -p"$root_password" ping --silent >/dev/null 2>&1; then ready=1; break; fi
   sleep 2
  done
- if ((ready==0)); then docker logs "$mysql_id" >&2 || true; docker logs "$mariadb_id" >&2 || true; return 1; fi
- if selected mysql; then run_case mysql "Disposable MySQL 8 gateway tenant isolation" env PROXIMA_MYSQL_GATEWAY_SELECTION=mysql bash scripts/test-mysql-gateways-ci.sh; fi
- if selected mariadb; then run_case mariadb "Disposable MariaDB 11.4 gateway tenant isolation" env PROXIMA_MYSQL_GATEWAY_SELECTION=mariadb bash scripts/test-mysql-gateways-ci.sh; fi
+ if ((ready==0)); then docker logs "$container" >&2 || true; return 1; fi
+ if [[ "$provider" == mysql ]]; then PROXIMA_MYSQL_GATEWAY_SELECTION=mysql bash scripts/test-mysql-gateways-ci.sh
+ else PROXIMA_MYSQL_GATEWAY_SELECTION=mariadb bash scripts/test-mysql-gateways-ci.sh
+ fi
 }
 if selected mysql || selected mariadb; then
  if docker_ready && need mysql_mariadb_fixtures mysql mysqladmin openssl cargo python3; then
-  if port_free 3306 && port_free 3307 && port_free 3308; then run_mysql_mariadb_fixtures
-  else
-   if selected mysql; then skip mysql "Host port 3306, 3307 or 3308 is already in use." "Stop only the conflicting disposable test service."; fi
-   if selected mariadb; then skip mariadb "Host port 3306 or 3308 is already in use." "Stop only the conflicting disposable test service."; fi
+  if selected mysql; then
+   if port_free 3306 && port_free 3307; then run_case mysql "Disposable MySQL 8 gateway tenant isolation" run_mysql_provider_fixture mysql
+   else skip mysql "Host port 3306 or 3307 is already in use." "Stop only the conflicting disposable test service."; fi
+  fi
+  if selected mariadb; then
+   if port_free 3308 && port_free 3307; then run_case mariadb "Disposable MariaDB 11.4 gateway tenant isolation" run_mysql_provider_fixture mariadb
+   else skip mariadb "Host port 3307 or 3308 is already in use." "Stop only the conflicting disposable test service."; fi
   fi
  else
   if selected mysql; then skip mysql "Docker, mysql, mysqladmin, OpenSSL, Cargo and Python 3 are required." "Install the local provider tools."; fi
