@@ -99,9 +99,9 @@ run_mysql_mariadb_fixtures(){
 }
 if selected mysql || selected mariadb; then
  if docker_ready && need mysql_mariadb mysql mysqladmin openssl cargo python3; then
-  if port_free 3306 && port_free 3308; then run_mysql_mariadb_fixtures
+  if port_free 3306 && port_free 3307 && port_free 3308; then run_mysql_mariadb_fixtures
   else
-   if selected mysql; then skip mysql "Host port 3306 or 3308 is already in use." "Stop only the conflicting disposable test service."; fi
+   if selected mysql; then skip mysql "Host port 3306, 3307 or 3308 is already in use." "Stop only the conflicting disposable test service."; fi
    if selected mariadb; then skip mariadb "Host port 3306 or 3308 is already in use." "Stop only the conflicting disposable test service."; fi
   fi
  else
