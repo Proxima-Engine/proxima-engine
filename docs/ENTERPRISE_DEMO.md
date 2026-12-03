@@ -196,7 +196,7 @@ verification-results/
     │       └── provider-specific logs
     ├── postgresql-live-profile.log
     └── postgresql-live-profile/
-        └── postgres-live-<run-id>/
+        └── postgres-profile-<run-id>/
             ├── report.json
             ├── events.jsonl
             └── measured workload artifacts
