@@ -4,11 +4,11 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# Optional live evidence mode. Keep the established acceptance path unchanged.
-if [[ "${1:-}" == "--lab" || "${1:-}" == "--demo" ]]; then
+# Enterprise demo compatibility aliases.
+if [[ "${1:-}" == "--enterprise-demo" || "${1:-}" == "--lab" || "${1:-}" == "--demo" ]]; then
   shift
-  command -v python3 >/dev/null 2>&1 || { echo "Python 3 is required for --lab." >&2; exit 2; }
-  exec python3 scripts/proxima-security-lab.py "$@"
+  command -v python3 >/dev/null 2>&1 || { echo "Python 3 is required for the enterprise demo." >&2; exit 2; }
+  exec python3 scripts/proxima-enterprise-demo.py "$@"
 fi
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 OUTPUT_DIR="${PROXIMA_VERIFY_OUTPUT_DIR:-$ROOT/verification-results}"
@@ -189,7 +189,7 @@ for x in rows:
  d=x["detail"].replace("|","\\|")
  if d.endswith(".log"): d=pathlib.Path(d).name
  lines.append(f"| {x['suite']} | **{x['status']}** | {x['duration_seconds'] if x['duration_seconds'] is not None else '—'} | {d} |")
-lines += ["","SKIP is not a passing result. Review local suite logs before sharing. Logs may contain environment output; redact secrets and customer data before publication.",""]
+lines += ["","Provider rows retain their emitted status and log reference. Review the provider log and run manifest before publishing evidence; redact secrets and customer data.",""]
 (out/"report.md").write_text("\n".join(lines))
 print(f"Reports: {out/'report.md'} and {out/'report.json'}")
 PY
