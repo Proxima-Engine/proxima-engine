@@ -62,6 +62,10 @@ def main():
         if a.no_build: le["PROXIMA_LAB_NO_BUILD"]="1"
         lrc,lelap=run(["bash","scripts/run-postgres-live-tenant-lab.sh"],le,out/"postgresql-live-profile.log",events,"postgresql-live-profile")
         lr=list((out/"postgresql-live-profile").glob("postgres-live-*/report.json"))
+        live_events=list((out/"postgresql-live-profile").glob("postgres-live-*/events.jsonl"))
+        for event_path in live_events:
+            with events.open("a",encoding="utf-8") as destination:
+                destination.write(event_path.read_text(encoding="utf-8",errors="replace"))
         pg={"status":"PASS" if lrc==0 and lr else "FAIL","exit_code":lrc,"elapsed_seconds":round(lelap,3),
             "report":read_json(max(lr,key=lambda p:p.stat().st_mtime)) if lr else None}
     shared=[x for x in acceptance.get("results",[]) if x.get("suite") in ("engine_build","break_glass_tokens","break_glass_audit")]
@@ -99,8 +103,15 @@ def main():
       "- events.jsonl — timestamped observed process output.","- provider-acceptance/ — provider logs and acceptance report.",
       "- postgresql-live-profile/ — PostgreSQL workload logs and measured evidence when selected.",""]
     (out/"report.md").write_text("\n".join(lines))
-    trs="".join("<tr><td>"+html.escape(x["name"])+"</td><td>"+html.escape(x["status"])+"</td><td>"+html.escape(str(x["suite_duration_seconds"] or "—"))+"</td></tr>" for x in providers)
-    page="<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Proxima Enterprise Demo</title><style>body{font:16px system-ui;max-width:1050px;margin:36px auto;padding:0 20px;background:#0b1220;color:#e5edf8}h1{color:#8fc7ff}table{width:100%;border-collapse:collapse}td,th{padding:12px;border-bottom:1px solid #26364c;text-align:left}</style></head><body><h1>Proxima Engine — Enterprise Multi-Database Demo</h1><p>"+html.escape(runid)+" · "+html.escape(a.database)+" · "+overall+"</p><table><thead><tr><th>Provider</th><th>Acceptance</th><th>Suite duration</th></tr></thead><tbody>"+trs+"</tbody></table><p>Evidence: report.md · report.json · events.jsonl</p></body></html>"
+    trs="".join("<tr><td>"+html.escape(x["name"])+"</td><td>"+html.escape(x["status"])+"</td><td>"+html.escape(str(x["suite_duration_seconds"] or "—"))+"</td><td>"+html.escape(str(x.get("detail") or ""))+"</td></tr>" for x in providers)
+    perf=""
+    if pg:
+        metrics=(pg.get("report") or {}).get("metrics",{})
+        perf="<h2>PostgreSQL live workload</h2><p>Requests: "+html.escape(str(metrics.get("requests_observed")))+" · Throughput: "+html.escape(str(metrics.get("requests_per_second")))+" requests/s · Peak concurrent sessions: "+html.escape(str(metrics.get("peak_concurrent_sessions")))+"</p><table><thead><tr><th>Scenario</th><th>Samples</th><th>p50 ms</th><th>p95 ms</th><th>p99 ms</th></tr></thead><tbody>"
+        for name,d in metrics.get("security_event_distributions",{}).items():
+            perf+="<tr><td>"+html.escape(name)+"</td><td>"+html.escape(str(d.get("samples")))+"</td><td>"+html.escape(str(d.get("p50_ms")))+"</td><td>"+html.escape(str(d.get("p95_ms")))+"</td><td>"+html.escape(str(d.get("p99_ms")))+"</td></tr>"
+        perf+="</tbody></table>"
+    page="<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>Proxima Enterprise Demo</title><style>body{font:16px system-ui;max-width:1150px;margin:36px auto;padding:0 20px;background:#0b1220;color:#e5edf8}h1{color:#8fc7ff}table{width:100%;border-collapse:collapse;margin:16px 0 30px}td,th{padding:12px;border-bottom:1px solid #26364c;text-align:left;vertical-align:top}small{color:#aab8ca}</style></head><body><h1>Proxima Engine — Enterprise Multi-Database Demo</h1><p>Run "+html.escape(runid)+" · "+html.escape(a.database)+" · <strong>"+overall+"</strong></p><h2>Provider acceptance</h2><table><thead><tr><th>Provider</th><th>Result</th><th>Suite duration</th><th>Suite evidence</th></tr></thead><tbody>"+trs+"</tbody></table>"+perf+"<p><small>Evidence: report.md · report.json · events.jsonl · provider-specific logs</small></p></body></html>"
     (out/"report.html").write_text(page)
     print("\nHTML report: "+str(out/"report.html")); print("JSON report: "+str(out/"report.json"))
     if overall=="FAIL": return 1
