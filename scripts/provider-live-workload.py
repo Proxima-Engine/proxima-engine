@@ -51,7 +51,7 @@ def make_probe(provider,cfg):
     if provider=="sqlite":
         import sqlite3
         conn=sqlite3.connect(cfg["path"],timeout=float(cfg.get("timeout_seconds",10)),check_same_thread=False)
-        return lambda:conn.execute("SELECT 1").fetchone(),conn.close
+        return lambda:conn.execute(cfg.get("query","SELECT 1")).fetchone(),conn.close
     if provider=="oracle":
         oracledb=importlib.import_module("oracledb"); conn=oracledb.connect(user=cfg["username"],password=cfg["password"],dsn=cfg["dsn"])
         def query():
