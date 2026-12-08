@@ -111,8 +111,8 @@ impl EngineMetrics {
         self.revocation_snapshot_stale_total.fetch_add(1, Ordering::Relaxed);
     }
     pub fn set_revocation_snapshot_freshness(&self, age_seconds: Option<u64>, fresh: bool) {
-        self.revocation_snapshot_present.store(i64::from(age_seconds.is_some()), Ordering::Relaxed);
-        self.revocation_snapshot_fresh.store(i64::from(age_seconds.is_some() && fresh), Ordering::Relaxed);
+        self.revocation_snapshot_present.store(if age_seconds.is_some() { 1 } else { 0 }, Ordering::Relaxed);
+        self.revocation_snapshot_fresh.store(if age_seconds.is_some() && fresh { 1 } else { 0 }, Ordering::Relaxed);
         self.revocation_snapshot_age_seconds.store(age_seconds.unwrap_or_default(), Ordering::Relaxed);
     }
 
