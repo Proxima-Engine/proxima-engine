@@ -357,6 +357,21 @@ mod tests {
     }
 
     #[test]
+    fn revocation_freshness_metrics_expose_snapshot_and_ack_state() {
+        let metrics = EngineMetrics::default();
+        metrics.revocation_snapshot_applied();
+        metrics.revocation_snapshot_acknowledged();
+        metrics.set_revocation_snapshot_freshness(Some(4), true);
+        let output = metrics.render_prometheus();
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshots_applied_total 1\\n"));
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_acknowledgements_total 1\\n"));
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_age_seconds 4\\n"));
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_present 1\\n"));
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_fresh 1\\n"));
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_last_success_timestamp_seconds "));
+    }
+
+    #[test]
     fn metrics_exposition_is_prometheus_compatible_and_tracks_sessions() {
         let metrics = EngineMetrics::default();
         metrics.connection_accepted();
