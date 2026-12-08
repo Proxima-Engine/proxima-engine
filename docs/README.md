@@ -44,6 +44,8 @@ Use this index to go directly to the task you need to complete.
 - [Multi-database architecture](ARCHITECTURE.md)
 - [Tenant isolation](TENANT_ISOLATION.md)
 - [Security architecture](SECURITY.md)
+- [Formal tenant-isolation model](formal-tenant-isolation-model.md) — bounded executable reference model and invariant traceability.
+- [Zero-trust session enforcement](ZERO_TRUST_SESSION_ENFORCEMENT.md) — signed revocation snapshots, 20-second authorization lease, active-session cancellation, acknowledgements and Prometheus signals.
 - [Cloud-to-Engine runtime lifecycle](CLOUD_ENGINE_RUNTIME_LIFECYCLE.md)
 - [Node enrollment and trust](NODE_ENROLLMENT.md)
 - [Gateway authentication](MYSQL_GATEWAY_AUTH.md)
