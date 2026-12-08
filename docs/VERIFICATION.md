@@ -248,3 +248,38 @@ The AWS acceptance script requires two distinct least-privilege AWS CLI profiles
     bash scripts/test-dynamodb-leading-keys-aws.sh
 
 It verifies own-partition reads/writes, cross-tenant GetItem and Query denial, and Scan denial against real AWS IAM. DynamoDB Local is not an acceptable substitute. Use a disposable AWS account/table and never run the script against production data.
+
+## Tenant revocation and snapshot-freshness acceptance
+
+The Engine-side tenant-token revocation path is documented in [Zero-trust session enforcement](ZERO_TRUST_SESSION_ENFORCEMENT.md). Its acceptance checks must verify behavior, not only the presence of code or metrics.
+
+Run the focused registry tests:
+
+```bash
+cargo test -p proxima-engine session_registry
+```
+
+Run workspace formatting, compilation, tests and Clippy:
+
+```bash
+cargo fmt --all -- --check
+cargo check --workspace --all-targets
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+For a Control Plane-connected staging node, verify each scenario:
+
+1. An enrolled Engine refuses tenant-session admission before the first signed revocation snapshot.
+2. A valid snapshot is checked against the node ID, organization ID, timestamp, nonce, fingerprint format, HMAC signature and SHA-256 snapshot digest before application.
+3. A revoked token cannot establish a new PostgreSQL tenant session.
+4. A matching active PostgreSQL tenant session is terminated after the Engine applies the revocation snapshot.
+5. A different valid token fingerprint is not cancelled by that token-specific revocation.
+6. If the Control Plane becomes unreachable, the 20-second snapshot lease expires; new tenant sessions are denied and active registered tenant sessions are terminated within the watchdog's one-second scheduling interval.
+7. After connectivity returns, the Engine resumes tenant admission only after a new signed snapshot is applied.
+8. A node restart repeats the initial-snapshot admission gate.
+9. The signed acknowledgement matches the exact latest snapshot issued by the Control Plane; stale or mismatched acknowledgements are rejected.
+10. The Engine metrics report snapshot presence, last-success timestamp, age, freshness, applied snapshots, acknowledgements and lease expirations.
+
+The tenant-token revocation path described here is the PostgreSQL tenant startup-token flow. Other provider integrations use provider-native authorization and must be validated with their own provider-specific acceptance guides. Do not infer that PostgreSQL token revocation automatically revokes native IAM roles, SQL logins, Redis ACL users, Cassandra roles or search-service API keys.
+
