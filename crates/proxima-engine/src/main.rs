@@ -2479,6 +2479,10 @@ async fn main() -> io::Result<()> {
                         continue;
                     }
                     let snapshot_digest = hex::encode(Sha256::digest(canonical_response.as_bytes()));
+                    if snapshot["snapshot_digest"].as_str() != Some(snapshot_digest.as_str()) {
+                        error!("tenant revocation snapshot digest did not match the signed canonical response");
+                        continue;
+                    }
                     let revoked_token_count = hashes.len() as i64;
                     let notified = registry.apply_revocation_snapshot(hashes).await;
                     metrics::global().revocation_snapshot_applied();
