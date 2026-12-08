@@ -16,7 +16,8 @@ The Engine resolves its pull URL in this order:
 
 1. `PROXIMA_NODE_REVOCATION_PULL_URL`, when configured.
 2. A URL derived from `PROXIMA_NODE_ENROLLMENT_URL`.
-3. A URL derived from `PROXIMA_ATTESTATION_INGEST_URL`.
+3. A URL derived from `PROXIMA_NODE_HEARTBEAT_URL`.
+4. A URL derived from `PROXIMA_ATTESTATION_INGEST_URL`.
 
 The default route is `POST /api/v1/nodes/tenant-revocations/pull`. The Engine disables HTTP redirects and applies the existing HTTPS and explicit local-development transport policy.
 
