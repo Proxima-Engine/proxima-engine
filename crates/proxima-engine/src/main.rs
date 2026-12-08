@@ -2419,6 +2419,7 @@ async fn main() -> io::Result<()> {
                         "nonce": nonce.to_string(),
                         "signature": hex::encode(request_mac.finalize().into_bytes())
                     });
+                    let pull_started = Instant::now();
                     let response = match client.post(&url).json(&payload).send().await {
                         Ok(response) if response.status().is_success() => response,
                         Ok(response) => {
@@ -2485,9 +2486,16 @@ async fn main() -> io::Result<()> {
                         error!("tenant revocation snapshot digest did not match the signed canonical response");
                         continue;
                     }
+                    let snapshot_age = pull_started.elapsed();
+                    if snapshot_age > std::time::Duration::from_secs(20) {
+                        error!(age_seconds=snapshot_age.as_secs(), "tenant revocation snapshot arrived after its authorization lease and was discarded");
+                        continue;
+                    }
                     let revoked_token_count = hashes.len() as i64;
-                    let notified = registry.apply_revocation_snapshot(hashes).await;
-                    metrics::global().revocation_snapshot_applied();
+                    let notified = registry
+                        .apply_revocation_snapshot_with_age(hashes, snapshot_age)
+                        .await;
+                    metrics::global().revocation_snapshot_applied_at(timestamp.max(0) as u64);
                     pending_ack = Some((timestamp, snapshot_digest, revoked_token_count));
                     if notified > 0 {
                         info!(notified_sessions=notified, "tenant revocation snapshot applied; active PostgreSQL sessions terminated");
