@@ -223,6 +223,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn late_snapshot_cannot_reopen_expired_admission_lease() {
+        let registry = SessionRegistry::default();
+        registry.configure_snapshot_lease(Duration::from_secs(20)).await;
+        registry.require_verified_snapshot().await;
+        registry
+            .apply_revocation_snapshot_with_age(
+                std::iter::empty::<String>(),
+                Duration::from_secs(21),
+            )
+            .await;
+        assert!(!registry.snapshot_is_fresh().await);
+        assert!(registry.register("new-token".into()).await.is_err());
+    }
+
+    #[tokio::test]
     async fn later_authoritative_snapshot_prunes_expired_revocations() {
         let registry = SessionRegistry::default();
         registry.apply_revocation_snapshot(["expired-token"]).await;
