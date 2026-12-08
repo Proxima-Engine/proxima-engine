@@ -256,13 +256,13 @@ impl EngineMetrics {
             duration as f64 / 1_000_000.0,
             completed
         );
-        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshots_applied_total Verified signed tenant revocation snapshots applied.\\n# TYPE proxima_engine_tenant_revocation_snapshots_applied_total counter\\nproxima_engine_tenant_revocation_snapshots_applied_total {}\\n", self.revocation_snapshot_applied_total.load(Ordering::Relaxed)));
-        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_acknowledgements_total Successful signed acknowledgements delivered to the Control Plane.\\n# TYPE proxima_engine_tenant_revocation_snapshot_acknowledgements_total counter\\nproxima_engine_tenant_revocation_snapshot_acknowledgements_total {}\\n", self.revocation_snapshot_acknowledged_total.load(Ordering::Relaxed)));
-        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_lease_expirations_total Revocation snapshot lease expirations that forced fail-closed session termination.\\n# TYPE proxima_engine_tenant_revocation_snapshot_lease_expirations_total counter\\nproxima_engine_tenant_revocation_snapshot_lease_expirations_total {}\\n", self.revocation_snapshot_stale_total.load(Ordering::Relaxed)));
-        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_last_success_timestamp_seconds Unix timestamp of the last verified tenant revocation snapshot.\\n# TYPE proxima_engine_tenant_revocation_snapshot_last_success_timestamp_seconds gauge\\nproxima_engine_tenant_revocation_snapshot_last_success_timestamp_seconds {}\\n", self.revocation_snapshot_last_success_timestamp_seconds.load(Ordering::Relaxed)));
-        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_age_seconds Age of the last verified tenant revocation snapshot.\\n# TYPE proxima_engine_tenant_revocation_snapshot_age_seconds gauge\\nproxima_engine_tenant_revocation_snapshot_age_seconds {}\\n", self.revocation_snapshot_age_seconds.load(Ordering::Relaxed)));
-        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_present Whether this Engine has applied an initial verified snapshot.\\n# TYPE proxima_engine_tenant_revocation_snapshot_present gauge\\nproxima_engine_tenant_revocation_snapshot_present {}\\n", self.revocation_snapshot_present.load(Ordering::Relaxed)));
-        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_fresh Whether the last verified snapshot remains within its authorization lease.\\n# TYPE proxima_engine_tenant_revocation_snapshot_fresh gauge\\nproxima_engine_tenant_revocation_snapshot_fresh {}\\n", self.revocation_snapshot_fresh.load(Ordering::Relaxed)));
+        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshots_applied_total Verified signed tenant revocation snapshots applied.\n# TYPE proxima_engine_tenant_revocation_snapshots_applied_total counter\nproxima_engine_tenant_revocation_snapshots_applied_total {}\n", self.revocation_snapshot_applied_total.load(Ordering::Relaxed)));
+        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_acknowledgements_total Successful signed acknowledgements delivered to the Control Plane.\n# TYPE proxima_engine_tenant_revocation_snapshot_acknowledgements_total counter\nproxima_engine_tenant_revocation_snapshot_acknowledgements_total {}\n", self.revocation_snapshot_acknowledged_total.load(Ordering::Relaxed)));
+        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_lease_expirations_total Revocation snapshot lease expirations that forced fail-closed session termination.\n# TYPE proxima_engine_tenant_revocation_snapshot_lease_expirations_total counter\nproxima_engine_tenant_revocation_snapshot_lease_expirations_total {}\n", self.revocation_snapshot_stale_total.load(Ordering::Relaxed)));
+        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_last_success_timestamp_seconds Unix timestamp of the last verified tenant revocation snapshot.\n# TYPE proxima_engine_tenant_revocation_snapshot_last_success_timestamp_seconds gauge\nproxima_engine_tenant_revocation_snapshot_last_success_timestamp_seconds {}\n", self.revocation_snapshot_last_success_timestamp_seconds.load(Ordering::Relaxed)));
+        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_age_seconds Age of the last verified tenant revocation snapshot.\n# TYPE proxima_engine_tenant_revocation_snapshot_age_seconds gauge\nproxima_engine_tenant_revocation_snapshot_age_seconds {}\n", self.revocation_snapshot_age_seconds.load(Ordering::Relaxed)));
+        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_present Whether this Engine has applied an initial verified snapshot.\n# TYPE proxima_engine_tenant_revocation_snapshot_present gauge\nproxima_engine_tenant_revocation_snapshot_present {}\n", self.revocation_snapshot_present.load(Ordering::Relaxed)));
+        output.push_str(&format!("# HELP proxima_engine_tenant_revocation_snapshot_fresh Whether the last verified snapshot remains within its authorization lease.\n# TYPE proxima_engine_tenant_revocation_snapshot_fresh gauge\nproxima_engine_tenant_revocation_snapshot_fresh {}\n", self.revocation_snapshot_fresh.load(Ordering::Relaxed)));
         output.push_str("# HELP proxima_engine_query_roundtrip_latency_seconds PostgreSQL request-to-completion latency observed by the proxy.\n");
         output.push_str("# TYPE proxima_engine_query_roundtrip_latency_seconds histogram\n");
         let buckets = [
@@ -367,11 +367,11 @@ mod tests {
         metrics.revocation_snapshot_acknowledged();
         metrics.set_revocation_snapshot_freshness(Some(4), true);
         let output = metrics.render_prometheus();
-        assert!(output.contains("proxima_engine_tenant_revocation_snapshots_applied_total 1\\n"));
-        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_acknowledgements_total 1\\n"));
-        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_age_seconds 4\\n"));
-        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_present 1\\n"));
-        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_fresh 1\\n"));
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshots_applied_total 1\n"));
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_acknowledgements_total 1\n"));
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_age_seconds 4\n"));
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_present 1\n"));
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_fresh 1\n"));
         assert!(output.contains("proxima_engine_tenant_revocation_snapshot_last_success_timestamp_seconds "));
     }
 
