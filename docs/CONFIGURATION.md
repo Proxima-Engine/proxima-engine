@@ -40,6 +40,19 @@ Boolean settings accept `1`, `true`, `yes`, `on`, `0`, `false`, `no`, and `off` 
 
 Supply the node ID, enrollment URL, and one-time token together. Store the resulting identity file securely and use a different path for each node. See [Node enrollment](NODE_ENROLLMENT.md).
 
+## Tenant revocation synchronization
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PROXIMA_NODE_REVOCATION_PULL_URL` | Derived from enrollment URL or attestation URL | HTTPS endpoint for signed tenant-revocation snapshots |
+| `PROXIMA_NODE_REVOCATION_ACK_URL` | Derived from the pull URL | HTTPS endpoint for signed acknowledgement after a snapshot is verified and applied |
+
+An enrolled node requires a valid node ID, organization ID, 32-byte node signing key and revocation pull endpoint. If `PROXIMA_NODE_ID` is set but the revocation identity or endpoint is missing or invalid, Engine startup fails closed rather than disabling revocation enforcement.
+
+The Engine polls every five seconds. Each verified snapshot has a 20-second authorization lease, checked by a one-second watchdog. If synchronization is lost beyond the lease, new tenant sessions are denied and active registered PostgreSQL tenant sessions are terminated. The initial verified snapshot is required after every Engine process start. These timing values are enforced by the Engine and are not user-configurable.
+
+After applying a snapshot, the Engine sends a signed acknowledgement. The Control Plane records the latest acknowledgement for Fleet visibility. Acknowledgement status is separate from the node heartbeat. See [Zero-trust session enforcement](ZERO_TRUST_SESSION_ENFORCEMENT.md).
+
 ## Attestation and evidence delivery
 
 | Variable | Default | Purpose |
