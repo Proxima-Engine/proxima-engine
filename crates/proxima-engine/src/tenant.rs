@@ -17,6 +17,7 @@ const SIGNATURE_HEX_LENGTH: usize = 64;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TenantContext {
     pub tenant_id: String,
+    pub revocation_id: String,
     pub expires_at: u64,
     pub emergency: bool,
     pub emergency_nonce_hash: Option<String>,
@@ -191,6 +192,7 @@ impl TenantTokenVerifier {
 
         Ok(TenantContext {
             tenant_id: tenant_id.to_owned(),
+            revocation_id: hex::encode(Sha256::digest(token.as_bytes())),
             expires_at,
             emergency: false,
             emergency_nonce_hash: None,
@@ -256,6 +258,7 @@ impl TenantTokenVerifier {
             .map_err(|_| TenantTokenError::EmergencyReplayStoreUnavailable)?;
         Ok(TenantContext {
             tenant_id: tenant_id.to_owned(),
+            revocation_id: hex::encode(Sha256::digest(token.as_bytes())),
             expires_at,
             emergency: true,
             emergency_nonce_hash: Some(nonce_hash),
@@ -353,6 +356,7 @@ mod tests {
             verifier.verify(&token, 1_000).unwrap(),
             TenantContext {
                 tenant_id: "tenant_a".into(),
+                revocation_id: hex::encode(Sha256::digest(token.as_bytes())),
                 expires_at: 2_000,
                 emergency: false,
                 emergency_nonce_hash: None
