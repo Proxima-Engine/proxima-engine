@@ -275,7 +275,7 @@ For a Control Plane-connected staging node, verify each scenario:
 3. A revoked token cannot establish a new PostgreSQL tenant session.
 4. A matching active PostgreSQL tenant session is terminated after the Engine applies the revocation snapshot.
 5. A different valid token fingerprint is not cancelled by that token-specific revocation.
-6. If the Control Plane becomes unreachable, the 20-second snapshot lease expires; new tenant sessions are denied and active registered tenant sessions are terminated within the watchdog's one-second scheduling interval.
+6. If the Control Plane becomes unreachable, the 20-second snapshot lease expires; new tenant sessions are denied and active registered tenant sessions are signalled for termination on the first watchdog pass after lease expiry; the one-second value is the check cadence, not a hard real-time scheduling guarantee.
 7. After connectivity returns, the Engine resumes tenant admission only after a new signed snapshot is applied.
 8. A node restart repeats the initial-snapshot admission gate.
 9. The signed acknowledgement matches the exact latest snapshot issued by the Control Plane; stale or mismatched acknowledgements are rejected.
