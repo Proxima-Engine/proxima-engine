@@ -2543,6 +2543,7 @@ async fn main() -> io::Result<()> {
                 let probe_upstream_tls_mode = config.upstream_tls_mode;
                 let probe_upstream_server_name = config.upstream_tls_server_name.clone();
                 let probe_limit = connection_limit.clone();
+                let probe_session_registry = session_registry.clone();
                 tokio::spawn(async move {
                     loop {
                         let (client, peer) = match probe_listener.accept().await {
@@ -2566,6 +2567,7 @@ async fn main() -> io::Result<()> {
                         let role_prefix = probe_role_prefix.clone();
                         let upstream_connector = probe_upstream_connector.clone();
                         let server_name = probe_upstream_server_name.clone();
+                        let session_registry = probe_session_registry.clone();
                         tokio::spawn(async move {
                             let _permit = permit;
                             if let Err(error) = handle_connection(
@@ -2582,6 +2584,7 @@ async fn main() -> io::Result<()> {
                                 false,
                                 probe_upstream_tls_mode,
                                 server_name.as_deref(),
+                                &session_registry,
                             )
                             .await
                             {
@@ -2658,6 +2661,7 @@ async fn main() -> io::Result<()> {
                 let require_client_tls = config.require_client_tls;
                 let upstream_tls_mode = config.upstream_tls_mode;
                 let upstream_tls_server_name = config.upstream_tls_server_name.clone();
+                let session_registry = session_registry.clone();
 
                 tokio::spawn(async move {
                     let _permit = permit;
@@ -2675,6 +2679,7 @@ async fn main() -> io::Result<()> {
                         require_client_tls,
                         upstream_tls_mode,
                         upstream_tls_server_name.as_deref(),
+                        &session_registry,
                     ).await {
                         metrics::global().session_failed();
                         let security_failure = matches!(err.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::InvalidData);
@@ -2727,6 +2732,7 @@ async fn handle_connection(
     require_client_tls: bool,
     upstream_tls_mode: UpstreamTlsMode,
     upstream_tls_server_name: Option<&str>,
+    session_registry: &SessionRegistry,
 ) -> io::Result<()> {
     info!(peer = %peer, "client connected");
 
