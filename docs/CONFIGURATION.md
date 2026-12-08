@@ -49,7 +49,7 @@ Supply the node ID, enrollment URL, and one-time token together. Store the resul
 
 An enrolled node requires a valid node ID, organization ID, 32-byte node signing key and revocation pull endpoint. If `PROXIMA_NODE_ID` is set but the revocation identity or endpoint is missing or invalid, Engine startup fails closed rather than disabling revocation enforcement.
 
-The Engine polls every five seconds. Each verified snapshot has a 20-second authorization lease, checked by a one-second watchdog. If synchronization is lost beyond the lease, new tenant sessions are denied and active registered PostgreSQL tenant sessions are terminated. The initial verified snapshot is required after every Engine process start. These timing values are enforced by the Engine and are not user-configurable.
+The Engine derives the pull endpoint from the enrollment URL, heartbeat URL or attestation URL when no explicit pull URL is set. The Engine polls every five seconds. Each verified snapshot has a 20-second authorization lease, checked by a one-second watchdog. If synchronization is lost beyond the lease, new tenant sessions are denied and active registered PostgreSQL tenant sessions are terminated. The initial verified snapshot is required after every Engine process start. These timing values are enforced by the Engine and are not user-configurable.
 
 After applying a snapshot, the Engine sends a signed acknowledgement. The Control Plane records the latest acknowledgement for Fleet visibility. Acknowledgement status is separate from the node heartbeat. See [Zero-trust session enforcement](ZERO_TRUST_SESSION_ENFORCEMENT.md).
 
