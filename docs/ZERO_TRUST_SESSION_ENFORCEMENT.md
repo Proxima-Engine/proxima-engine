@@ -8,7 +8,7 @@ For a tenant-authenticated PostgreSQL connection, the Engine derives a SHA-256 f
 
 The registry is process-local. The Cloud Control Plane persists issued-token fingerprints and revocation state. An enrolled Engine requires a fresh signed snapshot after every process start before it admits tenant sessions.
 
-The token format documented here is the PostgreSQL tenant startup-token format. Other database integrations use their provider-native identities, credentials, grants, roles, IAM policies, namespaces and fail-closed checks; they do not authenticate using this PostgreSQL startup token.
+The token format documented here is the PostgreSQL tenant startup-token format. Other database integrations retain the existing native-provider lifecycle: the native provider runtime consumes revoked Cloud tenant-binding states, disables or revokes the corresponding provider identity, and reports signed lifecycle evidence through the tenant-binding coordinator. This registry is not duplicated across those runtimes, and they do not authenticate using the PostgreSQL startup token.
 
 ## Snapshot pull and signature verification
 
