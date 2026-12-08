@@ -2397,6 +2397,7 @@ async fn main() -> io::Result<()> {
                             }
                         }
                     }
+                    let pull_started = Instant::now();
                     let timestamp = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map(|value| value.as_secs() as i64)
