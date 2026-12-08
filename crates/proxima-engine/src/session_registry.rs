@@ -100,7 +100,10 @@ impl SessionRegistry {
             .difference(&state.revoked_fingerprints)
             .cloned()
             .collect();
-        state.revoked_fingerprints.extend(incoming);
+        // The Control Plane snapshot is the authoritative set of still-unexpired
+        // revocations. Expired credentials are independently rejected by token
+        // verification, so replacing the set also bounds long-running memory use.
+        state.revoked_fingerprints = incoming;
         let mut notified = 0;
         for session in state.sessions.values() {
             if newly_revoked.iter().any(|fingerprint| fingerprint == &session.fingerprint)
@@ -208,6 +211,18 @@ mod tests {
             io::ErrorKind::PermissionDenied
         );
         assert!(!registry.enforce_snapshot_freshness().await);
+    }
+
+    #[tokio::test]
+    async fn later_authoritative_snapshot_prunes_expired_revocations() {
+        let registry = SessionRegistry::default();
+        registry.apply_revocation_snapshot(["expired-token"]).await;
+        assert_eq!(
+            registry.register("expired-token".into()).await.unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        registry.apply_revocation_snapshot(std::iter::empty::<String>()).await;
+        assert!(registry.register("expired-token".into()).await.is_ok());
     }
 
     #[tokio::test]
