@@ -48,6 +48,14 @@ The integrations retain each provider's protocol and authorization model. Use th
 - **Provider security** — protocol-aware gateways for networked database protocols and native authorization integrations for embedded, cloud-native and service-native providers.
 - **Verification and operations** — provider-specific test suites, runtime health, Prometheus metrics and signed acknowledgement/evidence workflows.
 
+## Formal tenant model and zero-trust session enforcement
+
+The Engine verifies signed tenant-revocation snapshots from the Control Plane, applies a bounded 20-second authorization lease, blocks tenant session admission when no fresh snapshot is available, and terminates active registered PostgreSQL tenant sessions when the lease expires or a matching token is revoked. Per-node acknowledgements and Prometheus freshness metrics make synchronization visible to operators.
+
+- [Formal tenant-isolation model](docs/formal-tenant-isolation-model.md)
+- [Zero-trust session enforcement](docs/ZERO_TRUST_SESSION_ENFORCEMENT.md)
+- [Configuration reference](docs/CONFIGURATION.md#tenant-revocation-synchronization)
+
 ## Tenant security acceptance
 
 Run the tenant-isolation acceptance workflow across the supported database providers with one local command. The runner executes the available provider-specific suites, checks prerequisites, and produces consolidated Markdown and JSON evidence.
