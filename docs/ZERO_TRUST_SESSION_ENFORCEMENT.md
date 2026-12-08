@@ -89,7 +89,7 @@ proxima-node-tenant-revocation-ack-v1
 <revoked_token_count>
 ~~~
 
-The Control Plane authenticates the node and persists the latest acknowledgement. Replayed acknowledgement nonces are rejected, and an older snapshot cannot overwrite a newer acknowledgement. The Fleet API exposes acknowledgement status, timestamp, digest and revoked-token count separately from heartbeat health.
+The Control Plane authenticates the node and accepts the acknowledgement only when its timestamp, digest and revoked-token count exactly match the latest snapshot issued to that node. The issued snapshot digest is persisted before the signed response is returned. Replayed acknowledgement nonces and stale or mismatched snapshot acknowledgements are rejected. The Fleet API exposes acknowledgement status, timestamp, digest and revoked-token count separately from heartbeat health.
 
 An acknowledgement is an authenticated statement by the Engine process that it applied the snapshot. It is not remote attestation of the host or proof against a compromised Engine binary.
 
