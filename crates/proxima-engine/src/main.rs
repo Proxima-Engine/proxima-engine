@@ -2309,6 +2309,8 @@ async fn main() -> io::Result<()> {
         .filter(|value| !value.trim().is_empty())
         .or_else(|| std::env::var("PROXIMA_NODE_ENROLLMENT_URL").ok()
             .map(|value| value.replace("/api/v1/nodes/enroll", "/api/v1/nodes/tenant-revocations/pull")))
+        .or_else(|| std::env::var("PROXIMA_NODE_HEARTBEAT_URL").ok()
+            .map(|value| value.replace("/api/v1/nodes/heartbeat", "/api/v1/nodes/tenant-revocations/pull")))
         .or_else(|| std::env::var("PROXIMA_ATTESTATION_INGEST_URL").ok()
             .map(|value| value.replace("/api/v1/attestations", "/api/v1/nodes/tenant-revocations/pull")))
         .filter(|url| attestation_ingest_url_allowed(url, allow_insecure_attestation_http));
