@@ -2784,12 +2784,6 @@ async fn handle_connection(
 
     let (client, upstream, session) =
         establish(client, upstream, verifier, tenant_role_prefix).await?;
-    let mut session_lease = if let Some(context) = session.tenant_context.as_ref() {
-        Some(session_registry.register(context.revocation_id.clone()).await?)
-    } else {
-        None
-    };
-
     if let Some(context) = session.tenant_context.as_ref().filter(|c| c.emergency) {
         let node_id = std::env::var("PROXIMA_NODE_ID").unwrap_or_default();
         let nonce_hash = context.emergency_nonce_hash.as_deref().unwrap_or_default();
@@ -2804,6 +2798,11 @@ async fn handle_connection(
             ));
         }
     }
+    let mut session_lease = if let Some(context) = session.tenant_context.as_ref() {
+        Some(session_registry.register(context.revocation_id.clone()).await?)
+    } else {
+        None
+    };
     let session_started_at = Instant::now();
     metrics::global().session_started(session.tenant_context.is_some());
     info!(
