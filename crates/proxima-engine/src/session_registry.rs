@@ -92,10 +92,19 @@ impl SessionRegistry {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
+        self.apply_revocation_snapshot_with_age(revoked_fingerprints, Duration::ZERO).await
+    }
+
+    pub async fn apply_revocation_snapshot_with_age<I, S>(&self, revoked_fingerprints: I) -> usize
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let snapshot_received_at = Instant::now().checked_sub(snapshot_age).unwrap_or_else(Instant::now);
         let mut state = self.inner.lock().await;
         let incoming: HashSet<String> = revoked_fingerprints.into_iter().map(Into::into).collect();
         state.snapshot_loaded = true;
-        state.snapshot_received_at = Some(Instant::now());
+        state.snapshot_received_at = Some(snapshot_received_at);
         let newly_revoked: Vec<String> = incoming
             .difference(&state.revoked_fingerprints)
             .cloned()
