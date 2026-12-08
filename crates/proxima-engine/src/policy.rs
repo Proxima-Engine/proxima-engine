@@ -71,6 +71,7 @@ mod tests {
     fn context(expires_at: u64) -> TenantContext {
         TenantContext {
             tenant_id: "tenant_a".into(),
+            revocation_id: "a".repeat(64),
             expires_at,
             emergency: false,
             emergency_nonce_hash: None,
