@@ -2828,14 +2828,16 @@ async fn handle_connection(
     let query_latency = Arc::new(QueryLatencyTracker::default());
     let copy_result = if let Some(lease) = session_lease.as_mut() {
         tokio::select! {
-            result = tokio::try_join!(
+            result = async {
+                tokio::try_join!(
                 copy_frontend_messages(
                     &mut client_reader,
                     &mut upstream_writer,
                     query_latency.clone()
                 ),
                 copy_backend_messages(&mut upstream_reader, &mut client_writer, query_latency),
-            ) => result,
+                )
+            } => result,
             _ = lease.revoked.changed() => Err(io::Error::new(
                 io::ErrorKind::ConnectionAborted,
                 "tenant session revoked or revocation snapshot lease expired",
