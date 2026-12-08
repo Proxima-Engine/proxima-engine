@@ -97,12 +97,16 @@ pub fn global() -> Arc<EngineMetrics> {
 
 impl EngineMetrics {
     pub fn revocation_snapshot_applied(&self) {
-        self.revocation_snapshot_applied_total.fetch_add(1, Ordering::Relaxed);
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_secs())
             .unwrap_or_default();
-        self.revocation_snapshot_last_success_timestamp_seconds.store(now, Ordering::Relaxed);
+        self.revocation_snapshot_applied_at(now);
+    }
+    pub fn revocation_snapshot_applied_at(&self, snapshot_timestamp: u64) {
+        self.revocation_snapshot_applied_total.fetch_add(1, Ordering::Relaxed);
+        self.revocation_snapshot_last_success_timestamp_seconds
+            .store(snapshot_timestamp, Ordering::Relaxed);
     }
     pub fn revocation_snapshot_acknowledged(&self) {
         self.revocation_snapshot_acknowledged_total.fetch_add(1, Ordering::Relaxed);
