@@ -2144,7 +2144,8 @@ async fn main() -> io::Result<()> {
                     let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
                     loop {
                         interval.tick().await;
-                        let timestamp = std::time::SystemTime::now()
+                        let pull_started = Instant::now();
+                    let timestamp = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .map(|value| value.as_secs() as i64)
                             .unwrap_or_default();
@@ -2419,7 +2420,6 @@ async fn main() -> io::Result<()> {
                         "nonce": nonce.to_string(),
                         "signature": hex::encode(request_mac.finalize().into_bytes())
                     });
-                    let pull_started = Instant::now();
                     let response = match client.post(&url).json(&payload).send().await {
                         Ok(response) if response.status().is_success() => response,
                         Ok(response) => {
