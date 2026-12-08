@@ -2784,6 +2784,11 @@ async fn handle_connection(
 
     let (client, upstream, session) =
         establish(client, upstream, verifier, tenant_role_prefix).await?;
+    let mut session_lease = if let Some(context) = session.tenant_context.as_ref() {
+        Some(session_registry.register(context.revocation_id.clone()).await?)
+    } else {
+        None
+    };
 
     if let Some(context) = session.tenant_context.as_ref().filter(|c| c.emergency) {
         let node_id = std::env::var("PROXIMA_NODE_ID").unwrap_or_default();
@@ -2816,14 +2821,34 @@ async fn handle_connection(
     let (mut client_reader, mut client_writer) = tokio::io::split(client);
     let (mut upstream_reader, mut upstream_writer) = tokio::io::split(upstream);
     let query_latency = Arc::new(QueryLatencyTracker::default());
-    let copy_result = tokio::try_join!(
-        copy_frontend_messages(
-            &mut client_reader,
-            &mut upstream_writer,
-            query_latency.clone()
-        ),
-        copy_backend_messages(&mut upstream_reader, &mut client_writer, query_latency),
-    );
+    let copy_result = if let Some(lease) = session_lease.as_mut() {
+        tokio::select! {
+            result = tokio::try_join!(
+                copy_frontend_messages(
+                    &mut client_reader,
+                    &mut upstream_writer,
+                    query_latency.clone()
+                ),
+                copy_backend_messages(&mut upstream_reader, &mut client_writer, query_latency),
+            ) => result,
+            _ = lease.revoked.changed() => Err(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "tenant session revoked or revocation snapshot lease expired",
+            )),
+        }
+    } else {
+        tokio::try_join!(
+            copy_frontend_messages(
+                &mut client_reader,
+                &mut upstream_writer,
+                query_latency.clone()
+            ),
+            copy_backend_messages(&mut upstream_reader, &mut client_writer, query_latency),
+        )
+    };
+    if let Some(lease) = session_lease.take() {
+        session_registry.unregister(lease.id).await;
+    }
     let duration_micros = session_started_at
         .elapsed()
         .as_micros()
