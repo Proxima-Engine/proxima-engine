@@ -2144,8 +2144,7 @@ async fn main() -> io::Result<()> {
                     let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
                     loop {
                         interval.tick().await;
-                        let pull_started = Instant::now();
-                    let timestamp = std::time::SystemTime::now()
+                        let timestamp = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .map(|value| value.as_secs() as i64)
                             .unwrap_or_default();
