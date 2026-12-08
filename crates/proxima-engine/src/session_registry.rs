@@ -95,7 +95,11 @@ impl SessionRegistry {
         self.apply_revocation_snapshot_with_age(revoked_fingerprints, Duration::ZERO).await
     }
 
-    pub async fn apply_revocation_snapshot_with_age<I, S>(&self, revoked_fingerprints: I) -> usize
+    pub async fn apply_revocation_snapshot_with_age<I, S>(
+        &self,
+        revoked_fingerprints: I,
+        snapshot_age: Duration,
+    ) -> usize
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
