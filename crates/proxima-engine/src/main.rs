@@ -739,9 +739,29 @@ async fn attest_pending_aws_identity_bindings(
                 .into(),
         );
     }
+    let pending_bindings: Vec<&serde_json::Value> = bindings
+        .iter()
+        .filter(|binding| {
+            binding.get("provider_key").and_then(serde_json::Value::as_str) == Some("aws-iam")
+                && binding.get("verification_status").and_then(serde_json::Value::as_str) == Some("pending")
+        })
+        .collect();
+    if pending_bindings.is_empty() {
+        return Ok(());
+    }
+    let actual_principal = match timeout(
+        std::time::Duration::from_secs(5),
+        proxima_engine::workload_identity::current_aws_runtime_principal(),
+    ).await {
+        Ok(Ok(principal)) => principal,
+        _ => {
+            tracing::debug!("AWS STS runtime identity is unavailable on this Engine node; pending AWS bindings remain disabled");
+            return Ok(());
+        }
+    };
     let node_uuid = uuid::Uuid::parse_str(node_id)?;
     let organization_uuid = uuid::Uuid::parse_str(organization_id)?;
-    for binding in bindings {
+    for binding in pending_bindings {
         if binding
             .get("provider_key")
             .and_then(serde_json::Value::as_str)
@@ -769,12 +789,11 @@ async fn attest_pending_aws_identity_bindings(
             continue;
         }
         // A role mismatch is an expected outcome when a node sees pending
-        // bindings belonging to another runtime identity. It must not block
-        // ordinary database configuration reconciliation.
-        if proxima_engine::workload_identity::verify_aws_runtime_principal(principal_arn)
-            .await
-            .is_err()
-        {
+        // bindings belonging to another runtime identity.
+        if !proxima_engine::workload_identity::aws_runtime_principal_matches(
+            principal_arn,
+            &actual_principal,
+        ) {
             continue;
         }
         let timestamp = std::time::SystemTime::now()
