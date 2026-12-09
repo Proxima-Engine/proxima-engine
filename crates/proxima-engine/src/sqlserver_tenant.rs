@@ -258,7 +258,10 @@ impl SqlServerTenant {
                 quote_identifier(&self.login)
             ))
             .await
-            .map_err(provider)
+            .map_err(provider)?;
+        // Disable future logins and terminate every existing SQL Server session
+        // for this tenant login. Lack of KILL/DMV permission is a hard failure.
+        executor.execute(&terminate_sessions_sql(&self.login)).await.map_err(provider)
     }
 
     /// Destructive offboarding. Invoke only after an explicit data-retention decision.
@@ -305,6 +308,13 @@ fn validate_password(password: &str) -> Result<(), SqlServerTenantError> {
         Ok(())
     }
 }
+fn terminate_sessions_sql(login: &str) -> String {
+    format!(
+        "DECLARE @login_name sysname=N'{}'; DECLARE @kill nvarchar(max)=N''; SELECT @kill=@kill+N'KILL '+CONVERT(nvarchar(11),session_id)+N';' FROM sys.dm_exec_sessions WHERE login_name=@login_name AND session_id<>@@SPID; IF LEN(@kill)>0 EXEC sys.sp_executesql @kill;",
+        escape_literal(login)
+    )
+}
+
 fn quote_identifier(value: &str) -> String {
     format!("[{}]", value.replace(']', "]]"))
 }
@@ -547,6 +557,17 @@ mod tests {
             SqlServerTenant::new("customer_01", "a-long-random-sql-server-secret").unwrap();
         assert_eq!(tenant.database(), "AGATA_customer_01");
         assert_eq!(tenant.login(), "agata_customer_01_app");
+    }
+
+    #[test]
+    fn sqlserver_revocation_terminates_only_the_target_login_sessions() {
+        let sql = terminate_sessions_sql("agata_tenant_app");
+        assert!(sql.contains("login_name=@login_name"));
+        assert!(sql.contains("session_id<>@@SPID"));
+        assert!(sql.contains("KILL "));
+        assert!(sql.contains("agata_tenant_app"));
+        let escaped = terminate_sessions_sql("tenant'o");
+        assert!(escaped.contains("tenant''o"));
     }
 
     #[test]

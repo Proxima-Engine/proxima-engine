@@ -9,7 +9,7 @@ use crate::{
     oracle_tenant::{OracleExecutor, OracleRsExecutor, OracleTenant},
     runtime_reconciliation::{self, RuntimePhase, RuntimeRecord},
     search_cluster::{SearchClusterClient, SearchProvider, TenantSearchCredential},
-    sqlite_tenant::SqliteTenantDatabase,
+    sqlite_tenant::{validate_tenant_id, SqliteTenantDatabase},
     sqlserver_runtime::VerifiedBinding,
 };
 use serde_json::{json, Value};
@@ -405,6 +405,7 @@ impl NativeProviderRuntime {
                     .filter(|b| b.get("status").and_then(Value::as_str) == Some("revoked"))
                 {
                     let tenant_key = required(binding, "namespace")?;
+                    validate_tenant_id(tenant_key)?;
                     let marker_dir = root.join("revoked");
                     fs::create_dir_all(&marker_dir)?;
                     write_private(
@@ -620,7 +621,7 @@ impl NativeProviderRuntime {
                         target_id,
                         revision,
                         "revoked",
-                        json!({"iam_role":tenant.role_name(),"role_deleted":true}),
+                        json!({"iam_role":tenant.role_name(),"role_deleted":false,"active_sessions_revoked_by_token_issue_time":true,"new_role_assumptions_denied":true}),
                     )?);
                 }
                 for user in users {
@@ -643,7 +644,7 @@ impl NativeProviderRuntime {
                     } else {
                         tenant.verify(&admin).await?;
                     }
-                    evidence.push(binding_evidence(provider, binding, target_id, revision, "active", json!({"iam_role":tenant.role_name(),"table_arn":table_arn,"leading_keys_partition_scope_verified":true,"session_duration_seconds":3600}))?);
+                    evidence.push(binding_evidence(provider, binding, target_id, revision, "active", json!({"iam_role":tenant.role_name(),"table_arn":table_arn,"leading_keys_partition_scope_verified":true,"iam_role_max_session_duration_seconds":3600}))?);
                 }
             }
             "elasticsearch" => {

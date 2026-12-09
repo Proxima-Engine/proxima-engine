@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DynamoTenantError {
@@ -88,7 +89,7 @@ impl DynamoTenant {
         Ok(())
     }
     /// Rotation replaces the trust policy and policy document in place. Clients
-    /// must obtain fresh STS sessions; existing sessions expire within 1 hour.
+    /// must obtain fresh STS sessions. Updating a role's trust or maximum-session settings does not shorten already-issued credentials; revocation installs an explicit aws:TokenIssueTime deny policy.
     pub async fn rotate<A: DynamoIamAdmin>(
         &self,
         admin: &A,
@@ -107,7 +108,9 @@ impl DynamoTenant {
         self.verify(admin).await
     }
     pub async fn revoke<A: DynamoIamAdmin>(&self, admin: &A) -> Result<(), DynamoTenantError> {
-        admin.delete_role(&self.role_name()).await.map_err(provider)
+        // Preserve the role as a disabled audit object. The explicit deny policy
+        // revokes already-issued sessions; the deny trust policy blocks new ones.
+        admin.revoke_role_sessions(&self.role_name()).await.map_err(provider)
     }
 }
 #[async_trait]
@@ -126,9 +129,65 @@ pub trait DynamoIamAdmin: Send + Sync {
     ) -> Result<(), String>;
     async fn role_exists(&self, role: &str) -> Result<bool, String>;
     async fn get_inline_policy(&self, role: &str, policy_name: &str) -> Result<Value, String>;
-    /// Must detach managed policies and delete inline policies before deleting role.
+    /// Denies all already-issued role sessions and prevents new role assumptions.
+    async fn revoke_role_sessions(&self, role: &str) -> Result<(), String>;
+    /// Destructive cleanup only; must detach managed policies and delete inline policies first.
     async fn delete_role(&self, role: &str) -> Result<(), String>;
 }
+fn utc_rfc3339_after_30_seconds() -> String {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        .saturating_add(30);
+    unix_seconds_to_rfc3339(timestamp)
+}
+
+fn unix_seconds_to_rfc3339(timestamp: u64) -> String {
+    // Howard Hinnant's civil_from_days conversion; no wall-clock dependency.
+    let days = (timestamp / 86_400) as i64;
+    let seconds = timestamp % 86_400;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1_460
+        + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era
+        - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    if month <= 2 { year += 1; }
+    let hour = seconds / 3_600;
+    let minute = (seconds % 3_600) / 60;
+    let second = seconds % 60;
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+fn aws_role_session_revocation_policy(cutoff: &str) -> Value {
+    json!({
+        "Version":"2012-10-17",
+        "Statement":[{
+            "Effect":"Deny",
+            "Action":"*",
+            "Resource":"*",
+            "Condition":{"DateLessThan":{"aws:TokenIssueTime":cutoff}}
+        }]
+    })
+}
+
+fn aws_deny_role_assumption_policy() -> Value {
+    json!({
+        "Version":"2012-10-17",
+        "Statement":[{
+            "Effect":"Deny",
+            "Principal":"*",
+            "Action":"sts:AssumeRole"
+        }]
+    })
+}
+
 fn validate_trust_policy(policy: &Value) -> Result<(), DynamoTenantError> {
     let statements = policy
         .get("Statement")
@@ -265,6 +324,23 @@ mod tests {
     }
 
     #[test]
+    fn unix_seconds_are_formatted_as_utc_rfc3339() {
+        assert_eq!(unix_seconds_to_rfc3339(0), "1970-01-01T00:00:00Z");
+        assert_eq!(unix_seconds_to_rfc3339(1_796_810_400), "2026-12-09T10:00:00Z");
+    }
+
+    #[test]
+    fn role_session_revocation_policy_denies_credentials_issued_before_cutoff() {
+        let cutoff = "2026-12-09T10:00:30Z";
+        let policy = aws_role_session_revocation_policy(cutoff);
+        assert_eq!(policy["Statement"][0]["Effect"], "Deny");
+        assert_eq!(policy["Statement"][0]["Condition"]["DateLessThan"]["aws:TokenIssueTime"], cutoff);
+        let trust = aws_deny_role_assumption_policy();
+        assert_eq!(trust["Statement"][0]["Effect"], "Deny");
+        assert_eq!(trust["Statement"][0]["Action"], "sts:AssumeRole");
+    }
+
+    #[test]
     fn rejects_wildcard_or_unrelated_trust_policy() {
         let wildcard = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}]});
         let wrong_action = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"sts:*"}]});
@@ -390,6 +466,34 @@ impl DynamoIamAdmin for AwsSdkDynamoIamAdmin {
                     .map_err(|_| format!("IAM returned an invalid policy document: {original}"))
             }
         }
+    }
+
+    async fn revoke_role_sessions(&self, role: &str) -> Result<(), String> {
+        if !self.role_exists(role).await? {
+            return Ok(());
+        }
+        // AWS's documented role-session revocation pattern uses aws:TokenIssueTime.
+        // A 30-second future cutoff accounts for IAM policy propagation.
+        let cutoff = utc_rfc3339_after_30_seconds();
+        let revoke_policy = aws_role_session_revocation_policy(&cutoff);
+        self.client
+            .put_role_policy()
+            .role_name(role)
+            .policy_name("AgataProximaRevokeOlderSessions")
+            .policy_document(revoke_policy.to_string())
+            .send()
+            .await
+            .map_err(|e| format!("could not install AWS role-session revocation policy: {e}"))?;
+
+        let deny_trust = aws_deny_role_assumption_policy();
+        self.client
+            .update_assume_role_policy()
+            .role_name(role)
+            .policy_document(deny_trust.to_string())
+            .send()
+            .await
+            .map_err(|e| format!("could not block new AWS role assumptions: {e}"))?;
+        Ok(())
     }
 
     async fn delete_role(&self, role: &str) -> Result<(), String> {

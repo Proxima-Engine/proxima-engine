@@ -2,7 +2,7 @@
 
 ## Overview
 
-Agata Proxima Cloud maintains the durable tenant-token issuance and revocation ledger. Enrolled Proxima Engine nodes authenticate signed revocation snapshots, enforce bounded authorization freshness and terminate active PostgreSQL tenant sessions when the exact token is revoked or the authorization lease expires.
+Agata Proxima Cloud maintains the durable tenant-token issuance and revocation ledger and the desired lifecycle of every tenant-to-database binding. Enrolled Proxima Engine nodes authenticate signed token-revocation snapshots, enforce bounded authorization freshness on the PostgreSQL wire path, and reconcile provider-native tenant identity revocation for all twelve database families. These are related but distinct mechanisms: a signed PostgreSQL token snapshot is not itself a universal database credential revocation protocol.
 
 The [Tenant-Isolation Security Model](TENANT_ISOLATION_SECURITY_MODEL.md) defines the identity, organization, tenant and session rules applied by the runtime.
 
@@ -34,7 +34,7 @@ The Engine validates the node and organization bindings, timestamp, nonce, finge
 
 The authorization lease is anchored to the start of the signed snapshot request. A late response cannot restart or extend the lease.
 
-An enrolled Engine requires an initial verified snapshot before admitting PostgreSQL tenant sessions. If synchronization is lost, the Engine denies new tenant sessions and terminates active registered PostgreSQL tenant sessions when the 20-second lease expires. Admission resumes only after a fresh snapshot is verified and applied.
+An enrolled Engine requires an initial verified snapshot before admitting PostgreSQL tenant sessions. If synchronization is lost, the Engine denies new PostgreSQL tenant sessions and terminates active registered PostgreSQL tenant sessions when the 20-second lease expires. Admission resumes only after a fresh snapshot is verified and applied. The token-snapshot lease applies to the PostgreSQL token-authentication path; provider-native integrations additionally reconcile signed desired-state binding revisions.
 
 The watchdog cadence is a scheduling interval, not a hard real-time guarantee.
 
@@ -72,6 +72,41 @@ POST /api/v1/nodes/tenant-revocations/ack
 ```
 
 The revoke operation requires an authenticated organization session, CSRF protection, owner/admin authorization, organization-scoped tenant lookup and a reason. The response reports `revocation_pending_node_sync` until enrolled nodes acknowledge the issued snapshot.
+
+## Cloud-coordinated database binding revocation
+
+Organization owners/admins can revoke a provider identity and its tenant-to-target binding through:
+
+```http
+POST /api/v1/tenant-database-bindings/{id}/revoke
+```
+
+The request requires a reason (8–500 characters), organization-scoped authorization and CSRF protection for browser sessions. Cloud performs one durable transaction that marks the binding revoked, revokes any outstanding issued PostgreSQL tenant-token fingerprints for the tenant, advances the desired configuration revision for every Engine node assigned to the target, resets each node's binding state to revocation-pending, and writes the audit event. Webhook delivery is queued only after commit.
+
+Each assigned Engine receives the revoked desired state in its node-authenticated configuration bundle. The Engine must apply the provider-specific revocation and report the exact configuration revision through the signed tenant-binding acknowledgement. Cloud keeps the response at `revocation_pending_node_sync` until the assigned nodes acknowledge. A disconnected or failing node is not counted as successfully revoked. Tenant data is retained; this endpoint revokes access and does not drop tenant data.
+
+The Engine configuration worker polls desired state every 30 seconds. The five-second signed token snapshot poll is a separate PostgreSQL token control. Neither interval is a hard real-time guarantee.
+
+## Provider-specific revocation behavior
+
+Provider authorization systems do not all expose the same active-session controls. The Engine applies the following native action and reports provider evidence; it does not claim identical instantaneous termination semantics across all databases.
+
+| Database | Revocation applied by Engine | Existing-session behavior and boundary |
+|---|---|---|
+| PostgreSQL | Disable the tenant role with `NOLOGIN`; revoke issued tenant-token fingerprints through the signed Cloud snapshot. | Registered PostgreSQL Engine sessions using a revoked token are cancelled and their sockets closed. |
+| CockroachDB | Disable the tenant role and apply the PostgreSQL-wire token revocation path where configured. | Token-bound Engine sessions are cancelled; provider-native sessions outside that path remain subject to CockroachDB session handling. |
+| MySQL | Drop the tenant-specific upstream account and replace the supervised MySQL gateway. | Gateway replacement closes sessions passing through that Engine gateway. |
+| MariaDB | Drop the tenant-specific upstream account and replace the supervised MySQL-compatible gateway. | Gateway replacement closes sessions passing through that Engine gateway. |
+| MongoDB | Drop the tenant-specific SCRAM user and replace the supervised OP_MSG gateway. | Gateway replacement closes sessions passing through that Engine gateway. |
+| Redis | Execute `ACL DELUSER` for the tenant ACL identity and replace the supervised RESP2 gateway. | Gateway replacement closes sessions passing through that Engine gateway. |
+| SQL Server | Disable the tenant login, issue targeted `KILL` commands for its existing sessions, and replace the TDS gateway. | Requires the configured administrative identity to have session visibility and termination permissions; failure prevents a successful acknowledgement. |
+| SQLite | Write a protected local revocation marker for the tenant file identity. | SQLite is an embedded file provider, not a network session gateway. The marker blocks subsequent Engine-managed opens; it cannot forcibly close file handles held by unrelated application processes. |
+| Oracle | Lock the schema-owner account, revoke application system privileges, and disconnect the user's existing database sessions. | Requires the administrative executor to have the Oracle privileges needed for `ALTER SYSTEM DISCONNECT SESSION`; failure prevents successful acknowledgement. |
+| DynamoDB | Attach an AWSRevokeOlderSessions-style inline Deny policy using `aws:TokenIssueTime` with a 30-second propagation buffer, then replace the trust policy with an explicit Deny for `sts:AssumeRole`. Retain the tenant role as a disabled audit record. | AWS evaluates the new Deny policy against already-issued role sessions after IAM propagation; new role assumptions are blocked by the trust policy. The revocation applies to every session using that tenant-specific role. |
+| Apache Cassandra | Set the tenant role to `LOGIN = false` and revoke its keyspace SELECT/MODIFY grants. | CQL does not provide a portable per-role command to kill every existing client connection. Existing connections may remain open; applications must recycle pools, and revoked grants must be observed by the provider authorization layer. |
+| Elasticsearch / OpenSearch | Delete the tenant user and its role/mapping through the provider security API. | New authentication is denied after the provider applies the change; already accepted in-flight requests may complete. |
+
+The provider-specific behavior is deliberate. A provider without a safe, portable active-session kill API must not be represented as offering instantaneous session termination. For those providers, the remaining credential/session lifetime and application connection-pool behavior are part of the deployment's revocation threat model.
 
 ## Fleet and monitoring
 
@@ -152,7 +187,7 @@ bash scripts/test-pgbouncer-pooling.sh
 
 ## Provider scope
 
-The signed tenant-token revocation protocol described here applies to the PostgreSQL tenant-token authentication path. MySQL, MariaDB, CockroachDB, MongoDB, Redis, SQL Server, SQLite, Oracle, DynamoDB, Cassandra and Elasticsearch/OpenSearch retain their provider-native identity and authorization lifecycle. Use each provider's integration guide and acceptance suite to inspect its specific controls.
+The signed token snapshot is used for PostgreSQL-wire tenant-token authentication. All twelve database integrations also receive Cloud desired-state binding revocation and use the provider-native actions listed above. The exact guarantees differ by provider and must be read with the provider-specific session behavior and residual windows; do not infer a uniform instant-kill guarantee from the shared Cloud API.
 
 ## Related documentation
 
