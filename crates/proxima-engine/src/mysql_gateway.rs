@@ -59,6 +59,7 @@ struct MysqlGatewaySession {
     registry: Arc<MysqlIdentityRegistry>,
     identity: MysqlConnectionIdentity,
     upstream: Mutex<Option<MysqlUpstreamSession>>,
+    workload_binding_id: Mutex<Option<String>>,
     salt: [u8; 20],
 }
 
@@ -68,6 +69,7 @@ impl MysqlGatewaySession {
             registry,
             identity: MysqlConnectionIdentity::new(),
             upstream: Mutex::new(None),
+            workload_binding_id: Mutex::new(None),
             salt: {
                 // Use raw UUID bytes rather than hexadecimal text so the
                 // 20-byte MySQL nonce retains 160 bits of random material.
@@ -88,6 +90,30 @@ impl MysqlGatewaySession {
     async fn upstream_ready(&self) -> bool {
         self.upstream.lock().await.is_some()
     }
+
+    async fn workload_admission_ok(&self) -> bool {
+        let binding = self.workload_binding_id.lock().await.clone();
+        match binding {
+            Some(binding_id) => self.identity.principal().ok().is_some_and(|principal| mysql_workload_binding_active(&binding_id, &principal.tenant_id)),
+            None => !std::env::var("PROXIMA_WORKLOAD_IDENTITY_REQUIRED").is_ok_and(|value| value == "true"),
+        }
+    }
+}
+
+async fn mysql_authorize_workload(binding_id: &str, provider_token: Option<&str>, tenant_id: &str) -> io::Result<()> {
+    let path = std::env::var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE").map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity snapshot unavailable"))?;
+    let raw = std::fs::read(path)?;
+    let snapshot: serde_json::Value = serde_json::from_slice(&raw).map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity snapshot malformed"))?;
+    let registry = crate::workload_identity::WorkloadIdentityRegistry::default();
+    registry.replace_from_verified_snapshot(&snapshot).map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity snapshot rejected"))?;
+    registry.authorize_for_tenant(binding_id, provider_token, tenant_id, &reqwest::Client::new()).await.map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity tenant admission denied"))
+}
+fn mysql_workload_binding_active(binding_id: &str, tenant_id: &str) -> bool {
+    let Ok(path) = std::env::var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE") else { return false; };
+    let Ok(raw) = std::fs::read(path) else { return false; };
+    let Ok(snapshot) = serde_json::from_slice::<serde_json::Value>(&raw) else { return false; };
+    let registry = crate::workload_identity::WorkloadIdentityRegistry::default();
+    registry.replace_from_verified_snapshot(&snapshot).is_ok() && registry.binding_is_active_for_tenant(binding_id, tenant_id)
 }
 
 /// Convert a protocol parameter into an owned mysql_async value.
@@ -468,6 +494,9 @@ where
                 .await;
         }
 
+        if !self.workload_admission_ok().await {
+            return info.error(ErrorKind::ER_ACCESS_DENIED_ERROR, &b"verified workload identity admission is required or has been revoked"[..]).await;
+        }
         if classify_statement(query).is_err() {
             return info
                 .error(
@@ -555,6 +584,10 @@ where
                     &b"authentication required"[..],
                 )
                 .await;
+        }
+
+        if !self.workload_admission_ok().await {
+            return results.error(ErrorKind::ER_ACCESS_DENIED_ERROR, &b"verified workload identity admission is required or has been revoked"[..]).await;
         }
 
         let values = match decode_parameters(params) {
@@ -751,6 +784,29 @@ where
                 .await;
         }
 
+        if let Some(rest) = query.trim().strip_prefix("PROXIMA WORKLOAD IDENTITY ") {
+            let mut parts = rest.split_whitespace();
+            let binding_id = parts.next().unwrap_or_default();
+            let provider_token = parts.next();
+            if uuid::Uuid::parse_str(binding_id).is_err() || parts.next().is_some() {
+                return results.error(ErrorKind::ER_WRONG_ARGUMENTS, &b"invalid Proxima workload identity command"[..]).await;
+            }
+            if self.workload_binding_id.lock().await.is_some() {
+                return results.error(ErrorKind::ER_ACCESS_DENIED_ERROR, &b"workload identity is already bound to this session"[..]).await;
+            }
+            let principal = match self.identity.principal() {
+                Ok(value) => value,
+                Err(_) => return results.error(ErrorKind::ER_ACCESS_DENIED_ERROR, &b"native database authentication required"[..]).await,
+            };
+            if mysql_authorize_workload(binding_id, provider_token, &principal.tenant_id).await.is_err() {
+                return results.error(ErrorKind::ER_ACCESS_DENIED_ERROR, &b"workload identity admission denied"[..]).await;
+            }
+            *self.workload_binding_id.lock().await = Some(binding_id.to_owned());
+            return results.completed(OkResponse { header:0x00, affected_rows:0, last_insert_id:0, status_flags:StatusFlags::empty(), warnings:0, info:"Proxima workload identity admitted".to_owned(), session_state_info:String::new() }).await;
+        }
+        if !self.workload_admission_ok().await {
+            return results.error(ErrorKind::ER_ACCESS_DENIED_ERROR, &b"verified workload identity admission is required or has been revoked"[..]).await;
+        }
         if classify_statement(query).is_err() {
             return results
                 .error(

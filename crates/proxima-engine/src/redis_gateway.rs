@@ -219,6 +219,7 @@ async fn session(
     );
     let mut input = Vec::new();
     let mut auth_attempts = 0usize;
+    let mut admitted_binding_id: Option<String> = None;
     let principal = loop {
         auth_attempts += 1;
         if auth_attempts > 3 {
@@ -240,15 +241,88 @@ async fn session(
             write_error(&mut *client, "authentication required").await?;
             continue;
         }
-        let (user, password) = match args.as_slice() {
-            [_, p] => ("default", p.as_slice()),
-            [_, u, p] => (std::str::from_utf8(u).map_err(invalid)?, p.as_slice()),
+        let (user, password, workload_binding) = match args.as_slice() {
+            [_, p] => ("default", p.as_slice(), None),
+            [_, u, p] => (std::str::from_utf8(u).map_err(invalid)?, p.as_slice(), None),
+            // Agata extension: AUTH username password binding-id [provider-token].
+            // The provider token is consumed here and is never forwarded upstream.
+            [_, u, p, binding] => {
+                let binding = std::str::from_utf8(binding).map_err(invalid)?.to_owned();
+                (
+                    std::str::from_utf8(u).map_err(invalid)?,
+                    p.as_slice(),
+                    Some((binding, None)),
+                )
+            }
+            [_, u, p, binding, token] => {
+                let binding = std::str::from_utf8(binding).map_err(invalid)?.to_owned();
+                let token = std::str::from_utf8(token).map_err(invalid)?.to_owned();
+                (
+                    std::str::from_utf8(u).map_err(invalid)?,
+                    p.as_slice(),
+                    Some((binding, Some(token))),
+                )
+            }
             _ => {
                 write_error(&mut *client, "invalid AUTH arguments").await?;
                 continue;
             }
         };
         if let Some(p) = registry.authenticate(user, password) {
+            if let Some((binding_id, token)) = workload_binding {
+                admitted_binding_id = Some(binding_id.clone());
+                let admission = async {
+                    let path =
+                        std::env::var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE").map_err(|_| {
+                            io::Error::new(
+                                io::ErrorKind::PermissionDenied,
+                                "workload identity snapshot unavailable",
+                            )
+                        })?;
+                    let raw = std::fs::read(path)?;
+                    let snapshot: serde_json::Value =
+                        serde_json::from_slice(&raw).map_err(|_| {
+                            io::Error::new(
+                                io::ErrorKind::PermissionDenied,
+                                "workload identity snapshot is malformed",
+                            )
+                        })?;
+                    let workload_registry =
+                        crate::workload_identity::WorkloadIdentityRegistry::default();
+                    workload_registry
+                        .replace_from_verified_snapshot(&snapshot)
+                        .map_err(|_| {
+                            io::Error::new(
+                                io::ErrorKind::PermissionDenied,
+                                "workload identity snapshot rejected",
+                            )
+                        })?;
+                    workload_registry
+                        .authorize_for_tenant(
+                            &binding_id,
+                            token.as_deref(),
+                            &p.tenant_id,
+                            &reqwest::Client::new(),
+                        )
+                        .await
+                        .map_err(|_| {
+                            io::Error::new(
+                                io::ErrorKind::PermissionDenied,
+                                "workload identity tenant admission denied",
+                            )
+                        })
+                }
+                .await;
+                if admission.is_err() {
+                    admitted_binding_id = None;
+                    write_error(&mut *client, "workload identity admission denied").await?;
+                    continue;
+                }
+            } else if std::env::var("PROXIMA_WORKLOAD_IDENTITY_REQUIRED").is_ok_and(|v| v == "true")
+            {
+                write_error(&mut *client, "workload identity admission required").await?;
+                continue;
+            }
             break p;
         }
         write_error(&mut *client, "invalid credentials").await?;
@@ -299,6 +373,51 @@ async fn session(
                 ))
             }
         };
+        if let Some(binding_id) = admitted_binding_id.as_deref() {
+            let active = async {
+                let path =
+                    std::env::var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE").map_err(|_| {
+                        io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            "workload identity snapshot unavailable",
+                        )
+                    })?;
+                let raw = std::fs::read(path)?;
+                let snapshot: serde_json::Value = serde_json::from_slice(&raw).map_err(|_| {
+                    io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "workload identity snapshot malformed",
+                    )
+                })?;
+                let workload_registry =
+                    crate::workload_identity::WorkloadIdentityRegistry::default();
+                workload_registry
+                    .replace_from_verified_snapshot(&snapshot)
+                    .map_err(|_| {
+                        io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            "workload identity snapshot expired",
+                        )
+                    })?;
+                workload_registry
+                    .binding_is_active_for_tenant(binding_id, &principal.tenant_id)
+                    .map_err(|_| {
+                        io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            "workload identity binding revoked",
+                        )
+                    })
+            }
+            .await
+            .unwrap_or(false);
+            if !active {
+                write_error(&mut *client, "workload identity binding revoked or expired").await?;
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workload identity admission lease expired",
+                ));
+            }
+        }
         let cmd = std::str::from_utf8(&args[0])
             .map_err(invalid)?
             .to_ascii_uppercase();
