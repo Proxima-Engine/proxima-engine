@@ -33,6 +33,23 @@ pub fn elasticsearch_role_descriptor(tenant_id: &str) -> Option<Value> {
     }))
 }
 
+/// Build an Elasticsearch role only after authenticating a Cloud-verified
+/// workload identity against the authoritative Agata tenant UUID. The index
+/// namespace remains a separately supplied, validated tenant namespace.
+pub async fn elasticsearch_role_descriptor_authorized(
+    agata_tenant_id: &str,
+    index_namespace: &str,
+    binding_id: &str,
+    provider_token: Option<&str>,
+    registry: &crate::workload_identity::WorkloadIdentityRegistry,
+    identity_client: &reqwest::Client,
+) -> Result<Option<Value>, crate::workload_identity::WorkloadIdentityError> {
+    registry
+        .authorize_for_tenant(binding_id, provider_token, agata_tenant_id, identity_client)
+        .await?;
+    Ok(elasticsearch_role_descriptor(index_namespace))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
