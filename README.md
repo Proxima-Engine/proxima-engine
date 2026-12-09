@@ -160,7 +160,7 @@ The Engine repository includes a local operator CLI for node bootstrap and diagn
 
 ## Tenant security model and revocation lifecycle
 
-The Engine security model separates authenticated identity, organization membership, tenant assignment and physical session lifetime. The [Tenant isolation guide](docs/TENANT_ISOLATION.md) documents the formal identity/session invariants and the Cloud-managed signed PostgreSQL tenant-token revocation lifecycle, including the 20-second authorization lease, fail-closed behavior during synchronization loss, per-node acknowledgement and Prometheus signals. The [Security guide](docs/SECURITY.md) describes deployment requirements and the provider-specific scope of these controls.
+The Engine security model separates authenticated identity, organization membership, tenant assignment and physical session lifetime. Read the [Tenant-Isolation Security Model](docs/TENANT_ISOLATION_SECURITY_MODEL.md) for the security properties and runtime verification commands, and the [Tenant Credential Revocation and Session Enforcement guide](docs/TENANT_CREDENTIAL_REVOCATION.md) for signed PostgreSQL token revocation, the 20-second authorization lease, fail-closed behavior, per-node acknowledgement and Prometheus metrics. The [Tenant isolation walkthrough](docs/TENANT_ISOLATION.md) provides reproducible PostgreSQL examples; the [Security guide](docs/SECURITY.md) covers deployment requirements and provider-specific scope.
 
 ## License
 

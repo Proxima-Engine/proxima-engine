@@ -42,7 +42,9 @@ Use this index to go directly to the task you need to complete.
 ## Architecture and security
 
 - [Multi-database architecture](ARCHITECTURE.md)
-- [Tenant isolation](TENANT_ISOLATION.md)
+- [Tenant isolation walkthrough](TENANT_ISOLATION.md)
+- [Tenant-isolation security model](TENANT_ISOLATION_SECURITY_MODEL.md)
+- [Tenant credential revocation and session enforcement](TENANT_CREDENTIAL_REVOCATION.md)
 - [Security architecture](SECURITY.md)
 - [Cloud-to-Engine runtime lifecycle](CLOUD_ENGINE_RUNTIME_LIFECYCLE.md)
 - [Node enrollment and trust](NODE_ENROLLMENT.md)
