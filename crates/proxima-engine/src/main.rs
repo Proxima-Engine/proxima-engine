@@ -930,6 +930,29 @@ async fn pull_and_stage_database_config_once(
     // cancellation of sessions tied to a revoked workload identity.
     match workload_registry.replace_from_signed_bundle(&bundle) {
         Ok(revoked_bindings) => {
+            // Publish the verified binding set to child gateways. The file is
+            // atomically replaced and owner-readable/writable only; children
+            // independently enforce its 90-second freshness lease.
+            let snapshot_path = std::env::var_os("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::path::PathBuf::from("data/runtime/workload-identity-snapshot.json"));
+            if let Some(parent) = snapshot_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let snapshot = workload_registry.verified_snapshot_json()?;
+            let temp_path = snapshot_path.with_extension("json.tmp");
+            {
+                use std::io::Write as _;
+                let mut file = fs::OpenOptions::new().create(true).truncate(true).write(true).open(&temp_path)?;
+                #[cfg(unix)] {
+                    use std::os::unix::fs::PermissionsExt;
+                    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+                }
+                file.write_all(snapshot.as_bytes())?;
+                file.sync_all()?;
+            }
+            fs::rename(&temp_path, &snapshot_path)?;
+            unsafe { std::env::set_var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE", &snapshot_path); }
             for binding_id in revoked_bindings {
                 workload_session_registry
                     .revoke_fingerprint(&format!("workload-binding:{binding_id}"))
