@@ -160,6 +160,7 @@ async fn prepare_startup_with_identity(
             "duplicate Proxima workload identity startup parameter",
         ));
     }
+    let workload_binding_id = binding_id.clone();
     let workload_tenant = match (binding_id, workload_token) {
         (None, None) => None,
         (Some(id), token) => {
@@ -180,9 +181,12 @@ async fn prepare_startup_with_identity(
             "workload identity token requires a Cloud-authorized binding identifier",
         )),
     };
-    let (startup, tenant_context) = prepare_startup(
+    let (startup, mut tenant_context) = prepare_startup(
         protocol_version, parameters, verifier, tenant_role_prefix,
     )?;
+    if let (Some(binding_id), Some(context)) = (workload_binding_id, tenant_context.as_mut()) {
+        context.workload_binding_id = Some(binding_id);
+    }
     if let Some(expected_tenant) = workload_tenant {
         let context = tenant_context.as_ref().ok_or_else(|| io::Error::new(
             io::ErrorKind::PermissionDenied,
