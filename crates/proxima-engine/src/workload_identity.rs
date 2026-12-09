@@ -330,6 +330,13 @@ impl WorkloadIdentityRegistry {
         Ok(())
     }
 
+    /// Clear active authorizations when a signed configuration cannot be applied.
+    pub fn clear(&self) {
+        if let Ok(mut current) = self.bindings.write() {
+            current.clear();
+        }
+    }
+
     /// Resolve a requested binding ID against the signed Cloud registry and
     /// prove the caller's external identity before tenant-token authorization.
     pub async fn authorize(
