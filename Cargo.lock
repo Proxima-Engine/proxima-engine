@@ -230,9 +230,9 @@ dependencies = [
 
 [[package]]
 name = "aws-sdk-secretsmanager"
-version = "1.131.0"
+version = "1.132.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b15b69ba7aa889a29d5c3ff8e680e707c24a0caaaa3b04a8e64855575129cb8"
+checksum = "c9ae81b880e1f7199e61e1118ef9c4d1ff7a77a119bf8a421102f0c9b430cfe4"
 dependencies = [
  "arc-swap",
  "aws-credential-types",
