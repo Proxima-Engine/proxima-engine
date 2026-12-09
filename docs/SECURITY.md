@@ -53,3 +53,16 @@ The Engine keeps each accepted client connection bound to its own upstream sessi
 Email **[support@agataproxima.com](mailto:support@agataproxima.com)** with the subject **Private Security Report — Proxima Engine**. Do not publish exploitable details in public issues or pull requests. Include the affected commit, impact, and safe reproduction steps; do not attach live credentials, signing keys, customer records, or unredacted tenant data.
 
 See the repository [Security Policy](../SECURITY.md) for the reporting process.
+
+
+## Cloud-managed tenant-token revocation
+
+For enrolled nodes using the matching Agata Proxima Cloud runtime, PostgreSQL tenant-token revocation is enforced through a durable Control Plane ledger and signed Engine synchronization. The Control Plane stores SHA-256 fingerprints of issued tokens, not raw token values. Issuance fails closed if the fingerprint cannot be persisted. Credential rotation revokes prior unexpired fingerprints before a replacement token is returned.
+
+The node protocol uses the enrolled 32-byte HMAC-SHA256 key, organization identity resolved from the node record, bounded request timestamps, heartbeat eligibility and replay-protected nonces. The Engine verifies signed snapshots and acknowledges the exact snapshot digest and revoked-token count. Cloud Fleet reports issued versus acknowledged state; a node heartbeat by itself is not proof of revocation freshness.
+
+The PostgreSQL tenant-token runtime uses a 20-second authorization lease, a five-second normal polling cadence and a one-second freshness watchdog. The lease is anchored to the start of the snapshot request. A late response cannot extend it. An enrolled node without an initial verified snapshot denies tenant-session admission. If synchronization is lost, the lease expires; new PostgreSQL tenant sessions are denied and active registered PostgreSQL tenant sessions are terminated until a fresh signed snapshot is applied. The watchdog cadence is not a hard real-time guarantee.
+
+This token-fingerprint mechanism is specific to the PostgreSQL signed tenant-token path. It is not a claim that a Cloud token revocation automatically revokes native credentials inside all twelve database products. Other providers retain their provider-specific identity and authorization lifecycle. See [Tenant isolation](TENANT_ISOLATION.md) for the full protocol, timing model, provider scope and operational evidence.
+
+For a Cloud-managed deployment, configure the enrolled node identity and revocation pull/acknowledgement URLs through the supported enrollment flow. Protect the node signing key as a secret, require HTTPS for remote endpoints, and restrict the Prometheus listener to trusted monitoring. Treat a successful acknowledgement as an authenticated Engine-process report, not independent host attestation.
