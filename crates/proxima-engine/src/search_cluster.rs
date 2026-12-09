@@ -293,12 +293,7 @@ impl SearchClusterClient {
         identity_client: &Client,
     ) -> Result<TenantSearchCredential, SearchError> {
         registry
-            .authorize_for_tenant(
-                binding_id,
-                provider_token,
-                agata_tenant_id,
-                identity_client,
-            )
+            .authorize_for_tenant(binding_id, provider_token, agata_tenant_id, identity_client)
             .await
             .map_err(|_| SearchError::IdentityVerificationFailed)?;
 
