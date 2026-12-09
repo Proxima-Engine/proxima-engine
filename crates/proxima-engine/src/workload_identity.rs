@@ -411,11 +411,11 @@ impl WorkloadIdentityRegistry {
     ) -> Result<Vec<String>, WorkloadIdentityError> {
         let records = match bundle.get("workload_identity_bindings") {
             None => &[][..],
-            Some(value) => value.as_array().ok_or(
-                WorkloadIdentityError::InvalidConfiguration(
+            Some(value) => value
+                .as_array()
+                .ok_or(WorkloadIdentityError::InvalidConfiguration(
                     "signed bundle workload identity binding list is malformed",
-                ),
-            )?,
+                ))?,
         };
         if records.len() > 10_000 {
             return Err(WorkloadIdentityError::InvalidConfiguration(
@@ -521,8 +521,11 @@ impl WorkloadIdentityRegistry {
             .map(|binding| binding.binding_id.clone())
             .collect();
         *current = parsed;
-        *self.last_refresh.write()
-            .map_err(|_| WorkloadIdentityError::InvalidConfiguration("workload identity freshness state is unavailable"))? = Some(Instant::now());
+        *self.last_refresh.write().map_err(|_| {
+            WorkloadIdentityError::InvalidConfiguration(
+                "workload identity freshness state is unavailable",
+            )
+        })? = Some(Instant::now());
         Ok(revoked)
     }
 
@@ -603,9 +606,11 @@ impl WorkloadIdentityRegistry {
         let fresh = self
             .last_refresh
             .read()
-            .map_err(|_| WorkloadIdentityError::InvalidConfiguration(
-                "workload identity freshness state is unavailable",
-            ))?
+            .map_err(|_| {
+                WorkloadIdentityError::InvalidConfiguration(
+                    "workload identity freshness state is unavailable",
+                )
+            })?
             .is_some_and(|refreshed| refreshed.elapsed() <= Duration::from_secs(90));
         if fresh {
             Ok(())
@@ -684,12 +689,18 @@ impl WorkloadIdentityRegistry {
                 let role_arn = binding.principal_arn.as_deref().ok_or(
                     WorkloadIdentityError::InvalidConfiguration("AWS role ARN is missing"),
                 )?;
-                let cached = self.aws_role_cache.lock().await
+                let cached = self
+                    .aws_role_cache
+                    .lock()
+                    .await
                     .get(role_arn)
                     .is_some_and(|verified_at| verified_at.elapsed() <= Duration::from_secs(30));
                 if !cached {
                     verify_aws_runtime_principal(role_arn).await?;
-                    self.aws_role_cache.lock().await.insert(role_arn.to_owned(), Instant::now());
+                    self.aws_role_cache
+                        .lock()
+                        .await
+                        .insert(role_arn.to_owned(), Instant::now());
                 }
             }
             _ => {
@@ -939,9 +950,11 @@ mod registry_tests {
         let registry = WorkloadIdentityRegistry::default();
         let id = "00000000-0000-4000-8000-000000000001";
         let tenant = "00000000-0000-4000-8000-000000000002";
-        registry.replace_from_signed_bundle(&json!({
-            "workload_identity_bindings":[google_binding(id, tenant)]
-        })).unwrap();
+        registry
+            .replace_from_signed_bundle(&json!({
+                "workload_identity_bindings":[google_binding(id, tenant)]
+            }))
+            .unwrap();
         let expired = registry.expire_if_stale(std::time::Duration::ZERO);
         assert_eq!(expired, vec![id.to_owned()]);
         assert!(registry.bindings.read().unwrap().is_empty());
