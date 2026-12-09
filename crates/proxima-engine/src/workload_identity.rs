@@ -710,7 +710,14 @@ impl WorkloadIdentityRegistry {
                     .get(role_arn)
                     .is_some_and(|verified_at| verified_at.elapsed() <= Duration::from_secs(30));
                 if !cached {
-                    verify_aws_runtime_principal(role_arn).await?;
+                    tokio::time::timeout(
+                        Duration::from_secs(5),
+                        verify_aws_runtime_principal(role_arn),
+                    )
+                    .await
+                    .map_err(|_| WorkloadIdentityError::ProviderUnavailable(
+                        "AWS STS identity verification timed out".to_owned(),
+                    ))??;
                     self.aws_role_cache
                         .lock()
                         .await
