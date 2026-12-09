@@ -191,8 +191,10 @@ async fn prepare_startup_with_identity(
         ));
     }
     let workload_binding_id = binding_id.clone();
-    let workload_tenant = match (binding_id, workload_token) {
-        (None, None) => None,
+    let (startup, mut tenant_context) =
+        prepare_startup(protocol_version, parameters, verifier, tenant_role_prefix)?;
+    match (binding_id, workload_token) {
+        (None, None) => {}
         (Some(id), token) => {
             let registry = workload_registry.ok_or_else(|| {
                 io::Error::new(
@@ -206,17 +208,21 @@ async fn prepare_startup_with_identity(
                     "workload identity verification client is unavailable",
                 )
             })?;
-            Some(
-                registry
-                    .authorize(&id, token.as_deref(), client)
-                    .await
-                    .map_err(|error| {
-                        io::Error::new(
-                            io::ErrorKind::PermissionDenied,
-                            format!("workload identity rejected: {error}"),
-                        )
-                    })?,
-            )
+            let context = tenant_context.as_ref().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workload identity requires the Cloud-signed Proxima tenant token",
+                )
+            })?;
+            registry
+                .authorize_for_tenant(&id, token.as_deref(), &context.tenant_id, client)
+                .await
+                .map_err(|error| {
+                    io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        format!("workload identity rejected: {error}"),
+                    )
+                })?;
         }
         (None, Some(_)) => {
             return Err(io::Error::new(
@@ -224,13 +230,10 @@ async fn prepare_startup_with_identity(
                 "workload identity token requires a Cloud-authorized binding identifier",
             ))
         }
-    };
-    let (startup, mut tenant_context) =
-        prepare_startup(protocol_version, parameters, verifier, tenant_role_prefix)?;
+    }
     if let (Some(binding_id), Some(context)) = (workload_binding_id, tenant_context.as_mut()) {
         context.workload_binding_id = Some(binding_id);
     }
-    ensure_workload_tenant_matches(workload_tenant.as_deref(), tenant_context.as_ref())?;
     Ok((startup, tenant_context))
 }
 
