@@ -3,7 +3,7 @@ mod canary_probe;
 use bytes::{Buf, BytesMut};
 use std::{
     env, fs, io,
-    path::{Path, PathBuf},
+    path::Path,
     sync::Arc,
 };
 
@@ -1038,11 +1038,6 @@ async fn pull_and_stage_database_config_once(
                     env::consts::EXE_SUFFIX
                 ))
                 .is_file(),
-            "proxima-engine-native-sqlite"
-            | "proxima-engine-native-oracle"
-            | "proxima-engine-native-dynamodb"
-            | "proxima-engine-native-cassandra"
-            | "proxima-engine-native-search" => true,
             _ => false,
         };
         if !runtime_available {
@@ -2820,6 +2815,9 @@ async fn main() -> io::Result<()> {
                 let probe_upstream_server_name = config.upstream_tls_server_name.clone();
                 let probe_limit = connection_limit.clone();
                 let probe_session_registry = session_registry.clone();
+                let probe_workload_registry = workload_identity_registry.clone();
+                let probe_identity_client = identity_http_client.clone();
+                let probe_workload_session_registry = workload_session_registry.clone();
                 tokio::spawn(async move {
                     loop {
                         let (client, peer) = match probe_listener.accept().await {
@@ -2861,9 +2859,9 @@ async fn main() -> io::Result<()> {
                                 probe_upstream_tls_mode,
                                 server_name.as_deref(),
                                 &session_registry,
-                                &workload_registry,
-                                &identity_client,
-                                &workload_session_registry,
+                                &probe_workload_registry,
+                                &probe_identity_client,
+                                &probe_workload_session_registry,
                             )
                             .await
                             {
