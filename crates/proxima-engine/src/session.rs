@@ -3,6 +3,8 @@ use crate::protocol::{
     AUTHENTICATION_TAG, AUTH_OK, ERROR_RESPONSE_TAG, READY_FOR_QUERY_TAG,
 };
 use crate::tenant::{TenantContext, TenantTokenVerifier};
+use crate::workload_identity::WorkloadIdentityRegistry;
+use reqwest::Client;
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -13,6 +15,8 @@ use tracing::debug;
 
 const MAX_STARTUP_PACKET: usize = 16 * 1024 * 1024;
 const TENANT_TOKEN_PARAMETER: &str = "proxima_tenant_token";
+const WORKLOAD_BINDING_PARAMETER: &str = "proxima_workload_identity_binding";
+const WORKLOAD_TOKEN_PARAMETER: &str = "proxima_workload_identity_token";
 const POSTGRES_IDENTIFIER_MAX_BYTES: usize = 63;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,10 +25,21 @@ pub struct EstablishedSession {
 }
 
 pub async fn establish(
+    client: BoxedPgStream,
+    upstream: BoxedPgStream,
+    verifier: Option<&TenantTokenVerifier>,
+    tenant_role_prefix: &str,
+) -> io::Result<(BoxedPgStream, BoxedPgStream, EstablishedSession)> {
+    establish_with_workload_identity(client, upstream, verifier, tenant_role_prefix, None, None).await
+}
+
+pub async fn establish_with_workload_identity(
     mut client: BoxedPgStream,
     mut upstream: BoxedPgStream,
     verifier: Option<&TenantTokenVerifier>,
     tenant_role_prefix: &str,
+    workload_registry: Option<&WorkloadIdentityRegistry>,
+    identity_client: Option<&Client>,
 ) -> io::Result<(BoxedPgStream, BoxedPgStream, EstablishedSession)> {
     let startup = read_startup(&mut client).await?;
 
@@ -33,8 +48,10 @@ pub async fn establish(
             protocol_version,
             parameters,
         } => {
-            let (startup, tenant_context) =
-                prepare_startup(protocol_version, parameters, verifier, tenant_role_prefix)?;
+            let (startup, tenant_context) = prepare_startup_with_identity(
+                protocol_version, parameters, verifier, tenant_role_prefix,
+                workload_registry, identity_client,
+            ).await?;
             debug!(
                 tenant_bound = tenant_context.is_some(),
                 "PostgreSQL startup packet received"
@@ -73,12 +90,10 @@ pub async fn establish(
                     protocol_version,
                     parameters,
                 } => {
-                    let (startup, tenant_context) = prepare_startup(
-                        protocol_version,
-                        parameters,
-                        verifier,
-                        tenant_role_prefix,
-                    )?;
+                    let (startup, tenant_context) = prepare_startup_with_identity(
+                        protocol_version, parameters, verifier, tenant_role_prefix,
+                        workload_registry, identity_client,
+                    ).await?;
                     forward_startup(&mut upstream, &startup).await?;
                     broker_startup_authentication(&mut client, &mut upstream).await?;
                     Ok((client, upstream, EstablishedSession { tenant_context }))
@@ -114,6 +129,66 @@ pub async fn establish(
             "unsupported PostgreSQL startup packet",
         )),
     }
+}
+
+
+async fn prepare_startup_with_identity(
+    protocol_version: i32,
+    mut parameters: Vec<(String, String)>,
+    verifier: Option<&TenantTokenVerifier>,
+    tenant_role_prefix: &str,
+    workload_registry: Option<&WorkloadIdentityRegistry>,
+    identity_client: Option<&Client>,
+) -> io::Result<(StartupPacket, Option<TenantContext>)> {
+    let mut binding_id = None;
+    let mut workload_token = None;
+    parameters.retain(|(key, value)| {
+        if key == WORKLOAD_BINDING_PARAMETER {
+            if binding_id.replace(value.clone()).is_some() { return false; }
+            false
+        } else if key == WORKLOAD_TOKEN_PARAMETER {
+            if workload_token.replace(value.clone()).is_some() { return false; }
+            false
+        } else {
+            true
+        }
+    });
+    let workload_tenant = match (binding_id, workload_token) {
+        (None, None) => None,
+        (Some(id), token) => {
+            let registry = workload_registry.ok_or_else(|| io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "workload identity admission is not configured on this Engine node",
+            ))?;
+            let client = identity_client.ok_or_else(|| io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "workload identity verification client is unavailable",
+            ))?;
+            Some(registry.authorize(&id, token.as_deref(), client).await.map_err(|error| {
+                io::Error::new(io::ErrorKind::PermissionDenied, format!("workload identity rejected: {error}"))
+            })?)
+        }
+        (None, Some(_)) => return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "workload identity token requires a Cloud-authorized binding identifier",
+        )),
+    };
+    let (startup, tenant_context) = prepare_startup(
+        protocol_version, parameters, verifier, tenant_role_prefix,
+    )?;
+    if let Some(expected_tenant) = workload_tenant {
+        let context = tenant_context.as_ref().ok_or_else(|| io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "workload identity requires the Cloud-signed Proxima tenant token",
+        ))?;
+        if context.tenant_id != expected_tenant {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "workload identity binding and Proxima tenant token resolve to different tenants",
+            ));
+        }
+    }
+    Ok((startup, tenant_context))
 }
 
 fn prepare_startup(
