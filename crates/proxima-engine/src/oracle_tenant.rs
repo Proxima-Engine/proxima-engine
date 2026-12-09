@@ -282,7 +282,7 @@ impl OracleExecutor for OracleRsExecutor {
     async fn terminate_user_sessions(&self, user: &str) -> Result<(), String> {
         let connection = self.connect().await?;
         let result = connection.query(
-            "SELECT TO_CHAR(sid), TO_CHAR(serial#) FROM v\$session WHERE username = :1 AND type = 'USER' AND sid <> SYS_CONTEXT('USERENV','SID')",
+            "SELECT TO_CHAR(sid), TO_CHAR(serial#) FROM v$session WHERE username = :1 AND type = 'USER' AND sid <> SYS_CONTEXT('USERENV','SID')",
             &[oracle_rs::Value::String(user.to_owned())],
         ).await.map_err(|e| e.to_string())?;
         for row in result.rows {
