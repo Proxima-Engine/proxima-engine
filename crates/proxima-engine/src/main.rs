@@ -911,6 +911,26 @@ async fn pull_and_stage_database_config_once(
         &bundle,
     )
     .await?;
+    // Apply identity revocations as soon as the signed Cloud bundle is trusted.
+    // Database gateway staging may fail independently and must not delay
+    // cancellation of sessions tied to a revoked workload identity.
+    match workload_registry.replace_from_signed_bundle(&bundle) {
+        Ok(revoked_bindings) => {
+            for binding_id in revoked_bindings {
+                workload_session_registry
+                    .revoke_fingerprint(&format!("workload-binding:{binding_id}"))
+                    .await;
+            }
+        }
+        Err(error) => {
+            for binding_id in workload_registry.clear() {
+                workload_session_registry
+                    .revoke_fingerprint(&format!("workload-binding:{binding_id}"))
+                    .await;
+            }
+            return Err(error.into());
+        }
+    }
 
     let mut derive = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     derive.update(format!("proxima-node-config-envelope-key-v1\n{node_id}").as_bytes());
@@ -1945,23 +1965,6 @@ fn write_gateway_secret_manifest(
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(output_path, fs::Permissions::from_mode(0o600))?;
-    }
-    match workload_registry.replace_from_signed_bundle(&bundle) {
-        Ok(revoked_bindings) => {
-            for binding_id in revoked_bindings {
-                workload_session_registry
-                    .revoke_fingerprint(&format!("workload-binding:{binding_id}"))
-                    .await;
-            }
-        }
-        Err(error) => {
-            for binding_id in workload_registry.clear() {
-                workload_session_registry
-                    .revoke_fingerprint(&format!("workload-binding:{binding_id}"))
-                    .await;
-            }
-            return Err(error.into());
-        }
     }
     Ok(())
 }
