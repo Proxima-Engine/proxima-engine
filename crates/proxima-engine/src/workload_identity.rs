@@ -389,7 +389,7 @@ fn parse_sts_assumed_role_arn(arn: &str) -> Option<(&str, &str)> {
 
 /// A provider binding copied only from the authenticated, signed Cloud node bundle.
 /// It is an authorization record, not user-supplied tenant metadata.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
 pub struct WorkloadIdentityBinding {
     pub binding_id: String,
     pub provider_key: String,
@@ -419,6 +419,39 @@ pub struct WorkloadIdentityRegistry {
 }
 
 impl WorkloadIdentityRegistry {
+    /// Export the already-verified Cloud bindings for isolated local gateway children.
+    /// The caller must store this snapshot in a node-private file.
+    pub fn verified_snapshot_json(&self) -> Result<String, WorkloadIdentityError> {
+        self.ensure_fresh()?;
+        let bindings = self.bindings.read().map_err(|_| {
+            WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable")
+        })?;
+        let generated_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| WorkloadIdentityError::InvalidConfiguration("system clock is invalid"))?
+            .as_secs();
+        serde_json::to_string(&serde_json::json!({
+            "schema_version": 1, "generated_at": generated_at, "bindings": &*bindings
+        })).map_err(|_| WorkloadIdentityError::InvalidConfiguration("could not serialize workload identity snapshot"))
+    }
+
+    /// Load a snapshot created by the parent only after it verified the signed Cloud bundle.
+    /// Reject snapshots older than the same 90-second workload-identity lease.
+    pub fn replace_from_verified_snapshot(&self, snapshot: &Value) -> Result<Vec<String>, WorkloadIdentityError> {
+        if snapshot.get("schema_version").and_then(Value::as_u64) != Some(1) {
+            return Err(WorkloadIdentityError::InvalidConfiguration("unsupported workload identity snapshot"));
+        }
+        let generated_at = snapshot.get("generated_at").and_then(Value::as_u64)
+            .ok_or(WorkloadIdentityError::InvalidConfiguration("workload identity snapshot timestamp is missing"))?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| WorkloadIdentityError::InvalidConfiguration("system clock is invalid"))?.as_secs();
+        if now.saturating_sub(generated_at) > 90 || generated_at > now.saturating_add(5) {
+            return Err(WorkloadIdentityError::InvalidConfiguration("workload identity snapshot lease expired"));
+        }
+        let records = snapshot.get("bindings").and_then(Value::as_array)
+            .ok_or(WorkloadIdentityError::InvalidConfiguration("workload identity snapshot bindings are malformed"))?;
+        self.replace_from_signed_bundle(&serde_json::json!({"workload_identity_bindings": records}))
+    }
     /// Atomically replace the active binding set after the caller has verified
     /// the Cloud bundle HMAC and node/organization identity.
     pub fn replace_from_signed_bundle(
