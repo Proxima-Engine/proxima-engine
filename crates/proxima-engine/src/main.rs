@@ -791,6 +791,7 @@ async fn pull_and_stage_database_config_once(
     native_runtime: &NativeProviderRuntime,
     verifier: Option<&TenantTokenVerifier>,
     workload_registry: &WorkloadIdentityRegistry,
+    workload_session_registry: &SessionRegistry,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use std::{
         env, fs,
@@ -1898,9 +1899,22 @@ fn write_gateway_secret_manifest(
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(output_path, fs::Permissions::from_mode(0o600))?;
     }
-    if let Err(error) = workload_registry.replace_from_signed_bundle(&bundle) {
-        workload_registry.clear();
-        return Err(error.into());
+    match workload_registry.replace_from_signed_bundle(&bundle) {
+        Ok(revoked_bindings) => {
+            for binding_id in revoked_bindings {
+                workload_session_registry
+                    .revoke_fingerprint(&format!("workload-binding:{binding_id}"))
+                    .await;
+            }
+        }
+        Err(error) => {
+            for binding_id in workload_registry.clear() {
+                workload_session_registry
+                    .revoke_fingerprint(&format!("workload-binding:{binding_id}"))
+                    .await;
+            }
+            return Err(error.into());
+        }
     }
     Ok(())
 }
@@ -1980,6 +1994,7 @@ async fn wait_for_kubernetes_gateway_status(
 fn spawn_node_database_config_worker(
     verifier: Option<TenantTokenVerifier>,
     workload_registry: WorkloadIdentityRegistry,
+    workload_session_registry: SessionRegistry,
 ) {
     metrics::global().set_config_ready(false);
     tokio::spawn(async move {
@@ -2001,6 +2016,7 @@ fn spawn_node_database_config_worker(
                 &native_runtime,
                 verifier.as_ref(),
                 &workload_registry,
+                &workload_session_registry,
             )
             .await
             {
@@ -2093,12 +2109,13 @@ async fn main() -> io::Result<()> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
 
     let workload_identity_registry = WorkloadIdentityRegistry::default();
+    let workload_session_registry = SessionRegistry::default();
     let identity_http_client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|error| io::Error::other(format!("cannot create workload identity HTTP client: {error}")))?;
     if std::env::var("PROXIMA_NODE_HEARTBEAT_URL").is_ok() {
-        spawn_node_database_config_worker(verifier.clone(), workload_identity_registry.clone());
+        spawn_node_database_config_worker(verifier.clone(), workload_identity_registry.clone(), workload_session_registry.clone());
     }
 
     let client_acceptor = client_acceptor(&config)?;
@@ -2694,6 +2711,7 @@ async fn main() -> io::Result<()> {
                                 &session_registry,
                                 &workload_registry,
                                 &identity_client,
+                                &workload_session_registry,
                             )
                             .await
                             {
@@ -2772,6 +2790,7 @@ async fn main() -> io::Result<()> {
                 let upstream_tls_server_name = config.upstream_tls_server_name.clone();
                 let session_registry = session_registry.clone();
                 let workload_registry = workload_identity_registry.clone();
+                let workload_session_registry = workload_session_registry.clone();
                 let identity_client = identity_http_client.clone();
 
                 tokio::spawn(async move {
@@ -2793,6 +2812,7 @@ async fn main() -> io::Result<()> {
                         &session_registry,
                         &workload_registry,
                         &identity_client,
+                        &workload_session_registry,
                     ).await {
                         metrics::global().session_failed();
                         let security_failure = matches!(err.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::InvalidData);
@@ -2848,6 +2868,7 @@ async fn handle_connection(
     session_registry: &SessionRegistry,
     workload_registry: &WorkloadIdentityRegistry,
     identity_client: &reqwest::Client,
+    workload_session_registry: &SessionRegistry,
 ) -> io::Result<()> {
     info!(peer = %peer, "client connected");
 
@@ -2921,6 +2942,13 @@ async fn handle_connection(
     } else {
         None
     };
+    let mut workload_session_lease = if let Some(binding_id) = session.tenant_context.as_ref()
+        .and_then(|context| context.workload_binding_id.as_deref())
+    {
+        Some(workload_session_registry.register(format!("workload-binding:{binding_id}")).await?)
+    } else {
+        None
+    };
     let session_started_at = Instant::now();
     metrics::global().session_started(session.tenant_context.is_some());
     info!(
@@ -2970,22 +2998,39 @@ async fn handle_connection(
             relay.await
         }
     };
-    let copy_result = if let Some(lease) = session_lease.as_mut() {
-        tokio::select! {
+    let copy_result = match (session_lease.as_mut(), workload_session_lease.as_mut()) {
+        (Some(tenant_lease), Some(binding_lease)) => tokio::select! {
             result = relay_with_expiry => result,
-            changed = lease.revoked.changed() => {
+            changed = tenant_lease.revoked.changed() => {
                 let _ = changed;
-                Err(io::Error::new(
-                    io::ErrorKind::ConnectionAborted,
-                    "Proxima tenant authorization was revoked; PostgreSQL session closed",
-                ))
+                Err(io::Error::new(io::ErrorKind::ConnectionAborted, "Proxima tenant authorization was revoked; PostgreSQL session closed"))
             }
-        }
-    } else {
-        relay_with_expiry.await
+            changed = binding_lease.revoked.changed() => {
+                let _ = changed;
+                Err(io::Error::new(io::ErrorKind::ConnectionAborted, "Proxima workload identity binding was revoked; PostgreSQL session closed"))
+            }
+        },
+        (Some(tenant_lease), None) => tokio::select! {
+            result = relay_with_expiry => result,
+            changed = tenant_lease.revoked.changed() => {
+                let _ = changed;
+                Err(io::Error::new(io::ErrorKind::ConnectionAborted, "Proxima tenant authorization was revoked; PostgreSQL session closed"))
+            }
+        },
+        (None, Some(binding_lease)) => tokio::select! {
+            result = relay_with_expiry => result,
+            changed = binding_lease.revoked.changed() => {
+                let _ = changed;
+                Err(io::Error::new(io::ErrorKind::ConnectionAborted, "Proxima workload identity binding was revoked; PostgreSQL session closed"))
+            }
+        },
+        (None, None) => relay_with_expiry.await,
     };
     if let Some(lease) = session_lease.as_ref() {
         session_registry.unregister(lease.id).await;
+    }
+    if let Some(lease) = workload_session_lease.as_ref() {
+        workload_session_registry.unregister(lease.id).await;
     }
     let duration_micros = session_started_at
         .elapsed()
