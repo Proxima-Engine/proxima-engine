@@ -24,6 +24,9 @@ impl std::fmt::Display for SqliteTenantError {
                 f,
                 "SQLite tenant storage path is not a safe regular directory or file"
             ),
+            Self::WorkloadIdentityAdmission => {
+                write!(f, "SQLite workload identity admission failed")
+            }
         }
     }
 }
