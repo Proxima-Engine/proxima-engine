@@ -13,7 +13,9 @@ use reqwest::Client;
 use ring::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkloadIdentityProvider {
@@ -396,6 +398,7 @@ fn default_verified_status() -> String {
 #[derive(Clone, Default)]
 pub struct WorkloadIdentityRegistry {
     bindings: Arc<RwLock<Vec<WorkloadIdentityBinding>>>,
+    aws_role_cache: Arc<tokio::sync::Mutex<HashMap<String, Instant>>>,
 }
 
 impl WorkloadIdentityRegistry {
@@ -639,10 +642,16 @@ impl WorkloadIdentityRegistry {
                 if token.is_some() {
                     return Err(WorkloadIdentityError::InvalidToken);
                 }
-                verify_aws_runtime_principal(binding.principal_arn.as_deref().ok_or(
+                let role_arn = binding.principal_arn.as_deref().ok_or(
                     WorkloadIdentityError::InvalidConfiguration("AWS role ARN is missing"),
-                )?)
-                .await?;
+                )?;
+                let cached = self.aws_role_cache.lock().await
+                    .get(role_arn)
+                    .is_some_and(|verified_at| verified_at.elapsed() <= Duration::from_secs(30));
+                if !cached {
+                    verify_aws_runtime_principal(role_arn).await?;
+                    self.aws_role_cache.lock().await.insert(role_arn.to_owned(), Instant::now());
+                }
             }
             _ => {
                 return Err(WorkloadIdentityError::InvalidConfiguration(
