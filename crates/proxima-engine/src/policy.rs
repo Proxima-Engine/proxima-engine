@@ -75,6 +75,7 @@ mod tests {
             expires_at,
             emergency: false,
             emergency_nonce_hash: None,
+            workload_binding_id: None,
         }
     }
 
