@@ -21,7 +21,8 @@ use proxima_engine::{
     redis_runtime::RedisRuntime,
     runtime_reconciliation::{self, RuntimePhase, RuntimeRecord},
     security_breaker::{BreakerConfig, SecurityBreaker},
-    session::{establish, BoxedPgStream},
+    session::{establish_with_workload_identity, BoxedPgStream},
+    workload_identity::WorkloadIdentityRegistry,
     session_registry::SessionRegistry,
     sqlserver_runtime::SqlServerRuntime,
     tenant::TenantTokenVerifier,
@@ -716,6 +717,7 @@ async fn pull_and_stage_database_config_once(
     sqlserver_runtime: &SqlServerRuntime,
     native_runtime: &NativeProviderRuntime,
     verifier: Option<&TenantTokenVerifier>,
+    workload_registry: &WorkloadIdentityRegistry,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     use std::{
         env, fs,
@@ -791,6 +793,7 @@ async fn pull_and_stage_database_config_once(
     let mut verify = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     verify.update(format!("proxima-node-config-bundle-v1\n{bundle_bytes}").as_bytes());
     verify.verify_slice(&hex::decode(bundle_signature)?)?;
+    workload_registry.replace_from_signed_bundle(&bundle)?;
 
     let mut derive = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     derive.update(format!("proxima-node-config-envelope-key-v1\n{node_id}").as_bytes());
@@ -1895,7 +1898,10 @@ async fn wait_for_kubernetes_gateway_status(
     }
 }
 
-fn spawn_node_database_config_worker(verifier: Option<TenantTokenVerifier>) {
+fn spawn_node_database_config_worker(
+    verifier: Option<TenantTokenVerifier>,
+    workload_registry: WorkloadIdentityRegistry,
+) {
     metrics::global().set_config_ready(false);
     tokio::spawn(async move {
         // Keep supervisors alive for the worker lifetime. Recreating them on every
@@ -1915,6 +1921,7 @@ fn spawn_node_database_config_worker(verifier: Option<TenantTokenVerifier>) {
                 &sqlserver_runtime,
                 &native_runtime,
                 verifier.as_ref(),
+                &workload_registry,
             )
             .await
             {
@@ -2006,8 +2013,13 @@ async fn main() -> io::Result<()> {
         .transpose()
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.to_string()))?;
 
+    let workload_identity_registry = WorkloadIdentityRegistry::default();
+    let identity_http_client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .map_err(|error| io::Error::other(format!("cannot create workload identity HTTP client: {error}")))?;
     if std::env::var("PROXIMA_NODE_HEARTBEAT_URL").is_ok() {
-        spawn_node_database_config_worker(verifier.clone());
+        spawn_node_database_config_worker(verifier.clone(), workload_identity_registry.clone());
     }
 
     let client_acceptor = client_acceptor(&config)?;
@@ -2601,6 +2613,8 @@ async fn main() -> io::Result<()> {
                                 probe_upstream_tls_mode,
                                 server_name.as_deref(),
                                 &session_registry,
+                                &workload_registry,
+                                &identity_client,
                             )
                             .await
                             {
@@ -2678,6 +2692,8 @@ async fn main() -> io::Result<()> {
                 let upstream_tls_mode = config.upstream_tls_mode;
                 let upstream_tls_server_name = config.upstream_tls_server_name.clone();
                 let session_registry = session_registry.clone();
+                let workload_registry = workload_identity_registry.clone();
+                let identity_client = identity_http_client.clone();
 
                 tokio::spawn(async move {
                     let _permit = permit;
@@ -2696,6 +2712,8 @@ async fn main() -> io::Result<()> {
                         upstream_tls_mode,
                         upstream_tls_server_name.as_deref(),
                         &session_registry,
+                        &workload_registry,
+                        &identity_client,
                     ).await {
                         metrics::global().session_failed();
                         let security_failure = matches!(err.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::InvalidData);
@@ -2749,6 +2767,8 @@ async fn handle_connection(
     upstream_tls_mode: UpstreamTlsMode,
     upstream_tls_server_name: Option<&str>,
     session_registry: &SessionRegistry,
+    workload_registry: &WorkloadIdentityRegistry,
+    identity_client: &reqwest::Client,
 ) -> io::Result<()> {
     info!(peer = %peer, "client connected");
 
@@ -2798,8 +2818,10 @@ async fn handle_connection(
         Box::new(upstream_tcp)
     };
 
-    let (client, upstream, session) =
-        establish(client, upstream, verifier, tenant_role_prefix).await?;
+    let (client, upstream, session) = establish_with_workload_identity(
+        client, upstream, verifier, tenant_role_prefix,
+        Some(workload_registry), Some(identity_client),
+    ).await?;
 
     if let Some(context) = session.tenant_context.as_ref().filter(|c| c.emergency) {
         let node_id = std::env::var("PROXIMA_NODE_ID").unwrap_or_default();
