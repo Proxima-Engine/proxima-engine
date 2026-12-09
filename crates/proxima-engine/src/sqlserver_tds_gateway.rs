@@ -214,6 +214,18 @@ pub async fn run(config: SqlServerTdsConfig) -> io::Result<()> {
 
 impl Gateway {
     async fn handle(&self, mut client: TcpStream) -> io::Result<()> {
+        // This TDS gateway currently validates the native LOGIN7 principal and
+        // database, but it does not yet carry a provider-issued workload token
+        // through a protocol-defined TDS extension. Never silently treat native
+        // SQL authentication as Cloud workload-identity admission.
+        if std::env::var("PROXIMA_WORKLOAD_IDENTITY_REQUIRED")
+            .is_ok_and(|value| value.eq_ignore_ascii_case("true"))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "SQL Server TDS workload identity is required but this gateway has no authenticated TDS identity carrier",
+            ));
+        }
         let (kind, prelogin) = tokio::time::timeout(
             std::time::Duration::from_secs(HANDSHAKE_TIMEOUT_SECS),
             read_tds_message(&mut client, MAX_PRELOGIN),
