@@ -256,7 +256,6 @@ fn ensure_workload_tenant_matches(
     Ok(())
 }
 
-
 fn extract_workload_identity_from_options(
     value: &str,
 ) -> io::Result<(String, Option<String>, Option<String>)> {
@@ -266,21 +265,26 @@ fn extract_workload_identity_from_options(
     let mut workload_token = None;
     while let Some(token) = tokens.next() {
         let assignment = if token == "-c" {
-            Some(tokens.next().ok_or_else(|| io::Error::new(
-                io::ErrorKind::InvalidData,
-                "options contains incomplete -c",
-            ))?)
+            Some(tokens.next().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "options contains incomplete -c")
+            })?)
         } else {
             None
         };
         let candidate = assignment.unwrap_or(token);
         if let Some(value) = candidate.strip_prefix("proxima_workload_identity_binding=") {
             if value.is_empty() || binding_id.replace(value.to_owned()).is_some() {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid or duplicate workload identity binding option"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate workload identity binding option",
+                ));
             }
         } else if let Some(value) = candidate.strip_prefix("proxima_workload_identity_token=") {
             if value.is_empty() || workload_token.replace(value.to_owned()).is_some() {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid or duplicate workload identity token option"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate workload identity token option",
+                ));
             }
         } else if let Some(assignment) = assignment {
             output.push("-c".to_owned());
@@ -755,7 +759,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn extracts_workload_identity_from_libpq_options_without_forwarding_credentials() {
         let binding = "00000000-0000-4000-8000-000000000001";
@@ -775,7 +778,9 @@ mod tests {
             "{WORKLOAD_BINDING_PARAMETER}={binding} {WORKLOAD_BINDING_PARAMETER}={binding}"
         );
         assert_eq!(
-            extract_workload_identity_from_options(&duplicate).unwrap_err().kind(),
+            extract_workload_identity_from_options(&duplicate)
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::InvalidData
         );
     }
