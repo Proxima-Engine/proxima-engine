@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DynamoTenantError {
@@ -133,6 +134,37 @@ pub trait DynamoIamAdmin: Send + Sync {
     /// Destructive cleanup only; must detach managed policies and delete inline policies first.
     async fn delete_role(&self, role: &str) -> Result<(), String>;
 }
+fn utc_rfc3339_after_30_seconds() -> String {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+        .saturating_add(30);
+    unix_seconds_to_rfc3339(timestamp)
+}
+
+fn unix_seconds_to_rfc3339(timestamp: u64) -> String {
+    // Howard Hinnant's civil_from_days conversion; no wall-clock dependency.
+    let days = (timestamp / 86_400) as i64;
+    let seconds = timestamp % 86_400;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1_460
+        + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era
+        - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    if month <= 2 { year += 1; }
+    let hour = seconds / 3_600;
+    let minute = (seconds % 3_600) / 60;
+    let second = seconds % 60;
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
 fn aws_role_session_revocation_policy(cutoff: &str) -> Value {
     json!({
         "Version":"2012-10-17",
@@ -292,6 +324,12 @@ mod tests {
     }
 
     #[test]
+    fn unix_seconds_are_formatted_as_utc_rfc3339() {
+        assert_eq!(unix_seconds_to_rfc3339(0), "1970-01-01T00:00:00Z");
+        assert_eq!(unix_seconds_to_rfc3339(1_796_818_800), "2026-12-09T10:00:00Z");
+    }
+
+    #[test]
     fn role_session_revocation_policy_denies_credentials_issued_before_cutoff() {
         let cutoff = "2026-12-09T10:00:30Z";
         let policy = aws_role_session_revocation_policy(cutoff);
@@ -436,8 +474,7 @@ impl DynamoIamAdmin for AwsSdkDynamoIamAdmin {
         }
         // AWS's documented role-session revocation pattern uses aws:TokenIssueTime.
         // A 30-second future cutoff accounts for IAM policy propagation.
-        let cutoff = (chrono::Utc::now() + chrono::Duration::seconds(30))
-            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let cutoff = utc_rfc3339_after_30_seconds();
         let revoke_policy = aws_role_session_revocation_policy(&cutoff);
         self.client
             .put_role_policy()
