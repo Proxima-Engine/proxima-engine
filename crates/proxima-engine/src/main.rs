@@ -3081,11 +3081,18 @@ async fn handle_connection(
         .as_ref()
         .and_then(|context| context.workload_binding_id.as_deref())
     {
-        Some(
-            workload_session_registry
-                .register(format!("workload-binding:{binding_id}"))
-                .await?,
-        )
+        match workload_session_registry
+            .register(format!("workload-binding:{binding_id}"))
+            .await
+        {
+            Ok(lease) => Some(lease),
+            Err(error) => {
+                if let Some(lease) = session_lease.as_ref() {
+                    session_registry.unregister(lease.id).await;
+                }
+                return Err(error);
+            }
+        }
     } else {
         None
     };
