@@ -153,21 +153,37 @@ async fn prepare_startup_with_identity(
     let mut binding_id = None;
     let mut workload_token = None;
     let mut duplicate_identity_parameter = false;
-    parameters.retain(|(key, value)| {
+    let mut forwarded = Vec::with_capacity(parameters.len());
+    for (key, value) in parameters {
         if key == WORKLOAD_BINDING_PARAMETER {
-            if binding_id.replace(value.clone()).is_some() {
+            if binding_id.replace(value).is_some() {
                 duplicate_identity_parameter = true;
             }
-            false
         } else if key == WORKLOAD_TOKEN_PARAMETER {
-            if workload_token.replace(value.clone()).is_some() {
+            if workload_token.replace(value).is_some() {
                 duplicate_identity_parameter = true;
             }
-            false
+        } else if key == "options" {
+            let (clean, option_binding, option_token) =
+                extract_workload_identity_from_options(&value)?;
+            if let Some(value) = option_binding {
+                if binding_id.replace(value).is_some() {
+                    duplicate_identity_parameter = true;
+                }
+            }
+            if let Some(value) = option_token {
+                if workload_token.replace(value).is_some() {
+                    duplicate_identity_parameter = true;
+                }
+            }
+            if !clean.is_empty() {
+                forwarded.push((key, clean));
+            }
         } else {
-            true
+            forwarded.push((key, value));
         }
-    });
+    }
+    let parameters = forwarded;
     if duplicate_identity_parameter {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -238,6 +254,42 @@ fn ensure_workload_tenant_matches(
         ));
     }
     Ok(())
+}
+
+
+fn extract_workload_identity_from_options(
+    value: &str,
+) -> io::Result<(String, Option<String>, Option<String>)> {
+    let mut tokens = value.split_whitespace().peekable();
+    let mut output = Vec::new();
+    let mut binding_id = None;
+    let mut workload_token = None;
+    while let Some(token) = tokens.next() {
+        let assignment = if token == "-c" {
+            Some(tokens.next().ok_or_else(|| io::Error::new(
+                io::ErrorKind::InvalidData,
+                "options contains incomplete -c",
+            ))?)
+        } else {
+            None
+        };
+        let candidate = assignment.unwrap_or(token);
+        if let Some(value) = candidate.strip_prefix("proxima_workload_identity_binding=") {
+            if value.is_empty() || binding_id.replace(value.to_owned()).is_some() {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid or duplicate workload identity binding option"));
+            }
+        } else if let Some(value) = candidate.strip_prefix("proxima_workload_identity_token=") {
+            if value.is_empty() || workload_token.replace(value.to_owned()).is_some() {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid or duplicate workload identity token option"));
+            }
+        } else if let Some(assignment) = assignment {
+            output.push("-c".to_owned());
+            output.push(assignment.to_owned());
+        } else {
+            output.push(candidate.to_owned());
+        }
+    }
+    Ok((output.join(" "), binding_id, workload_token))
 }
 
 fn prepare_startup(
@@ -701,6 +753,31 @@ mod tests {
                 }
             );
         }
+    }
+
+
+    #[test]
+    fn extracts_workload_identity_from_libpq_options_without_forwarding_credentials() {
+        let binding = "00000000-0000-4000-8000-000000000001";
+        let token = "header.claims.signature";
+        let (clean, found_binding, found_token) = extract_workload_identity_from_options(&format!(
+            "-c statement_timeout=1000 -c {WORKLOAD_BINDING_PARAMETER}={binding} {WORKLOAD_TOKEN_PARAMETER}={token}"
+        )).unwrap();
+        assert_eq!(clean, "-c statement_timeout=1000");
+        assert_eq!(found_binding.as_deref(), Some(binding));
+        assert_eq!(found_token.as_deref(), Some(token));
+    }
+
+    #[test]
+    fn rejects_duplicate_workload_identity_options() {
+        let binding = "00000000-0000-4000-8000-000000000001";
+        let duplicate = format!(
+            "{WORKLOAD_BINDING_PARAMETER}={binding} {WORKLOAD_BINDING_PARAMETER}={binding}"
+        );
+        assert_eq!(
+            extract_workload_identity_from_options(&duplicate).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 
     #[test]
