@@ -34,6 +34,23 @@ impl DynamoTenant {
             table_arn: table_arn.to_owned(),
         })
     }
+    /// Create a DynamoDB tenant scope only after the Cloud-verified workload
+    /// identity matches the Agata tenant UUID used as the partition key.
+    pub async fn new_authorized(
+        tenant_id: &str,
+        table_arn: &str,
+        binding_id: &str,
+        provider_token: Option<&str>,
+        registry: &crate::workload_identity::WorkloadIdentityRegistry,
+        identity_client: &reqwest::Client,
+    ) -> Result<Self, DynamoTenantError> {
+        registry
+            .authorize_for_tenant(binding_id, provider_token, tenant_id, identity_client)
+            .await
+            .map_err(|_| provider("Cloud workload identity admission failed"))?;
+        Self::new(tenant_id, table_arn)
+    }
+
     pub fn tenant_id(&self) -> &str {
         &self.tenant_id
     }
