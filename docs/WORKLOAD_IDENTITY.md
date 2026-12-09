@@ -35,12 +35,17 @@ The library exports:
 - `VerifiedWorkloadIdentity`
 - `verify_oidc_workload_token`
 - `verify_aws_runtime_principal`
+- `WorkloadIdentityBinding`
+- `WorkloadIdentityRegistry`
+- `SecretValue` and `secret_manager::resolve_secret`
 
 ## Runtime integration boundary
 
-The verifier returns an authenticated external principal. The caller must still enforce the Cloud-supplied organization/tenant mapping and fail closed when the binding is missing, disabled, revoked or stale. Do not use a caller-supplied tenant ID as proof of authorization.
+The Engine now loads workload identity bindings only from the node-authenticated, HMAC-signed Cloud configuration bundle. It keeps only `enabled=true` and `verification_status=verified` bindings in its admission registry. PostgreSQL startup accepts `proxima_workload_identity_binding` and, for Google/Entra, `proxima_workload_identity_token`; it verifies the provider identity before forwarding startup, then requires the Cloud-signed `proxima_tenant_token` to resolve to the same tenant. Unknown bindings, malformed tokens, provider mismatches and cross-tenant substitutions fail closed. Revocation is reflected on the next signed configuration refresh (30-second polling); active sessions remain bounded by their signed tenant-token expiry and the existing session revocation controls. Do not use a caller-supplied tenant ID as proof of authorization.
 
-Secret-manager resource references are not resolved by this verifier. Keep secret values in the customer deployment's secret store and inject them through the protected runtime configuration until a dedicated resolver adapter is implemented and accepted.
+Pending AWS role bindings are carried only as attestation candidates. The Engine compares its actual AWS STS `GetCallerIdentity` principal with the exact registered role ARN, then reports a replay-protected HMAC attestation to Cloud using its enrolled node signing key. Pending AWS bindings are never admitted as active session identities.
+
+The `secret_manager` and `secret_reference` values are copied into the signed binding record only as opaque references. `WorkloadIdentityRegistry::resolve_secret` resolves them only for an active verified binding. The adapters cover AWS Secrets Manager (AWS SDK default credential chain), Google Secret Manager (Google metadata identity token), Azure Key Vault (managed identity metadata token) and HashiCorp Vault (`VAULT_ADDR` plus `VAULT_TOKEN`). Retrieval is refreshed per call, response size is capped at 1 MiB, and returned bytes are held in a zeroizing in-memory `SecretValue` with optional provider version metadata. Callers must not log or persist secret bytes.
 
 ## Verification
 
@@ -53,4 +58,4 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-For provider acceptance, obtain real tokens from the intended Google service account or Entra directory. For AWS, run the Engine in the intended IAM role and compare its actual STS identity. Then test cross-tenant substitution and revocation through the Cloud-managed binding lifecycle.
+The GitHub Actions workflow builds the Engine and runs its unit/integration suite. For provider acceptance, obtain real tokens from the intended Google service account or Entra directory. For AWS, run the Engine in the intended IAM role and confirm that Cloud accepts the signed STS attestation. Then test cross-tenant substitution, binding revocation and secret retrieval/rotation using each customer's own cloud IAM policies. CI cannot prove access to credentials or secret stores in a customer's external account.
