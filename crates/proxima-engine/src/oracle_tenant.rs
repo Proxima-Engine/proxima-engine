@@ -134,6 +134,10 @@ impl OracleTenant {
                 .await
                 .map_err(provider)?;
         }
+        // Account locking blocks new logins; disconnect existing database sessions too.
+        // This requires the separately configured administrative executor to have
+        // the Oracle privilege needed for ALTER SYSTEM DISCONNECT SESSION.
+        exec.terminate_user_sessions(&self.username).await.map_err(provider)?;
         Ok(())
     }
     /// Destructive offboarding. Removes the schema and all tenant-owned objects.
@@ -146,6 +150,7 @@ impl OracleTenant {
 #[async_trait]
 pub trait OracleExecutor: Send + Sync {
     async fn execute(&self, sql: &str) -> Result<(), String>;
+    async fn terminate_user_sessions(&self, user: &str) -> Result<(), String>;
     async fn user_exists(&self, user: &str) -> Result<bool, String>;
     async fn account_locked(&self, user: &str) -> Result<bool, String>;
     async fn has_system_privilege(&self, user: &str, privilege: &str) -> Result<bool, String>;
@@ -272,6 +277,25 @@ impl OracleExecutor for OracleRsExecutor {
             .await
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+
+    async fn terminate_user_sessions(&self, user: &str) -> Result<(), String> {
+        let connection = self.connect().await?;
+        let result = connection.query(
+            "SELECT TO_CHAR(sid), TO_CHAR(serial#) FROM v\$session WHERE username = :1 AND type = 'USER' AND sid <> SYS_CONTEXT('USERENV','SID')",
+            &[oracle_rs::Value::String(user.to_owned())],
+        ).await.map_err(|e| e.to_string())?;
+        for row in result.rows {
+            let sid = row.get_string(0).map_err(|e| e.to_string())?
+                .parse::<u32>().map_err(|e| format!("invalid Oracle session SID: {e}"))?;
+            let serial = row.get_string(1).map_err(|e| e.to_string())?
+                .parse::<u32>().map_err(|e| format!("invalid Oracle session serial: {e}"))?;
+            connection.execute(
+                &format!("ALTER SYSTEM DISCONNECT SESSION '{sid},{serial}' IMMEDIATE"),
+                &[],
+            ).await.map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     async fn user_exists(&self, user: &str) -> Result<bool, String> {
