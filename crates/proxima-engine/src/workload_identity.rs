@@ -398,6 +398,9 @@ pub struct WorkloadIdentityBinding {
     pub principal_arn: Option<String>,
     pub issuer: Option<String>,
     pub audience: Option<String>,
+    /// External identity-provider directory/issuer tenant. This is distinct from Agata's tenant_id.
+    #[serde(default)]
+    pub provider_tenant_id: Option<String>,
     #[serde(default = "default_verified_status")]
     pub verification_status: String,
     pub secret_manager: Option<String>,
@@ -467,6 +470,7 @@ impl WorkloadIdentityRegistry {
                     if binding.issuer.as_deref().is_none_or(str::is_empty)
                         || binding.subject.as_deref().is_none_or(str::is_empty)
                         || binding.audience.as_deref().is_none_or(str::is_empty)
+                        || binding.provider_tenant_id.as_deref().is_none_or(|id| uuid::Uuid::parse_str(id).is_err())
                     {
                         return Err(WorkloadIdentityError::InvalidConfiguration(
                             "incomplete Microsoft Entra workload identity binding",
@@ -675,7 +679,10 @@ impl WorkloadIdentityRegistry {
                 }
             }
             "microsoft-entra" => {
-                let tenant = binding.tenant_id.clone();
+                // Never substitute the Agata tenant UUID for the Microsoft directory tenant.
+                let tenant = binding.provider_tenant_id.clone().ok_or(
+                    WorkloadIdentityError::InvalidConfiguration("Entra directory tenant ID is missing"),
+                )?;
                 let expected = WorkloadIdentityExpectation {
                     provider: WorkloadIdentityProvider::MicrosoftEntra { tenant_id: tenant },
                     audience: binding.audience.clone().ok_or(
