@@ -88,7 +88,7 @@ impl DynamoTenant {
         Ok(())
     }
     /// Rotation replaces the trust policy and policy document in place. Clients
-    /// must obtain fresh STS sessions; existing STS sessions expire within 15 minutes; IAM role deletion prevents new role assumptions but does not instantly invalidate already-issued STS credentials.
+    /// must obtain fresh STS sessions. Updating a role's trust or maximum-session settings does not shorten already-issued credentials; revocation installs an explicit aws:TokenIssueTime deny policy.
     pub async fn rotate<A: DynamoIamAdmin>(
         &self,
         admin: &A,
