@@ -2076,6 +2076,11 @@ fn spawn_node_database_config_worker(
                     tracing::warn!(%error,"database configuration pull/stage cycle failed; current gateway configuration is unchanged")
                 }
             }
+            for binding_id in workload_registry.expire_if_stale(std::time::Duration::from_secs(90)) {
+                workload_session_registry
+                    .revoke_fingerprint(&format!("workload-binding:{binding_id}"))
+                    .await;
+            }
         }
     });
 }
