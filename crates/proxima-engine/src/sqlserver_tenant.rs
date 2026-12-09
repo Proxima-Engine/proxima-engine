@@ -48,6 +48,25 @@ impl SqlServerTenant {
         })
     }
 
+    /// Construct the SQL Server tenant principal only after a fresh
+    /// Cloud-verified workload identity matches the authoritative Agata tenant.
+    /// This admission helper is separate from TDS transport: clients still need
+    /// a protocol-supported identity carrier before the TDS gateway can admit it.
+    pub async fn new_authorized(
+        tenant_id: &str,
+        password: &str,
+        binding_id: &str,
+        provider_token: Option<&str>,
+        registry: &crate::workload_identity::WorkloadIdentityRegistry,
+        identity_client: &reqwest::Client,
+    ) -> Result<Self, SqlServerTenantError> {
+        registry
+            .authorize_for_tenant(binding_id, provider_token, tenant_id, identity_client)
+            .await
+            .map_err(|_| provider("Cloud workload identity admission failed"))?;
+        Self::new(tenant_id, password)
+    }
+
     pub fn database(&self) -> &str {
         &self.database
     }
