@@ -437,30 +437,66 @@ async fn handle_connection(
             }
             "proximaWorkloadIdentity" => {
                 let Some(principal) = identity.as_ref() else {
-                    send_command_error(&mut client, message.request_id, "admin", "native database authentication is required before workload admission").await?;
+                    send_command_error(
+                        &mut client,
+                        message.request_id,
+                        "admin",
+                        "native database authentication is required before workload admission",
+                    )
+                    .await?;
                     continue;
                 };
-                if !authenticated || workload_binding_id.is_some() || message.body.get_str("$db").unwrap_or_default() != "admin" {
-                    send_command_error(&mut client, message.request_id, "admin", "workload identity admission is unavailable in the current session state").await?;
+                if !authenticated
+                    || workload_binding_id.is_some()
+                    || message.body.get_str("$db").unwrap_or_default() != "admin"
+                {
+                    send_command_error(
+                        &mut client,
+                        message.request_id,
+                        "admin",
+                        "workload identity admission is unavailable in the current session state",
+                    )
+                    .await?;
                     continue;
                 }
                 let binding_id = match message.body.get_str("bindingId") {
                     Ok(value) if uuid::Uuid::parse_str(value).is_ok() => value.to_owned(),
                     _ => {
-                        send_command_error(&mut client, message.request_id, "admin", "a valid bindingId is required").await?;
+                        send_command_error(
+                            &mut client,
+                            message.request_id,
+                            "admin",
+                            "a valid bindingId is required",
+                        )
+                        .await?;
                         continue;
                     }
                 };
                 let provider_token = match message.body.get_str("providerToken") {
                     Ok(value) if !value.is_empty() && value.len() <= 32 * 1024 => Some(value),
                     Ok(_) => {
-                        send_command_error(&mut client, message.request_id, "admin", "providerToken is empty or exceeds the limit").await?;
+                        send_command_error(
+                            &mut client,
+                            message.request_id,
+                            "admin",
+                            "providerToken is empty or exceeds the limit",
+                        )
+                        .await?;
                         continue;
                     }
                     Err(_) => None,
                 };
-                if mongo_authorize_workload(&binding_id, provider_token, &principal.tenant_id).await.is_err() {
-                    send_command_error(&mut client, message.request_id, "admin", "workload identity admission denied").await?;
+                if mongo_authorize_workload(&binding_id, provider_token, &principal.tenant_id)
+                    .await
+                    .is_err()
+                {
+                    send_command_error(
+                        &mut client,
+                        message.request_id,
+                        "admin",
+                        "workload identity admission denied",
+                    )
+                    .await?;
                     continue;
                 }
                 workload_binding_id = Some(binding_id);
@@ -468,7 +504,11 @@ async fn handle_connection(
                 reply.insert("ok", 1.0);
                 reply.insert("admitted", true);
                 reply.insert("$db", "admin");
-                let frame = encode_op_msg(message.request_id.wrapping_add(1), message.request_id, &reply)?;
+                let frame = encode_op_msg(
+                    message.request_id.wrapping_add(1),
+                    message.request_id,
+                    &reply,
+                )?;
                 write_frame(&mut client, &frame).await?;
                 continue;
             }
@@ -559,16 +599,26 @@ async fn handle_connection(
                     .await?;
                     continue;
                 }
-                if std::env::var("PROXIMA_WORKLOAD_IDENTITY_REQUIRED").is_ok_and(|value| value == "true")
+                if std::env::var("PROXIMA_WORKLOAD_IDENTITY_REQUIRED")
+                    .is_ok_and(|value| value == "true")
                     && workload_binding_id.is_none()
                 {
-                    send_command_error(&mut client, message.request_id, &principal.database, "verified workload identity admission is required").await?;
+                    send_command_error(
+                        &mut client,
+                        message.request_id,
+                        &principal.database,
+                        "verified workload identity admission is required",
+                    )
+                    .await?;
                     continue;
                 }
                 if let Some(binding_id) = workload_binding_id.as_deref() {
                     if !mongo_workload_binding_active(binding_id, &principal.tenant_id) {
                         send_command_error(&mut client, message.request_id, &principal.database, "workload identity binding is stale, revoked, or no longer assigned to this tenant").await?;
-                        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "MongoDB workload identity binding revoked"));
+                        return Err(io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            "MongoDB workload identity binding revoked",
+                        ));
                     }
                 }
                 let mut policy_command = message.body.clone();
@@ -974,23 +1024,54 @@ async fn mongo_authorize_workload(
     provider_token: Option<&str>,
     tenant_id: &str,
 ) -> io::Result<()> {
-    let path = std::env::var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE")
-        .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity snapshot unavailable"))?;
+    let path = std::env::var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE").map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "workload identity snapshot unavailable",
+        )
+    })?;
     let raw = std::fs::read(path)?;
-    let snapshot: serde_json::Value = serde_json::from_slice(&raw)
-        .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity snapshot malformed"))?;
+    let snapshot: serde_json::Value = serde_json::from_slice(&raw).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "workload identity snapshot malformed",
+        )
+    })?;
     let registry = crate::workload_identity::WorkloadIdentityRegistry::default();
-    registry.replace_from_verified_snapshot(&snapshot)
-        .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity snapshot rejected"))?;
-    registry.authorize_for_tenant(binding_id, provider_token, tenant_id, &reqwest::Client::new())
+    registry
+        .replace_from_verified_snapshot(&snapshot)
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "workload identity snapshot rejected",
+            )
+        })?;
+    registry
+        .authorize_for_tenant(
+            binding_id,
+            provider_token,
+            tenant_id,
+            &reqwest::Client::new(),
+        )
         .await
-        .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity tenant admission denied"))
+        .map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "workload identity tenant admission denied",
+            )
+        })
 }
 
 fn mongo_workload_binding_active(binding_id: &str, tenant_id: &str) -> bool {
-    let Ok(path) = std::env::var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE") else { return false; };
-    let Ok(raw) = std::fs::read(path) else { return false; };
-    let Ok(snapshot) = serde_json::from_slice::<serde_json::Value>(&raw) else { return false; };
+    let Ok(path) = std::env::var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE") else {
+        return false;
+    };
+    let Ok(raw) = std::fs::read(path) else {
+        return false;
+    };
+    let Ok(snapshot) = serde_json::from_slice::<serde_json::Value>(&raw) else {
+        return false;
+    };
     let registry = crate::workload_identity::WorkloadIdentityRegistry::default();
     registry.replace_from_verified_snapshot(&snapshot).is_ok()
         && registry.binding_is_active_for_tenant(binding_id, tenant_id)
