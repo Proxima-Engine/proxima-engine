@@ -3,6 +3,7 @@
 //! Secret bytes are returned only in memory and zeroized when dropped. This
 //! module never logs secret material or persists provider responses.
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use futures_util::StreamExt;
 use reqwest::{Client, Url};
 use serde_json::Value;
 use zeroize::Zeroizing;
@@ -111,12 +112,14 @@ async fn bounded_json(response: reqwest::Response) -> Result<Value, SecretManage
     {
         return Err(SecretManagerError::InvalidProviderResponse);
     }
-    let bytes = response
-        .bytes()
-        .await
-        .map_err(|_| SecretManagerError::ProviderUnavailable)?;
-    if bytes.len() > MAX_SECRET_BYTES {
-        return Err(SecretManagerError::InvalidProviderResponse);
+    let mut stream = response.bytes_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| SecretManagerError::ProviderUnavailable)?;
+        if bytes.len().saturating_add(chunk.len()) > MAX_SECRET_BYTES {
+            return Err(SecretManagerError::InvalidProviderResponse);
+        }
+        bytes.extend_from_slice(&chunk);
     }
     serde_json::from_slice(&bytes).map_err(|_| SecretManagerError::InvalidProviderResponse)
 }
