@@ -133,6 +133,29 @@ pub trait DynamoIamAdmin: Send + Sync {
     /// Destructive cleanup only; must detach managed policies and delete inline policies first.
     async fn delete_role(&self, role: &str) -> Result<(), String>;
 }
+fn aws_role_session_revocation_policy(cutoff: &str) -> Value {
+    json!({
+        "Version":"2012-10-17",
+        "Statement":[{
+            "Effect":"Deny",
+            "Action":"*",
+            "Resource":"*",
+            "Condition":{"DateLessThan":{"aws:TokenIssueTime":cutoff}}
+        }]
+    })
+}
+
+fn aws_deny_role_assumption_policy() -> Value {
+    json!({
+        "Version":"2012-10-17",
+        "Statement":[{
+            "Effect":"Deny",
+            "Principal":"*",
+            "Action":"sts:AssumeRole"
+        }]
+    })
+}
+
 fn validate_trust_policy(policy: &Value) -> Result<(), DynamoTenantError> {
     let statements = policy
         .get("Statement")
@@ -271,15 +294,12 @@ mod tests {
     #[test]
     fn role_session_revocation_policy_denies_credentials_issued_before_cutoff() {
         let cutoff = "2026-12-09T10:00:30Z";
-        let policy = json!({
-            "Version":"2012-10-17",
-            "Statement":[{
-                "Effect":"Deny","Action":"*","Resource":"*",
-                "Condition":{"DateLessThan":{"aws:TokenIssueTime":cutoff}}
-            }]
-        });
+        let policy = aws_role_session_revocation_policy(cutoff);
         assert_eq!(policy["Statement"][0]["Effect"], "Deny");
         assert_eq!(policy["Statement"][0]["Condition"]["DateLessThan"]["aws:TokenIssueTime"], cutoff);
+        let trust = aws_deny_role_assumption_policy();
+        assert_eq!(trust["Statement"][0]["Effect"], "Deny");
+        assert_eq!(trust["Statement"][0]["Action"], "sts:AssumeRole");
     }
 
     #[test]
@@ -418,15 +438,7 @@ impl DynamoIamAdmin for AwsSdkDynamoIamAdmin {
         // A 30-second future cutoff accounts for IAM policy propagation.
         let cutoff = (chrono::Utc::now() + chrono::Duration::seconds(30))
             .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        let revoke_policy = json!({
-            "Version":"2012-10-17",
-            "Statement":[{
-                "Effect":"Deny",
-                "Action":"*",
-                "Resource":"*",
-                "Condition":{"DateLessThan":{"aws:TokenIssueTime":cutoff}}
-            }]
-        });
+        let revoke_policy = aws_role_session_revocation_policy(&cutoff);
         self.client
             .put_role_policy()
             .role_name(role)
@@ -436,14 +448,7 @@ impl DynamoIamAdmin for AwsSdkDynamoIamAdmin {
             .await
             .map_err(|e| format!("could not install AWS role-session revocation policy: {e}"))?;
 
-        let deny_trust = json!({
-            "Version":"2012-10-17",
-            "Statement":[{
-                "Effect":"Deny",
-                "Principal":"*",
-                "Action":"sts:AssumeRole"
-            }]
-        });
+        let deny_trust = aws_deny_role_assumption_policy();
         self.client
             .update_assume_role_policy()
             .role_name(role)
