@@ -11,6 +11,9 @@ base64 = "0.22"
 async-trait = "0.1"
 aws-config = "1"
 aws-sdk-iam = "1"
+aws-sdk-sts = "1"
+aws-sdk-secretsmanager = "1"
+zeroize = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hex = "0.4"
@@ -34,7 +37,7 @@ sha1 = "0.10"
 mysql_async = { version = "0.37.1", features = ["rustls-tls", "ring"] }
 futures-util = "0.3"
 mongodb = { version = "3.3", default-features = false, features = ["rustls-tls", "bson-2", "compat-3-3-0"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 scylla = { version = "1.9", features = ["rustls-023"] }
 oracle-rs = "0.1.7"
 tiberius = { version = "0.13", default-features = false, features = ["rustls", "tds80"] }
