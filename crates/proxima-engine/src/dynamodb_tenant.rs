@@ -61,7 +61,7 @@ impl DynamoTenant {
         validate_trust_policy(&trust_policy)?;
         let role = self.role_name();
         admin
-            .create_or_update_role(&role, trust_policy, 3600)
+            .create_or_update_role(&role, trust_policy, 900)
             .await
             .map_err(provider)?;
         admin
@@ -88,7 +88,7 @@ impl DynamoTenant {
         Ok(())
     }
     /// Rotation replaces the trust policy and policy document in place. Clients
-    /// must obtain fresh STS sessions; existing sessions expire within 1 hour.
+    /// must obtain fresh STS sessions; existing STS sessions expire within 15 minutes; IAM role deletion prevents new role assumptions but does not instantly invalidate already-issued STS credentials.
     pub async fn rotate<A: DynamoIamAdmin>(
         &self,
         admin: &A,
