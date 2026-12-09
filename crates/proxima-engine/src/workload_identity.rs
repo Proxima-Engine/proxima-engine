@@ -272,6 +272,8 @@ pub struct WorkloadIdentityBinding {
     pub audience: Option<String>,
     #[serde(default = "default_verified_status")]
     pub verification_status: String,
+    pub secret_manager: Option<String>,
+    pub secret_reference: Option<String>,
 }
 
 fn default_verified_status() -> String { "verified".to_owned() }
@@ -336,6 +338,26 @@ impl WorkloadIdentityRegistry {
             .map_err(|_| WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable"))?;
         *current = parsed;
         Ok(())
+    }
+
+    /// Resolve the optional secret attached to an already verified binding.
+    /// Callers must keep the returned zeroizing value in memory and never log it.
+    pub async fn resolve_secret(
+        &self,
+        binding_id: &str,
+    ) -> Result<Option<crate::secret_manager::SecretValue>, WorkloadIdentityError> {
+        let binding = {
+            let current = self.bindings.read()
+                .map_err(|_| WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable"))?;
+            current.iter().find(|item| item.binding_id == binding_id).cloned()
+                .ok_or(WorkloadIdentityError::InvalidToken)?
+        };
+        match (binding.secret_manager.as_deref(), binding.secret_reference.as_deref()) {
+            (None, None) => Ok(None),
+            (Some(manager), Some(reference)) => crate::secret_manager::resolve_secret(manager, reference)
+                .await.map(Some).map_err(|_| WorkloadIdentityError::ProviderUnavailable("secret manager retrieval failed".to_owned())),
+            _ => Err(WorkloadIdentityError::InvalidConfiguration("secret manager and reference must be configured together")),
+        }
     }
 
     /// Clear active authorizations when a signed configuration cannot be applied.
