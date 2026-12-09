@@ -275,6 +275,41 @@ impl SearchClusterClient {
         }
     }
 
+    /// Provision an Elasticsearch or OpenSearch tenant only after the caller's
+    /// provider-issued workload identity has been verified against the
+    /// authoritative Agata tenant UUID in the fresh signed Cloud snapshot.
+    ///
+    /// This is a control-plane provisioning admission point; it does not claim
+    /// to be a search HTTP data-plane proxy. Applications must authenticate to
+    /// the native per-tenant search user and role created here.
+    pub async fn provision_tenant_authorized(
+        &self,
+        agata_tenant_id: &str,
+        search_namespace: &str,
+        binding_id: &str,
+        provider_token: Option<&str>,
+        supplied_password: &str,
+        registry: &crate::workload_identity::WorkloadIdentityRegistry,
+        identity_client: &Client,
+    ) -> Result<TenantSearchCredential, SearchError> {
+        registry
+            .authorize_for_tenant(
+                binding_id,
+                provider_token,
+                agata_tenant_id,
+                identity_client,
+            )
+            .await
+            .map_err(|_| SearchError::IdentityVerificationFailed)?;
+
+        if search_namespace != agata_tenant_id {
+            return Err(SearchError::IdentityVerificationFailed);
+        }
+
+        self.provision_tenant_with_password(search_namespace, supplied_password)
+            .await
+    }
+
     pub async fn provision_tenant(
         &self,
         tenant_id: &str,
