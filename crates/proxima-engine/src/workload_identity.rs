@@ -244,7 +244,8 @@ fn parse_sts_assumed_role_arn(arn: &str) -> Option<(&str, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_iam_role_arn, parse_sts_assumed_role_arn, provider_endpoints, WorkloadIdentityError, WorkloadIdentityProvider};
+    use super::{parse_iam_role_arn, parse_sts_assumed_role_arn, provider_endpoints, validate_claims, WorkloadIdentityError, WorkloadIdentityProvider};
+    use serde_json::json;
 
     #[test]
     fn google_provider_uses_pinned_google_issuer_and_jwks() {
@@ -269,6 +270,78 @@ mod tests {
         let expected = parse_iam_role_arn("arn:aws:iam::123456789012:role/application/runtime").unwrap();
         let actual = parse_sts_assumed_role_arn("arn:aws:sts::123456789012:assumed-role/runtime/session-1").unwrap();
         assert_eq!(expected, actual);
+    }
+
+ 
+    #[test]
+    fn validates_oidc_issuer_audience_expiry_not_before_and_subject() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let valid = json!({
+            "iss":"https://accounts.google.com",
+            "aud":"proxima-runtime",
+            "exp":now + 300,
+            "nbf":now - 10,
+            "sub":"service-account-subject"
+        });
+        assert!(validate_claims(&valid, "https://accounts.google.com", "proxima-runtime").is_ok());
+
+        let wrong_issuer = json!({
+            "iss":"https://attacker.example",
+            "aud":"proxima-runtime",
+            "exp":now + 300,
+            "sub":"service-account-subject"
+        });
+        assert!(matches!(
+            validate_claims(&wrong_issuer, "https://accounts.google.com", "proxima-runtime"),
+            Err(WorkloadIdentityError::InvalidToken)
+        ));
+
+        let wrong_audience = json!({
+            "iss":"https://accounts.google.com",
+            "aud":"another-service",
+            "exp":now + 300,
+            "sub":"service-account-subject"
+        });
+        assert!(matches!(
+            validate_claims(&wrong_audience, "https://accounts.google.com", "proxima-runtime"),
+            Err(WorkloadIdentityError::InvalidToken)
+        ));
+
+        let expired = json!({
+            "iss":"https://accounts.google.com",
+            "aud":"proxima-runtime",
+            "exp":now - 1,
+            "sub":"service-account-subject"
+        });
+        assert!(matches!(
+            validate_claims(&expired, "https://accounts.google.com", "proxima-runtime"),
+            Err(WorkloadIdentityError::InvalidToken)
+        ));
+
+        let not_yet_valid = json!({
+            "iss":"https://accounts.google.com",
+            "aud":"proxima-runtime",
+            "exp":now + 300,
+            "nbf":now + 60,
+            "sub":"service-account-subject"
+        });
+        assert!(matches!(
+            validate_claims(&not_yet_valid, "https://accounts.google.com", "proxima-runtime"),
+            Err(WorkloadIdentityError::InvalidToken)
+        ));
+
+        let missing_subject = json!({
+            "iss":"https://accounts.google.com",
+            "aud":"proxima-runtime",
+            "exp":now + 300
+        });
+        assert!(matches!(
+            validate_claims(&missing_subject, "https://accounts.google.com", "proxima-runtime"),
+            Err(WorkloadIdentityError::InvalidToken)
+        ));
     }
 
     #[test]
