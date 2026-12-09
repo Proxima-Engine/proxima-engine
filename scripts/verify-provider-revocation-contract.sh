@@ -9,6 +9,8 @@ grep -Fq 'terminate_sessions_sql' crates/proxima-engine/src/sqlserver_tenant.rs
 grep -Fq 'ALTER SYSTEM DISCONNECT SESSION' crates/proxima-engine/src/oracle_tenant.rs
 grep -Fq 'WITH LOGIN = false' crates/proxima-engine/src/cassandra_tenant.rs
 grep -Fq 'revoke_role_sessions(&self.role_name())' crates/proxima-engine/src/dynamodb_tenant.rs
+grep -Fq 'aws:TokenIssueTime' crates/proxima-engine/src/dynamodb_tenant.rs
+grep -Fq 'aws_deny_role_assumption_policy' crates/proxima-engine/src/dynamodb_tenant.rs
 grep -Fq 'active_sessions_revoked_by_token_issue_time' crates/proxima-engine/src/native_provider_runtime.rs
 grep -Fq 'revoke_tenant(&credential)' crates/proxima-engine/src/native_provider_runtime.rs
 grep -Fq 'revocation_marker' crates/proxima-engine/src/sqlite_tenant.rs
