@@ -187,19 +187,26 @@ async fn prepare_startup_with_identity(
     if let (Some(binding_id), Some(context)) = (workload_binding_id, tenant_context.as_mut()) {
         context.workload_binding_id = Some(binding_id);
     }
-    if let Some(expected_tenant) = workload_tenant {
-        let context = tenant_context.as_ref().ok_or_else(|| io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "workload identity requires the Cloud-signed Proxima tenant token",
-        ))?;
-        if context.tenant_id != expected_tenant {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "workload identity binding and Proxima tenant token resolve to different tenants",
-            ));
-        }
-    }
+    ensure_workload_tenant_matches(workload_tenant.as_deref(), tenant_context.as_ref())?;
     Ok((startup, tenant_context))
+}
+
+fn ensure_workload_tenant_matches(
+    workload_tenant: Option<&str>,
+    tenant_context: Option<&TenantContext>,
+) -> io::Result<()> {
+    let Some(expected_tenant) = workload_tenant else { return Ok(()); };
+    let context = tenant_context.ok_or_else(|| io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "workload identity requires the Cloud-signed Proxima tenant token",
+    ))?;
+    if context.tenant_id != expected_tenant {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "workload identity binding and Proxima tenant token resolve to different tenants",
+        ));
+    }
+    Ok(())
 }
 
 fn prepare_startup(
@@ -505,6 +512,8 @@ fn encode_startup(startup: &StartupPacket) -> io::Result<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::tenant::TenantTokenVerifier;
+    use crate::workload_identity::WorkloadIdentityRegistry;
+    use reqwest::Client;
 
     fn verifier() -> TenantTokenVerifier {
         TenantTokenVerifier::new(b"01234567890123456789012345678901").unwrap()
@@ -661,6 +670,46 @@ mod tests {
                 }
             );
         }
+    }
+
+
+    #[test]
+    fn workload_identity_and_cloud_tenant_token_must_resolve_to_the_same_tenant() {
+        let context = TenantContext {
+            tenant_id: "tenant-a".into(),
+            revocation_id: "fingerprint".into(),
+            expires_at: u64::MAX,
+            emergency: false,
+            emergency_nonce_hash: None,
+            workload_binding_id: None,
+        };
+        assert!(ensure_workload_tenant_matches(Some("tenant-a"), Some(&context)).is_ok());
+        assert_eq!(
+            ensure_workload_tenant_matches(Some("tenant-b"), Some(&context)).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            ensure_workload_tenant_matches(Some("tenant-a"), None).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+    }
+
+    #[tokio::test]
+    async fn duplicate_workload_identity_parameters_fail_before_provider_verification() {
+        let registry = WorkloadIdentityRegistry::default();
+        let client = Client::builder().build().unwrap();
+        let error = prepare_startup_with_identity(
+            crate::protocol::PROTOCOL_3_0,
+            vec![
+                (WORKLOAD_BINDING_PARAMETER.into(), "00000000-0000-4000-8000-000000000001".into()),
+                (WORKLOAD_BINDING_PARAMETER.into(), "00000000-0000-4000-8000-000000000002".into()),
+            ],
+            Some(&verifier()),
+            "proxima_tenant_",
+            Some(&registry),
+            Some(&client),
+        ).await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]
