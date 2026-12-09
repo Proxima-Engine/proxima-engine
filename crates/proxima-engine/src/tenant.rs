@@ -259,6 +259,7 @@ impl TenantTokenVerifier {
             .map_err(|_| TenantTokenError::EmergencyReplayStoreUnavailable)?;
         Ok(TenantContext {
             tenant_id: tenant_id.to_owned(),
+            revocation_id: format!("{:x}", Sha256::digest(token.as_bytes())),
             expires_at,
             emergency: true,
             emergency_nonce_hash: Some(nonce_hash),
