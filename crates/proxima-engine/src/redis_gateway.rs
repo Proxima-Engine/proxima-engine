@@ -219,6 +219,7 @@ async fn session(
     );
     let mut input = Vec::new();
     let mut auth_attempts = 0usize;
+    let mut admitted_binding_id: Option<String> = None;
     let principal = loop {
         auth_attempts += 1;
         if auth_attempts > 3 {
@@ -261,6 +262,7 @@ async fn session(
         };
         if let Some(p) = registry.authenticate(user, password) {
             if let Some((binding_id, token)) = workload_binding {
+                admitted_binding_id = Some(binding_id.clone());
                 let admission = async {
                     let path = std::env::var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE")
                         .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity snapshot unavailable"))?;
@@ -275,9 +277,13 @@ async fn session(
                     ).await.map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity tenant admission denied"))
                 }.await;
                 if admission.is_err() {
+                    admitted_binding_id = None;
                     write_error(&mut *client, "workload identity admission denied").await?;
                     continue;
                 }
+            } else if std::env::var("PROXIMA_WORKLOAD_IDENTITY_REQUIRED").is_ok_and(|v| v == "true") {
+                write_error(&mut *client, "workload identity admission required").await?;
+                continue;
             }
             break p;
         }
@@ -329,6 +335,24 @@ async fn session(
                 ))
             }
         };
+        if let Some(binding_id) = admitted_binding_id.as_deref() {
+            let active = async {
+                let path = std::env::var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE")
+                    .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity snapshot unavailable"))?;
+                let raw = std::fs::read(path)?;
+                let snapshot: serde_json::Value = serde_json::from_slice(&raw)
+                    .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity snapshot malformed"))?;
+                let workload_registry = crate::workload_identity::WorkloadIdentityRegistry::default();
+                workload_registry.replace_from_verified_snapshot(&snapshot)
+                    .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity snapshot expired"))?;
+                workload_registry.binding_is_active_for_tenant(binding_id, &principal.tenant_id)
+                    .map_err(|_| io::Error::new(io::ErrorKind::PermissionDenied, "workload identity binding revoked"))
+            }.await.unwrap_or(false);
+            if !active {
+                write_error(&mut *client, "workload identity binding revoked or expired").await?;
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "workload identity admission lease expired"));
+            }
+        }
         let cmd = std::str::from_utf8(&args[0])
             .map_err(invalid)?
             .to_ascii_uppercase();
