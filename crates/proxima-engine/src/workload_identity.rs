@@ -286,7 +286,7 @@ pub struct WorkloadIdentityRegistry {
 impl WorkloadIdentityRegistry {
     /// Atomically replace the active binding set after the caller has verified
     /// the Cloud bundle HMAC and node/organization identity.
-    pub fn replace_from_signed_bundle(&self, bundle: &Value) -> Result<(), WorkloadIdentityError> {
+    pub fn replace_from_signed_bundle(&self, bundle: &Value) -> Result<Vec<String>, WorkloadIdentityError> {
         let records = bundle.get("workload_identity_bindings")
             .and_then(Value::as_array)
             .ok_or(WorkloadIdentityError::InvalidConfiguration("signed bundle has no workload identity binding list"))?;
@@ -345,8 +345,14 @@ impl WorkloadIdentityRegistry {
         }
         let mut current = self.bindings.write()
             .map_err(|_| WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable"))?;
+        let incoming: std::collections::HashSet<String> =
+            parsed.iter().map(|binding| binding.binding_id.clone()).collect();
+        let revoked = current.iter()
+            .filter(|binding| !incoming.contains(&binding.binding_id))
+            .map(|binding| binding.binding_id.clone())
+            .collect();
         *current = parsed;
-        Ok(())
+        Ok(revoked)
     }
 
     /// Resolve the optional secret attached to an already verified binding.
@@ -370,9 +376,13 @@ impl WorkloadIdentityRegistry {
     }
 
     /// Clear active authorizations when a signed configuration cannot be applied.
-    pub fn clear(&self) {
+    pub fn clear(&self) -> Vec<String> {
         if let Ok(mut current) = self.bindings.write() {
+            let revoked = current.iter().map(|binding| binding.binding_id.clone()).collect();
             current.clear();
+            revoked
+        } else {
+            Vec::new()
         }
     }
 
@@ -570,7 +580,7 @@ mod registry_tests {
         let binding_id = "00000000-0000-4000-8000-000000000001";
         let tenant_id = "00000000-0000-4000-8000-000000000002";
         let bundle = json!({"workload_identity_bindings":[google_binding(binding_id, tenant_id)]});
-        registry.replace_from_signed_bundle(&bundle).unwrap();
+        assert!(registry.replace_from_signed_bundle(&bundle).unwrap().is_empty());
         assert_eq!(registry.bindings.read().unwrap().len(), 1);
         assert_eq!(registry.bindings.read().unwrap()[0].tenant_id, tenant_id);
     }
