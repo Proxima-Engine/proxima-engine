@@ -499,3 +499,77 @@ mod tests {
         assert!(matches!(result, Err(WorkloadIdentityError::InvalidConfiguration(_))));
     }
 }
+
+#[cfg(test)]
+mod registry_tests {
+    use super::{WorkloadIdentityError, WorkloadIdentityRegistry};
+    use serde_json::json;
+
+    fn google_binding(id: &str, tenant: &str) -> serde_json::Value {
+        json!({
+            "binding_id":id,
+            "provider_key":"google-cloud",
+            "tenant_id":tenant,
+            "subject":"runtime@sample-project.iam.gserviceaccount.com",
+            "principal_arn":null,
+            "issuer":"https://accounts.google.com",
+            "audience":"proxima-runtime"
+        })
+    }
+
+    #[test]
+    fn loads_only_well_formed_cloud_authorized_bindings() {
+        let registry = WorkloadIdentityRegistry::default();
+        let binding_id = "00000000-0000-4000-8000-000000000001";
+        let tenant_id = "00000000-0000-4000-8000-000000000002";
+        let bundle = json!({"workload_identity_bindings":[google_binding(binding_id, tenant_id)]});
+        registry.replace_from_signed_bundle(&bundle).unwrap();
+        assert_eq!(registry.bindings.read().unwrap().len(), 1);
+        assert_eq!(registry.bindings.read().unwrap()[0].tenant_id, tenant_id);
+    }
+
+    #[test]
+    fn rejects_duplicate_or_untrusted_provider_bindings_without_replacing_current_state() {
+        let registry = WorkloadIdentityRegistry::default();
+        let id = "00000000-0000-4000-8000-000000000001";
+        let tenant = "00000000-0000-4000-8000-000000000002";
+        registry.replace_from_signed_bundle(&json!({
+            "workload_identity_bindings":[google_binding(id, tenant)]
+        })).unwrap();
+
+        let duplicate = json!({
+            "workload_identity_bindings":[
+                google_binding(id, tenant),
+                google_binding(id, "00000000-0000-4000-8000-000000000003")
+            ]
+        });
+        assert!(matches!(
+            registry.replace_from_signed_bundle(&duplicate),
+            Err(WorkloadIdentityError::InvalidConfiguration(_))
+        ));
+        assert_eq!(registry.bindings.read().unwrap().len(), 1);
+
+        let untrusted = json!({"workload_identity_bindings":[{
+            "binding_id":"00000000-0000-4000-8000-000000000004",
+            "provider_key":"attacker",
+            "tenant_id":tenant
+        }]});
+        assert!(matches!(
+            registry.replace_from_signed_bundle(&untrusted),
+            Err(WorkloadIdentityError::InvalidConfiguration(_))
+        ));
+        assert_eq!(registry.bindings.read().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn unknown_binding_is_denied_before_any_provider_network_request() {
+        let registry = WorkloadIdentityRegistry::default();
+        let client = Client::builder().build().unwrap();
+        let result = registry.authorize(
+            "00000000-0000-4000-8000-000000000099",
+            Some("untrusted-token"),
+            &client,
+        ).await;
+        assert!(matches!(result, Err(WorkloadIdentityError::InvalidToken)));
+    }
+}
