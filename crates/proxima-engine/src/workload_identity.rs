@@ -399,6 +399,7 @@ fn default_verified_status() -> String {
 pub struct WorkloadIdentityRegistry {
     bindings: Arc<RwLock<Vec<WorkloadIdentityBinding>>>,
     aws_role_cache: Arc<tokio::sync::Mutex<HashMap<String, Instant>>>,
+    last_refresh: Arc<RwLock<Option<Instant>>>,
 }
 
 impl WorkloadIdentityRegistry {
@@ -520,6 +521,8 @@ impl WorkloadIdentityRegistry {
             .map(|binding| binding.binding_id.clone())
             .collect();
         *current = parsed;
+        *self.last_refresh.write()
+            .map_err(|_| WorkloadIdentityError::InvalidConfiguration("workload identity freshness state is unavailable"))? = Some(Instant::now());
         Ok(revoked)
     }
 
@@ -529,6 +532,7 @@ impl WorkloadIdentityRegistry {
         &self,
         binding_id: &str,
     ) -> Result<Option<crate::secret_manager::SecretValue>, WorkloadIdentityError> {
+        self.ensure_fresh()?;
         let binding = {
             let current = self.bindings.read().map_err(|_| {
                 WorkloadIdentityError::InvalidConfiguration(
@@ -584,6 +588,7 @@ impl WorkloadIdentityRegistry {
         token: Option<&str>,
         client: &Client,
     ) -> Result<String, WorkloadIdentityError> {
+        self.ensure_fresh()?;
         let binding = {
             let current = self.bindings.read().map_err(|_| {
                 WorkloadIdentityError::InvalidConfiguration(
