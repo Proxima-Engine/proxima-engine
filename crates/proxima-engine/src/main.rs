@@ -2838,6 +2838,9 @@ async fn main() -> io::Result<()> {
                         let upstream_connector = probe_upstream_connector.clone();
                         let server_name = probe_upstream_server_name.clone();
                         let session_registry = probe_session_registry.clone();
+                        let workload_registry = probe_workload_registry.clone();
+                        let identity_client = probe_identity_client.clone();
+                        let workload_sessions = probe_workload_session_registry.clone();
                         tokio::spawn(async move {
                             let _permit = permit;
                             if let Err(error) = handle_connection(
@@ -2855,9 +2858,9 @@ async fn main() -> io::Result<()> {
                                 probe_upstream_tls_mode,
                                 server_name.as_deref(),
                                 &session_registry,
-                                &probe_workload_registry,
-                                &probe_identity_client,
-                                &probe_workload_session_registry,
+                                &workload_registry,
+                                &identity_client,
+                                &workload_sessions,
                             )
                             .await
                             {
