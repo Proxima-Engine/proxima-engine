@@ -1,67 +1,73 @@
 # Workload identity verification
 
-Proxima Engine includes a provider-token verifier for workload OIDC identities and an AWS STS runtime-principal check.
+Proxima Engine verifies provider-issued workload identities against Cloud-authorized tenant bindings. Provider identity is an additional admission check; it does not replace the signed Agata tenant token or the Engine's tenant-isolation policy.
 
-## Google Cloud service accounts
+## Supported providers
 
-The verifier accepts a Google-issued OIDC identity token and checks:
+| Provider | Engine verification | Cloud activation |
+|---|---|---|
+| Google Cloud | RS256 OIDC token; pinned Google issuer, exact audience and service-account email | Owner/admin submits a short-lived Google-issued ID token |
+| Microsoft Entra ID | RS256 OIDC token; directory-pinned issuer/JWKS, exact audience, `tid` and `oid` | Owner/admin submits a Microsoft-issued workload token; directory is inherited from the existing organization Entra connection |
+| AWS IAM | Runtime identity through STS `GetCallerIdentity`; exact account and role comparison | Enrolled Engine node sends a nonce-protected HMAC attestation |
 
-- RS256 signature using Google's published JWKS endpoint.
-- Exact issuer `https://accounts.google.com`.
-- Exact configured audience.
-- Token expiry and not-before claims.
-- The service-account email and `email_verified=true`.
+A binding is created disabled and pending. Only verified, enabled bindings from the authenticated, HMAC-signed Cloud node configuration are admitted. A caller-supplied tenant ID or binding ID is never sufficient authorization.
 
-The expected subject is the service-account email. Google token `sub` is not treated as an email address.
+## PostgreSQL admission
 
-## Microsoft Entra workload tokens
-
-The verifier requires a tenant UUID, pins the issuer and signing-key endpoint to that directory, and checks signature, issuer, audience, expiry and the configured object ID (or subject fallback). A token from another directory is rejected.
-
-This library verifier is not a substitute for Cloud organization membership or tenant binding. Callers must resolve the verified subject to a trusted, organization-owned binding before opening a provider session.
-
-## PostgreSQL client admission parameters
-
-For Google Cloud, pass the provider-issued ID token and the Cloud binding ID as startup parameters, together with the normal Cloud-signed tenant token. The Engine removes these private parameters before forwarding startup to PostgreSQL.
+The current client admission integration is the PostgreSQL wire-protocol session path. A client supplies the Cloud binding ID, the provider token for Google or Entra, and the normal Cloud-signed Proxima tenant token:
 
 ```text
 proxima_workload_identity_binding=<cloud-binding-uuid>
-proxima_workload_identity_token=<google-issued-id-token>
+proxima_workload_identity_token=<provider-issued-oidc-token>
 proxima_tenant_token=<cloud-signed-tenant-token>
 ```
 
-These parameters may be sent as PostgreSQL startup parameters or through libpq `options` using `-c key=value`. Duplicate values are rejected. The binding ID is not itself a credential; the provider token and tenant token must both validate and resolve to the same tenant.
+The workload parameters may also be supplied through libpq `options` using `-c key=value`. Duplicate parameters are rejected and private workload parameters are removed before startup is forwarded to PostgreSQL.
 
-## AWS IAM runtime identity
+The Engine verifies the provider token against the binding's configured issuer, audience and subject. For Entra, the binding carries `provider_tenant_id` separately from Agata's `tenant_id`; the token's `tid` and `oid` must match the registered directory and object ID. The Cloud-signed tenant token must independently resolve to the same Agata tenant as the workload binding. Missing, unknown, stale, revoked or mismatched bindings fail closed.
 
-`verify_aws_runtime_principal` uses the AWS SDK default credential chain and STS `GetCallerIdentity`. It compares the returned assumed-role ARN with the configured IAM role ARN. This verifies the identity attached to the Engine process; it does not prove DynamoDB item-level isolation.
+**Scope boundary:** workload-identity session admission is currently connected to PostgreSQL startup. Do not infer that the other eleven database adapters enforce this admission contract until their provider-specific gateways are explicitly integrated and tested. Their existing tenant-isolation controls remain separate.
 
-DynamoDB tenant isolation remains enforced by the existing `DynamoTenant` implementation, including its tenant-specific IAM role and `dynamodb:LeadingKeys` condition.
+## Provider behavior
 
-## API
+### Google Cloud
 
-The library exports:
+The Engine verifies the Google-issued RS256 ID token using Google's published signing keys. It checks the exact issuer `https://accounts.google.com`, audience, expiry/not-before claims and registered service-account identity. Cloud additionally checks `email_verified` and the active organization-owned tenant before activating the binding. The service-account email is the registered subject; the JWT `sub` is not treated as an email address.
 
-- `WorkloadIdentityExpectation`
-- `WorkloadIdentityProvider`
-- `VerifiedWorkloadIdentity`
-- `verify_oidc_workload_token`
-- `verify_aws_runtime_principal`
-- `WorkloadIdentityBinding`
-- `WorkloadIdentityRegistry`
-- `SecretValue` and `secret_manager::resolve_secret`
+### Microsoft Entra ID
 
-## Runtime integration boundary
+The Engine pins issuer and JWKS discovery to the configured directory tenant and validates RS256 signature, issuer, audience, expiry, `tid` and registered `oid`. The directory tenant identifier is distinct from the Agata tenant identifier. Cloud derives the directory and issuer from the organization's existing Entra OIDC connection; workload registration does not create a second human sign-in flow.
 
-The Engine now loads workload identity bindings only from the node-authenticated, HMAC-signed Cloud configuration bundle. It keeps only `enabled=true` and `verification_status=verified` bindings in its admission registry. PostgreSQL startup accepts `proxima_workload_identity_binding` and, for Google Cloud, `proxima_workload_identity_token`; it verifies the provider identity before forwarding startup, then requires the Cloud-signed `proxima_tenant_token` to resolve to the same tenant. The Entra JWT verifier remains available as a primitive, but the existing Entra organization-login integration is still separate and is not yet distributed as a tenant workload binding. Unknown bindings, malformed tokens, provider mismatches and cross-tenant substitutions fail closed. Revocation is reflected on the next signed configuration refresh (30-second polling) and terminates active sessions tied to the removed binding. If no authenticated Cloud configuration refresh succeeds for 90 seconds, the Engine clears workload bindings and cancels their active sessions; new workload sessions fail closed. Sessions also remain bounded by their signed tenant-token expiry and the existing tenant revocation controls. Do not use a caller-supplied tenant ID as proof of authorization.
+### AWS IAM
 
-Pending AWS role bindings are carried only as attestation candidates. The Engine compares its actual AWS STS `GetCallerIdentity` principal with the exact registered role ARN, then reports a replay-protected HMAC attestation to Cloud using its enrolled node signing key. Pending AWS bindings are never admitted as active session identities.
+The Engine uses its runtime credential chain to call STS `GetCallerIdentity`. The returned assumed-role ARN must match the exact registered account and role. IAM role paths that cannot be unambiguously matched are rejected. Pending AWS bindings are attestation candidates only; they are never admitted as active session identities. The Engine signs a nonce-protected attestation with its enrolled node key, and Cloud checks the signature, nonce, heartbeat freshness, organization ownership and exact role before activation.
 
-The `secret_manager` and `secret_reference` values are copied into the signed binding record only as opaque references. `WorkloadIdentityRegistry::resolve_secret` resolves them only for an active verified binding. The adapters cover AWS Secrets Manager (AWS SDK default credential chain), Google Secret Manager (Google metadata identity token; use `projects/{project}/secrets/{name}/versions/{version}`), Azure Key Vault (managed identity metadata token; use the HTTPS secret URL), and HashiCorp Vault (`VAULT_ADDR` plus `VAULT_TOKEN`; use a KV v2 path such as `secret/data/app/db#password`). Retrieval is refreshed per call, response size is capped at 1 MiB, and returned bytes are held in a zeroizing in-memory `SecretValue` with optional provider version metadata. Callers must not log or persist secret bytes.
+An STS identity match does not prove DynamoDB item-level tenant isolation. DynamoDB continues to rely on its existing tenant-specific IAM role and `dynamodb:LeadingKeys` condition.
+
+## Signed configuration, freshness and revocation
+
+Cloud distributes verified bindings only in the authenticated, HMAC-signed node configuration. The Engine atomically replaces its active binding set after validating the bundle. Removed bindings are returned to the session registry so sessions associated with those bindings can be cancelled.
+
+The Engine refreshes the signed configuration on its normal 30-second polling interval. If no authenticated refresh succeeds within the 90-second authorization lease, it clears workload bindings and cancels their active sessions; new workload-identity sessions fail closed. Sessions also remain bounded by signed tenant-token expiry and the existing tenant revocation controls.
+
+## Protected secret references
+
+Cloud stores secret-manager identifiers and opaque resource references, never secret values. The Engine resolves references only for an active, verified binding:
+
+- AWS Secrets Manager — AWS SDK default credential chain.
+- Google Secret Manager — Google workload/metadata identity; use `projects/{project}/secrets/{name}/versions/{version}`.
+- Azure Key Vault — managed-identity token; use the HTTPS secret resource URL.
+- HashiCorp Vault — `VAULT_ADDR` and `VAULT_TOKEN`; use a KV v2 reference such as `secret/data/app/db#password`.
+
+Retrieval is performed per call, response size is capped at 1 MiB, and returned bytes are held in a zeroizing in-memory `SecretValue` with optional provider version metadata. Do not log or persist secret bytes. Configure the Engine node's native runtime identity or Vault token with the minimum required permissions.
+
+## Library API
+
+The Engine library exports `WorkloadIdentityExpectation`, `WorkloadIdentityProvider`, `VerifiedWorkloadIdentity`, `verify_oidc_workload_token`, `verify_aws_runtime_principal`, `WorkloadIdentityBinding`, `WorkloadIdentityRegistry`, and `SecretValue` / `secret_manager::resolve_secret`.
 
 ## Verification
 
-Run the Engine library and workspace tests:
+Run the local checks from the repository root:
 
 ```bash
 cargo fmt --all -- --check
@@ -70,4 +76,13 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-The GitHub Actions workflow builds the Engine and runs its unit/integration suite. For provider acceptance, obtain real tokens from the intended Google service account or Entra directory. For AWS, run the Engine in the intended IAM role and confirm that Cloud accepts the signed STS attestation. Then test cross-tenant substitution, binding revocation and secret retrieval/rotation using each customer's own cloud IAM policies. CI cannot prove access to credentials or secret stores in a customer's external account.
+Then perform customer-environment acceptance with real provider credentials:
+
+1. Verify a token issued to the registered Google service account and audience.
+2. Verify a token issued by the registered Entra directory for the exact object ID and audience.
+3. Run the Engine under the registered AWS IAM role and confirm Cloud accepts its signed STS attestation.
+4. Attempt cross-organization and cross-tenant substitutions; each must be rejected.
+5. Revoke a binding and confirm new sessions are denied and existing sessions are cancelled after signed configuration reconciliation.
+6. Verify secret retrieval, rotation and least-privilege access using each customer's actual cloud policies.
+
+Mocks and local-only JWTs are useful for unit tests; they are not evidence of live provider acceptance. CI cannot prove access to a customer's cloud account or secret store.
