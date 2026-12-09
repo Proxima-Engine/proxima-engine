@@ -176,7 +176,7 @@ The executable reference model in the managed Agata Proxima repository explores 
 
 ## Cloud-managed tenant-token revocation and session freshness
 
-For enrolled Engine nodes using the matching Agata Proxima Cloud runtime, the Cloud Control Plane is the durable authority for issued PostgreSQL tenant-token fingerprints and revocation records. The Engine computes a SHA-256 fingerprint of the exact signed token; the raw token is not stored in the revocation ledger. Token issuance fails closed if its fingerprint cannot be persisted. Credential rotation revokes prior unexpired tokens before a replacement credential is returned.
+For enrolled Proxima Engine nodes, the Agata Proxima Cloud Control Plane is the durable authority for issued PostgreSQL tenant-token fingerprints and revocation records. The Engine computes a SHA-256 fingerprint of the exact signed token; the raw token is not stored in the revocation ledger. Token issuance fails closed if its fingerprint cannot be persisted. Credential rotation revokes prior unexpired tokens before a replacement credential is returned.
 
 An organization owner or administrator can revoke the tenant's previously issued, unexpired tokens through the authenticated Cloud API. The operation is organization-scoped, CSRF-protected, role-checked and audited. The API response means that the Cloud revocation record was committed; it does not mean every disconnected node has already acknowledged it.
 
@@ -207,6 +207,15 @@ The signed token-fingerprint protocol above applies to the PostgreSQL tenant-tok
 
 ### Metrics and operational evidence
 
-The enrolled Engine's Prometheus endpoint exposes snapshot application and acknowledgement counters, lease-expiration count, last-success timestamp, snapshot age, snapshot-present and snapshot-fresh gauges. Cloud Fleet reports the latest issued and acknowledged snapshot metadata separately. An acknowledgement is an authenticated statement from the enrolled Engine process that it applied the snapshot; it is not independent remote attestation of the host or proof against a compromised Engine binary.
+The Engine's Prometheus endpoint exposes `proxima_engine_tenant_revocation_snapshots_applied_total`, `proxima_engine_tenant_revocation_snapshot_acknowledgements_total`, `proxima_engine_tenant_revocation_snapshot_lease_expirations_total`, `proxima_engine_tenant_revocation_snapshot_last_success_timestamp_seconds`, `proxima_engine_tenant_revocation_snapshot_age_seconds`, `proxima_engine_tenant_revocation_snapshot_present` and `proxima_engine_tenant_revocation_snapshot_fresh`. Cloud Fleet reports the latest issued and acknowledged snapshot metadata separately. An acknowledgement is an authenticated statement from the enrolled Engine process that it applied the snapshot; it is not independent remote attestation of the host or proof against a compromised Engine binary.
 
 For deployment, keep node identity and signing keys in protected secret storage, use HTTPS outside explicit loopback development, restrict the metrics listener to trusted monitoring, and verify the enrolled node's snapshot freshness and acknowledgement state as part of operations. The exact Cloud API contract and managed runtime release must be kept version-compatible.
+
+
+### Cloud dashboard operations
+
+Organization owners and administrators can open **Tenants → Revoke tenant tokens**, select an active tenant, enter an 8–500 character audit reason and confirm the action. The dashboard invokes the organization-scoped revocation API. A success message is shown only after the revocation update and audit event have committed atomically. The response reports the number of active, unexpired token fingerprints revoked and explicitly reports that node synchronization is pending; it does not claim that every node has already applied the snapshot.
+
+Open **Node Management → Tenant revocation synchronization** to see aggregate counts for fresh snapshots, pending acknowledgements, stale/fail-closed nodes and nodes awaiting their first snapshot. The Fleet table refreshes every ten seconds and shows the issued and acknowledged snapshot metadata per node. Use the Prometheus metrics above for time-series alerting and external monitoring.
+
+A node that has never enrolled does not run the Cloud revocation poller. An enrolled node missing its required pull URL or signing identity refuses startup rather than silently operating without revocation enforcement.

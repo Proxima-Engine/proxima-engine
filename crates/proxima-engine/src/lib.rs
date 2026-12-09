@@ -8,6 +8,7 @@ pub mod policy;
 pub mod protocol;
 pub mod security_breaker;
 pub mod session;
+pub mod session_registry;
 pub mod tenant;
 pub mod tenant_binding_coordinator;
 pub mod tls;

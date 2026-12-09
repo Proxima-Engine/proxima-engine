@@ -57,7 +57,7 @@ See the repository [Security Policy](../SECURITY.md) for the reporting process.
 
 ## Cloud-managed tenant-token revocation
 
-For enrolled nodes using the matching Agata Proxima Cloud runtime, PostgreSQL tenant-token revocation is enforced through a durable Control Plane ledger and signed Engine synchronization. The Control Plane stores SHA-256 fingerprints of issued tokens, not raw token values. Issuance fails closed if the fingerprint cannot be persisted. Credential rotation revokes prior unexpired fingerprints before a replacement token is returned.
+For enrolled Proxima Engine nodes, PostgreSQL tenant-token revocation is enforced through a durable Control Plane ledger and signed Engine synchronization. The Control Plane stores SHA-256 fingerprints of issued tokens, not raw token values. Issuance fails closed if the fingerprint cannot be persisted. Credential rotation revokes prior unexpired fingerprints before a replacement token is returned.
 
 The node protocol uses the enrolled 32-byte HMAC-SHA256 key, organization identity resolved from the node record, bounded request timestamps, heartbeat eligibility and replay-protected nonces. The Engine verifies signed snapshots and acknowledges the exact snapshot digest and revoked-token count. Cloud Fleet reports issued versus acknowledged state; a node heartbeat by itself is not proof of revocation freshness.
 
