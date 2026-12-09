@@ -470,7 +470,10 @@ impl WorkloadIdentityRegistry {
                     if binding.issuer.as_deref().is_none_or(str::is_empty)
                         || binding.subject.as_deref().is_none_or(str::is_empty)
                         || binding.audience.as_deref().is_none_or(str::is_empty)
-                        || binding.provider_tenant_id.as_deref().is_none_or(|id| uuid::Uuid::parse_str(id).is_err())
+                        || binding
+                            .provider_tenant_id
+                            .as_deref()
+                            .is_none_or(|id| uuid::Uuid::parse_str(id).is_err())
                     {
                         return Err(WorkloadIdentityError::InvalidConfiguration(
                             "incomplete Microsoft Entra workload identity binding",
@@ -681,7 +684,9 @@ impl WorkloadIdentityRegistry {
             "microsoft-entra" => {
                 // The Entra directory tenant is not the Agata tenant UUID.
                 let tenant = binding.provider_tenant_id.clone().ok_or(
-                    WorkloadIdentityError::InvalidConfiguration("Entra directory tenant ID is missing"),
+                    WorkloadIdentityError::InvalidConfiguration(
+                        "Entra directory tenant ID is missing",
+                    ),
                 )?;
                 let expected = WorkloadIdentityExpectation {
                     provider: WorkloadIdentityProvider::MicrosoftEntra { tenant_id: tenant },
@@ -1026,7 +1031,10 @@ mod registry_tests {
         registry.replace_from_signed_bundle(&bundle).unwrap();
         let current = registry.bindings.read().unwrap();
         assert_eq!(current[0].tenant_id, agata_tenant);
-        assert_eq!(current[0].provider_tenant_id.as_deref(), Some(directory_tenant));
+        assert_eq!(
+            current[0].provider_tenant_id.as_deref(),
+            Some(directory_tenant)
+        );
     }
 
     #[test]
@@ -1039,7 +1047,10 @@ mod registry_tests {
             "issuer":"https://login.microsoftonline.com/00000000-0000-4000-8000-000000000024/v2.0",
             "audience":"api://proxima-runtime","verification_status":"verified"
         }]});
-        assert!(matches!(registry.replace_from_signed_bundle(&bundle),Err(WorkloadIdentityError::InvalidConfiguration(_))));
+        assert!(matches!(
+            registry.replace_from_signed_bundle(&bundle),
+            Err(WorkloadIdentityError::InvalidConfiguration(_))
+        ));
     }
 
     #[tokio::test]
