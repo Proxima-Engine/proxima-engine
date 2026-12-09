@@ -142,17 +142,24 @@ async fn prepare_startup_with_identity(
 ) -> io::Result<(StartupPacket, Option<TenantContext>)> {
     let mut binding_id = None;
     let mut workload_token = None;
+    let mut duplicate_identity_parameter = false;
     parameters.retain(|(key, value)| {
         if key == WORKLOAD_BINDING_PARAMETER {
-            if binding_id.replace(value.clone()).is_some() { return false; }
+            if binding_id.replace(value.clone()).is_some() { duplicate_identity_parameter = true; }
             false
         } else if key == WORKLOAD_TOKEN_PARAMETER {
-            if workload_token.replace(value.clone()).is_some() { return false; }
+            if workload_token.replace(value.clone()).is_some() { duplicate_identity_parameter = true; }
             false
         } else {
             true
         }
     });
+    if duplicate_identity_parameter {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "duplicate Proxima workload identity startup parameter",
+        ));
+    }
     let workload_tenant = match (binding_id, workload_token) {
         (None, None) => None,
         (Some(id), token) => {
