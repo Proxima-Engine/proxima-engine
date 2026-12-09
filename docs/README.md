@@ -44,7 +44,8 @@ Use this index to go directly to the task you need to complete.
 - [Multi-database architecture](ARCHITECTURE.md)
 - [Tenant isolation walkthrough](TENANT_ISOLATION.md)
 - [Tenant-isolation security model](TENANT_ISOLATION_SECURITY_MODEL.md)
-- [Tenant credential revocation and session enforcement](TENANT_CREDENTIAL_REVOCATION.md)
+- [Tenant database revocation and session enforcement](TENANT_DATABASE_REVOCATION.md) — Cloud-to-Engine revocation state, all twelve provider actions, node acknowledgements, retry, audit and PostgreSQL session-token enforcement.
+- [Tenant credential revocation and session enforcement](TENANT_CREDENTIAL_REVOCATION.md) — detailed PostgreSQL signed-token snapshot protocol and bounded session authorization lease.
 - [Security architecture](SECURITY.md)
 - [Cloud-to-Engine runtime lifecycle](CLOUD_ENGINE_RUNTIME_LIFECYCLE.md)
 - [Node enrollment and trust](NODE_ENROLLMENT.md)
