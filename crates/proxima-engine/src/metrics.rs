@@ -97,28 +97,19 @@ pub fn global() -> Arc<EngineMetrics> {
 
 impl EngineMetrics {
     pub fn revocation_snapshot_applied_at(&self, snapshot_timestamp: u64) {
-        self.revocation_snapshot_applied_total
-            .fetch_add(1, Ordering::Relaxed);
-        self.revocation_snapshot_last_success_timestamp_seconds
-            .store(snapshot_timestamp, Ordering::Relaxed);
+        self.revocation_snapshot_applied_total.fetch_add(1, Ordering::Relaxed);
+        self.revocation_snapshot_last_success_timestamp_seconds.store(snapshot_timestamp, Ordering::Relaxed);
     }
     pub fn revocation_snapshot_acknowledged(&self) {
-        self.revocation_snapshot_acknowledged_total
-            .fetch_add(1, Ordering::Relaxed);
+        self.revocation_snapshot_acknowledged_total.fetch_add(1, Ordering::Relaxed);
     }
     pub fn revocation_snapshot_stale(&self) {
-        self.revocation_snapshot_stale_total
-            .fetch_add(1, Ordering::Relaxed);
+        self.revocation_snapshot_stale_total.fetch_add(1, Ordering::Relaxed);
     }
     pub fn set_revocation_snapshot_freshness(&self, age_seconds: Option<u64>, fresh: bool) {
-        self.revocation_snapshot_present
-            .store(if age_seconds.is_some() { 1 } else { 0 }, Ordering::Relaxed);
-        self.revocation_snapshot_fresh.store(
-            if age_seconds.is_some() && fresh { 1 } else { 0 },
-            Ordering::Relaxed,
-        );
-        self.revocation_snapshot_age_seconds
-            .store(age_seconds.unwrap_or_default(), Ordering::Relaxed);
+        self.revocation_snapshot_present.store(if age_seconds.is_some() { 1 } else { 0 }, Ordering::Relaxed);
+        self.revocation_snapshot_fresh.store(if age_seconds.is_some() && fresh { 1 } else { 0 }, Ordering::Relaxed);
+        self.revocation_snapshot_age_seconds.store(age_seconds.unwrap_or_default(), Ordering::Relaxed);
     }
     pub fn connection_accepted(&self) {
         self.accepted_connections.fetch_add(1, Ordering::Relaxed);
@@ -330,11 +321,7 @@ pub async fn serve_listener(listener: TcpListener) -> io::Result<()> {
                 if global().config_ready() {
                     ("200 OK", "text/plain; charset=utf-8", "ready\n".to_string())
                 } else {
-                    (
-                        "503 Service Unavailable",
-                        "text/plain; charset=utf-8",
-                        "configuration not ready\n".to_string(),
-                    )
+                    ("503 Service Unavailable", "text/plain; charset=utf-8", "configuration not ready\n".to_string())
                 }
             } else {
                 (
@@ -363,15 +350,11 @@ mod tests {
         metrics.set_revocation_snapshot_freshness(Some(4), true);
         let output = metrics.render_prometheus();
         assert!(output.contains("proxima_engine_tenant_revocation_snapshots_applied_total 1\n"));
-        assert!(
-            output.contains("proxima_engine_tenant_revocation_snapshot_acknowledgements_total 1\n")
-        );
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_acknowledgements_total 1\n"));
         assert!(output.contains("proxima_engine_tenant_revocation_snapshot_age_seconds 4\n"));
         assert!(output.contains("proxima_engine_tenant_revocation_snapshot_present 1\n"));
         assert!(output.contains("proxima_engine_tenant_revocation_snapshot_fresh 1\n"));
-        assert!(output.contains(
-            "proxima_engine_tenant_revocation_snapshot_last_success_timestamp_seconds 1700000000\n"
-        ));
+        assert!(output.contains("proxima_engine_tenant_revocation_snapshot_last_success_timestamp_seconds 1700000000\n"));
     }
     #[test]
     fn readiness_fails_closed_until_configuration_reconciles() {

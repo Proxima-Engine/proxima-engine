@@ -104,9 +104,7 @@ impl SqlServerTdsConfig {
             ));
         }
         if self.tenants.is_empty() {
-            return Err(invalid(
-                "SQL Server tenant registry must contain at least one binding",
-            ));
+            return Err(invalid("SQL Server tenant registry must contain at least one binding"));
         }
         let mut users = std::collections::HashSet::new();
         let mut databases = std::collections::HashSet::new();
@@ -139,11 +137,12 @@ fn max_connections_from_env() -> io::Result<usize> {
 }
 
 fn parse_max_connections(value: Option<&str>) -> io::Result<usize> {
-    let max_connections = value.unwrap_or("128").parse::<usize>().map_err(invalid)?;
+    let max_connections = value
+        .unwrap_or("128")
+        .parse::<usize>()
+        .map_err(invalid)?;
     if max_connections == 0 {
-        return Err(invalid(
-            "PROXIMA_SQLSERVER_TDS_MAX_CONNECTIONS must be greater than zero",
-        ));
+        return Err(invalid("PROXIMA_SQLSERVER_TDS_MAX_CONNECTIONS must be greater than zero"));
     }
     Ok(max_connections)
 }
@@ -214,18 +213,6 @@ pub async fn run(config: SqlServerTdsConfig) -> io::Result<()> {
 
 impl Gateway {
     async fn handle(&self, mut client: TcpStream) -> io::Result<()> {
-        // This TDS gateway currently validates the native LOGIN7 principal and
-        // database, but it does not yet carry a provider-issued workload token
-        // through a protocol-defined TDS extension. Never silently treat native
-        // SQL authentication as Cloud workload-identity admission.
-        if std::env::var("PROXIMA_WORKLOAD_IDENTITY_REQUIRED")
-            .is_ok_and(|value| value.eq_ignore_ascii_case("true"))
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "SQL Server TDS workload identity is required but this gateway has no authenticated TDS identity carrier",
-            ));
-        }
         let (kind, prelogin) = tokio::time::timeout(
             std::time::Duration::from_secs(HANDSHAKE_TIMEOUT_SECS),
             read_tds_message(&mut client, MAX_PRELOGIN),
@@ -251,12 +238,7 @@ impl Gateway {
             self.acceptor.accept(client_transport),
         )
         .await
-        .map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::TimedOut,
-                "TDS client TLS handshake timed out",
-            )
-        })?
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "TDS client TLS handshake timed out"))?
         .map_err(invalid)?;
         client_tls_mode.mark_established();
         let (kind, login) = tokio::time::timeout(
@@ -287,24 +269,14 @@ impl Gateway {
             TcpStream::connect(self.upstream),
         )
         .await
-        .map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::TimedOut,
-                "SQL Server upstream connect timed out",
-            )
-        })??;
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "SQL Server upstream connect timed out"))??;
         write_tds_message(&mut upstream, TDS_PRELOGIN, &build_prelogin(0x03)).await?;
         let (up_kind, up_prelogin) = tokio::time::timeout(
             std::time::Duration::from_secs(HANDSHAKE_TIMEOUT_SECS),
             read_tds_message(&mut upstream, MAX_PRELOGIN),
         )
         .await
-        .map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::TimedOut,
-                "SQL Server upstream PRELOGIN timed out",
-            )
-        })??;
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "SQL Server upstream PRELOGIN timed out"))??;
         if up_kind != TDS_PRELOGIN_RESPONSE
             || !matches!(prelogin_encryption(&up_prelogin)?, 0x01 | 0x03)
         {
@@ -320,12 +292,7 @@ impl Gateway {
             self.connector.connect(server_name, upstream_transport),
         )
         .await
-        .map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::TimedOut,
-                "SQL Server upstream TLS handshake timed out",
-            )
-        })?
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "SQL Server upstream TLS handshake timed out"))?
         .map_err(invalid)?;
         upstream_tls_mode.mark_established();
         write_tds_message(&mut upstream_tls, TDS_LOGIN7, &login).await?;
@@ -707,10 +674,7 @@ mod tests {
     use super::*;
     #[test]
     fn sqlserver_connection_limit_defaults_and_rejects_unsafe_values() {
-        assert_eq!(
-            parse_max_connections(None).unwrap(),
-            DEFAULT_MAX_CONNECTIONS
-        );
+        assert_eq!(parse_max_connections(None).unwrap(), DEFAULT_MAX_CONNECTIONS);
         assert!(parse_max_connections(Some("0")).is_err());
         assert_eq!(parse_max_connections(Some("100000")).unwrap(), 100000);
         assert!(parse_max_connections(Some("not-a-number")).is_err());

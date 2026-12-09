@@ -22,8 +22,6 @@ pub struct TenantContext {
     pub expires_at: u64,
     pub emergency: bool,
     pub emergency_nonce_hash: Option<String>,
-    /// Cloud-authorized workload binding used to terminate sessions on revocation.
-    pub workload_binding_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,7 +197,6 @@ impl TenantTokenVerifier {
             expires_at,
             emergency: false,
             emergency_nonce_hash: None,
-            workload_binding_id: None,
         })
     }
 
@@ -266,7 +263,6 @@ impl TenantTokenVerifier {
             expires_at,
             emergency: true,
             emergency_nonce_hash: Some(nonce_hash),
-            workload_binding_id: None,
         })
     }
 
@@ -364,8 +360,7 @@ mod tests {
                 revocation_id: format!("{:x}", Sha256::digest(token.as_bytes())),
                 expires_at: 2_000,
                 emergency: false,
-                emergency_nonce_hash: None,
-                workload_binding_id: None
+                emergency_nonce_hash: None
             }
         );
     }
