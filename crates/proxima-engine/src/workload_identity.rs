@@ -574,9 +574,43 @@ impl WorkloadIdentityRegistry {
                 .map(|binding| binding.binding_id.clone())
                 .collect();
             current.clear();
+            if let Ok(mut refreshed) = self.last_refresh.write() {
+                *refreshed = None;
+            }
             revoked
         } else {
             Vec::new()
+        }
+    }
+
+    /// Clear and return active binding IDs if the signed Cloud configuration
+    /// has not been refreshed within the required lease.
+    pub fn expire_if_stale(&self, max_age: Duration) -> Vec<String> {
+        let stale = self
+            .last_refresh
+            .read()
+            .ok()
+            .and_then(|refreshed| *refreshed)
+            .is_some_and(|refreshed| refreshed.elapsed() > max_age);
+        if stale {
+            self.clear()
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn ensure_fresh(&self) -> Result<(), WorkloadIdentityError> {
+        let fresh = self
+            .last_refresh
+            .read()
+            .map_err(|_| WorkloadIdentityError::InvalidConfiguration(
+                "workload identity freshness state is unavailable",
+            ))?
+            .is_some_and(|refreshed| refreshed.elapsed() <= Duration::from_secs(90));
+        if fresh {
+            Ok(())
+        } else {
+            Err(WorkloadIdentityError::InvalidToken)
         }
     }
 
