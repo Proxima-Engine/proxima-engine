@@ -326,7 +326,7 @@ mod tests {
     #[test]
     fn unix_seconds_are_formatted_as_utc_rfc3339() {
         assert_eq!(unix_seconds_to_rfc3339(0), "1970-01-01T00:00:00Z");
-        assert_eq!(unix_seconds_to_rfc3339(1_796_818_800), "2026-12-09T10:00:00Z");
+        assert_eq!(unix_seconds_to_rfc3339(1_796_810_400), "2026-12-09T10:00:00Z");
     }
 
     #[test]
