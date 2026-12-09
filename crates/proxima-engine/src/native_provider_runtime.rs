@@ -9,7 +9,7 @@ use crate::{
     oracle_tenant::{OracleExecutor, OracleRsExecutor, OracleTenant},
     runtime_reconciliation::{self, RuntimePhase, RuntimeRecord},
     search_cluster::{SearchClusterClient, SearchProvider, TenantSearchCredential},
-    sqlite_tenant::SqliteTenantDatabase,
+    sqlite_tenant::{validate_tenant_id, SqliteTenantDatabase},
     sqlserver_runtime::VerifiedBinding,
 };
 use serde_json::{json, Value};
@@ -405,6 +405,7 @@ impl NativeProviderRuntime {
                     .filter(|b| b.get("status").and_then(Value::as_str) == Some("revoked"))
                 {
                     let tenant_key = required(binding, "namespace")?;
+                    validate_tenant_id(tenant_key)?;
                     let marker_dir = root.join("revoked");
                     fs::create_dir_all(&marker_dir)?;
                     write_private(
