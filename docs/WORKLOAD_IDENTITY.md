@@ -20,6 +20,18 @@ The verifier requires a tenant UUID, pins the issuer and signing-key endpoint to
 
 This library verifier is not a substitute for Cloud organization membership or tenant binding. Callers must resolve the verified subject to a trusted, organization-owned binding before opening a provider session.
 
+## PostgreSQL client admission parameters
+
+For Google Cloud, pass the provider-issued ID token and the Cloud binding ID as startup parameters, together with the normal Cloud-signed tenant token. The Engine removes these private parameters before forwarding startup to PostgreSQL.
+
+```text
+proxima_workload_identity_binding=<cloud-binding-uuid>
+proxima_workload_identity_token=<google-issued-id-token>
+proxima_tenant_token=<cloud-signed-tenant-token>
+```
+
+These parameters may be sent as PostgreSQL startup parameters or through libpq `options` using `-c key=value`. Duplicate values are rejected. The binding ID is not itself a credential; the provider token and tenant token must both validate and resolve to the same tenant.
+
 ## AWS IAM runtime identity
 
 `verify_aws_runtime_principal` uses the AWS SDK default credential chain and STS `GetCallerIdentity`. It compares the returned assumed-role ARN with the configured IAM role ARN. This verifies the identity attached to the Engine process; it does not prove DynamoDB item-level isolation.
@@ -45,7 +57,7 @@ The Engine now loads workload identity bindings only from the node-authenticated
 
 Pending AWS role bindings are carried only as attestation candidates. The Engine compares its actual AWS STS `GetCallerIdentity` principal with the exact registered role ARN, then reports a replay-protected HMAC attestation to Cloud using its enrolled node signing key. Pending AWS bindings are never admitted as active session identities.
 
-The `secret_manager` and `secret_reference` values are copied into the signed binding record only as opaque references. `WorkloadIdentityRegistry::resolve_secret` resolves them only for an active verified binding. The adapters cover AWS Secrets Manager (AWS SDK default credential chain), Google Secret Manager (Google metadata identity token), Azure Key Vault (managed identity metadata token) and HashiCorp Vault (`VAULT_ADDR` plus `VAULT_TOKEN`). Retrieval is refreshed per call, response size is capped at 1 MiB, and returned bytes are held in a zeroizing in-memory `SecretValue` with optional provider version metadata. Callers must not log or persist secret bytes.
+The `secret_manager` and `secret_reference` values are copied into the signed binding record only as opaque references. `WorkloadIdentityRegistry::resolve_secret` resolves them only for an active verified binding. The adapters cover AWS Secrets Manager (AWS SDK default credential chain), Google Secret Manager (Google metadata identity token; use `projects/{project}/secrets/{name}/versions/{version}`), Azure Key Vault (managed identity metadata token; use the HTTPS secret URL), and HashiCorp Vault (`VAULT_ADDR` plus `VAULT_TOKEN`; use a KV v2 path such as `secret/data/app/db#password`). Retrieval is refreshed per call, response size is capped at 1 MiB, and returned bytes are held in a zeroizing in-memory `SecretValue` with optional provider version metadata. Callers must not log or persist secret bytes.
 
 ## Verification
 
