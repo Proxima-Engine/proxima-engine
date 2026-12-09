@@ -9,8 +9,8 @@
 use aws_config::BehaviorVersion;
 use aws_sdk_sts::Client as StsClient;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use ring::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use reqwest::Client;
+use ring::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::{Arc, RwLock};
@@ -52,20 +52,34 @@ pub enum WorkloadIdentityError {
 impl std::fmt::Display for WorkloadIdentityError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidConfiguration(message) => write!(f, "invalid workload identity configuration: {message}"),
+            Self::InvalidConfiguration(message) => {
+                write!(f, "invalid workload identity configuration: {message}")
+            }
             Self::InvalidToken => write!(f, "workload identity token validation failed"),
             Self::UnsupportedAlgorithm => write!(f, "workload identity token must use RS256"),
-            Self::MissingKeyId => write!(f, "workload identity token has no signing key identifier"),
+            Self::MissingKeyId => {
+                write!(f, "workload identity token has no signing key identifier")
+            }
             Self::SigningKeyUnavailable => write!(f, "provider signing key is not available"),
-            Self::ProviderUnavailable(message) => write!(f, "identity provider request failed: {message}"),
-            Self::TenantBoundaryMismatch => write!(f, "workload identity tenant boundary does not match the configured tenant"),
-            Self::SubjectMismatch => write!(f, "workload identity subject does not match the registered principal"),
+            Self::ProviderUnavailable(message) => {
+                write!(f, "identity provider request failed: {message}")
+            }
+            Self::TenantBoundaryMismatch => write!(
+                f,
+                "workload identity tenant boundary does not match the configured tenant"
+            ),
+            Self::SubjectMismatch => write!(
+                f,
+                "workload identity subject does not match the registered principal"
+            ),
         }
     }
 }
 impl std::error::Error for WorkloadIdentityError {}
 
-fn provider_endpoints(provider: &WorkloadIdentityProvider) -> Result<(&'static str, String, String, Option<String>), WorkloadIdentityError> {
+fn provider_endpoints(
+    provider: &WorkloadIdentityProvider,
+) -> Result<(&'static str, String, String, Option<String>), WorkloadIdentityError> {
     match provider {
         WorkloadIdentityProvider::GoogleCloud => Ok((
             "google-cloud",
@@ -75,7 +89,9 @@ fn provider_endpoints(provider: &WorkloadIdentityProvider) -> Result<(&'static s
         )),
         WorkloadIdentityProvider::MicrosoftEntra { tenant_id } => {
             if uuid::Uuid::parse_str(tenant_id).is_err() {
-                return Err(WorkloadIdentityError::InvalidConfiguration("Microsoft Entra tenant ID must be a UUID"));
+                return Err(WorkloadIdentityError::InvalidConfiguration(
+                    "Microsoft Entra tenant ID must be a UUID",
+                ));
             }
             Ok((
                 "microsoft-entra",
@@ -88,7 +104,9 @@ fn provider_endpoints(provider: &WorkloadIdentityProvider) -> Result<(&'static s
 }
 
 fn decode_segment(segment: &str) -> Result<Vec<u8>, WorkloadIdentityError> {
-    URL_SAFE_NO_PAD.decode(segment).map_err(|_| WorkloadIdentityError::InvalidToken)
+    URL_SAFE_NO_PAD
+        .decode(segment)
+        .map_err(|_| WorkloadIdentityError::InvalidToken)
 }
 
 fn verify_rs256_jwt(token: &str, jwks: &Value) -> Result<Value, WorkloadIdentityError> {
@@ -99,7 +117,9 @@ fn verify_rs256_jwt(token: &str, jwks: &Value) -> Result<Value, WorkloadIdentity
     let encoded_header = segments.next().ok_or(WorkloadIdentityError::InvalidToken)?;
     let encoded_claims = segments.next().ok_or(WorkloadIdentityError::InvalidToken)?;
     let encoded_signature = segments.next().ok_or(WorkloadIdentityError::InvalidToken)?;
-    if segments.next().is_some() { return Err(WorkloadIdentityError::InvalidToken); }
+    if segments.next().is_some() {
+        return Err(WorkloadIdentityError::InvalidToken);
+    }
 
     let header: Value = serde_json::from_slice(&decode_segment(encoded_header)?)
         .map_err(|_| WorkloadIdentityError::InvalidToken)?;
@@ -111,23 +131,53 @@ fn verify_rs256_jwt(token: &str, jwks: &Value) -> Result<Value, WorkloadIdentity
     if header.get("crit").is_some() || header.get("b64") == Some(&Value::Bool(false)) {
         return Err(WorkloadIdentityError::InvalidToken);
     }
-    let kid = header.get("kid").and_then(Value::as_str).ok_or(WorkloadIdentityError::MissingKeyId)?;
-    let keys = jwks.get("keys").and_then(Value::as_array).ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
-    let jwk = keys.iter().find(|key| {
-        key.get("kid").and_then(Value::as_str) == Some(kid)
-            && key.get("kty").and_then(Value::as_str) == Some("RSA")
-            && key.get("use").and_then(Value::as_str).map_or(true, |usage| usage == "sig")
-            && key.get("alg").and_then(Value::as_str).map_or(true, |algorithm| algorithm == "RS256")
-    }).ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
-    let modulus = jwk.get("n").and_then(Value::as_str).ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
-    let exponent = jwk.get("e").and_then(Value::as_str).ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
-    let modulus = decode_segment(modulus).map_err(|_| WorkloadIdentityError::SigningKeyUnavailable)?;
-    let exponent = decode_segment(exponent).map_err(|_| WorkloadIdentityError::SigningKeyUnavailable)?;
+    let kid = header
+        .get("kid")
+        .and_then(Value::as_str)
+        .ok_or(WorkloadIdentityError::MissingKeyId)?;
+    let keys = jwks
+        .get("keys")
+        .and_then(Value::as_array)
+        .ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
+    let jwk = keys
+        .iter()
+        .find(|key| {
+            key.get("kid").and_then(Value::as_str) == Some(kid)
+                && key.get("kty").and_then(Value::as_str) == Some("RSA")
+                && key
+                    .get("use")
+                    .and_then(Value::as_str)
+                    .map_or(true, |usage| usage == "sig")
+                && key
+                    .get("alg")
+                    .and_then(Value::as_str)
+                    .map_or(true, |algorithm| algorithm == "RS256")
+        })
+        .ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
+    let modulus = jwk
+        .get("n")
+        .and_then(Value::as_str)
+        .ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
+    let exponent = jwk
+        .get("e")
+        .and_then(Value::as_str)
+        .ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
+    let modulus =
+        decode_segment(modulus).map_err(|_| WorkloadIdentityError::SigningKeyUnavailable)?;
+    let exponent =
+        decode_segment(exponent).map_err(|_| WorkloadIdentityError::SigningKeyUnavailable)?;
     let signature = decode_segment(encoded_signature)?;
     let signing_input = format!("{encoded_header}.{encoded_claims}");
-    RsaPublicKeyComponents { n: &modulus, e: &exponent }
-        .verify(&RSA_PKCS1_2048_8192_SHA256, signing_input.as_bytes(), &signature)
-        .map_err(|_| WorkloadIdentityError::InvalidToken)?;
+    RsaPublicKeyComponents {
+        n: &modulus,
+        e: &exponent,
+    }
+    .verify(
+        &RSA_PKCS1_2048_8192_SHA256,
+        signing_input.as_bytes(),
+        &signature,
+    )
+    .map_err(|_| WorkloadIdentityError::InvalidToken)?;
     serde_json::from_slice(&decode_segment(encoded_claims)?)
         .map_err(|_| WorkloadIdentityError::InvalidToken)
 }
@@ -142,20 +192,37 @@ fn validate_claims(
     }
     let audience_matches = claims.get("aud").is_some_and(|value| {
         value.as_str() == Some(audience)
-            || value.as_array().is_some_and(|values| values.iter().any(|item| item.as_str() == Some(audience)))
+            || value
+                .as_array()
+                .is_some_and(|values| values.iter().any(|item| item.as_str() == Some(audience)))
     });
-    if !audience_matches { return Err(WorkloadIdentityError::InvalidToken); }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map_err(|_| WorkloadIdentityError::InvalidToken)?.as_secs() as i64;
-    let expires = claims.get("exp").and_then(Value::as_i64).ok_or(WorkloadIdentityError::InvalidToken)?;
-    if expires <= now { return Err(WorkloadIdentityError::InvalidToken); }
+    if !audience_matches {
+        return Err(WorkloadIdentityError::InvalidToken);
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| WorkloadIdentityError::InvalidToken)?
+        .as_secs() as i64;
+    let expires = claims
+        .get("exp")
+        .and_then(Value::as_i64)
+        .ok_or(WorkloadIdentityError::InvalidToken)?;
+    if expires <= now {
+        return Err(WorkloadIdentityError::InvalidToken);
+    }
     if let Some(not_before) = claims.get("nbf") {
-        let not_before = not_before.as_i64().ok_or(WorkloadIdentityError::InvalidToken)?;
+        let not_before = not_before
+            .as_i64()
+            .ok_or(WorkloadIdentityError::InvalidToken)?;
         if not_before > now {
             return Err(WorkloadIdentityError::InvalidToken);
         }
     }
-    if claims.get("sub").and_then(Value::as_str).map_or(true, str::is_empty) {
+    if claims
+        .get("sub")
+        .and_then(Value::as_str)
+        .map_or(true, str::is_empty)
+    {
         return Err(WorkloadIdentityError::InvalidToken);
     }
     Ok(())
@@ -168,35 +235,62 @@ pub async fn verify_oidc_workload_token(
     token: &str,
     expected: &WorkloadIdentityExpectation,
 ) -> Result<VerifiedWorkloadIdentity, WorkloadIdentityError> {
-    if expected.audience.trim().is_empty() || expected.subject.trim().is_empty() || token.trim().is_empty() {
-        return Err(WorkloadIdentityError::InvalidConfiguration("audience, subject and token are required"));
+    if expected.audience.trim().is_empty()
+        || expected.subject.trim().is_empty()
+        || token.trim().is_empty()
+    {
+        return Err(WorkloadIdentityError::InvalidConfiguration(
+            "audience, subject and token are required",
+        ));
     }
     let (provider_name, issuer, jwks_uri, tenant_id) = provider_endpoints(&expected.provider)?;
-    let response = client.get(jwks_uri).send().await
+    let response = client
+        .get(jwks_uri)
+        .send()
+        .await
         .map_err(|error| WorkloadIdentityError::ProviderUnavailable(error.to_string()))?;
     if !response.status().is_success() {
-        return Err(WorkloadIdentityError::ProviderUnavailable(format!("JWKS endpoint returned {}", response.status())));
+        return Err(WorkloadIdentityError::ProviderUnavailable(format!(
+            "JWKS endpoint returned {}",
+            response.status()
+        )));
     }
-    let jwks: Value = response.json().await
+    let jwks: Value = response
+        .json()
+        .await
         .map_err(|error| WorkloadIdentityError::ProviderUnavailable(error.to_string()))?;
     let claims = verify_rs256_jwt(token, &jwks)?;
     validate_claims(&claims, &issuer, &expected.audience)?;
 
     let subject = match &expected.provider {
         WorkloadIdentityProvider::GoogleCloud => {
-            let email = claims.get("email").and_then(Value::as_str).ok_or(WorkloadIdentityError::InvalidToken)?;
-            if claims.get("email_verified").and_then(Value::as_bool) != Some(true) || email != expected.subject {
+            let email = claims
+                .get("email")
+                .and_then(Value::as_str)
+                .ok_or(WorkloadIdentityError::InvalidToken)?;
+            if claims.get("email_verified").and_then(Value::as_bool) != Some(true)
+                || email != expected.subject
+            {
                 return Err(WorkloadIdentityError::SubjectMismatch);
             }
             email.to_string()
-        },
+        }
         WorkloadIdentityProvider::MicrosoftEntra { .. } => {
-            let subject = claims.get("oid").and_then(Value::as_str).or_else(|| claims.get("sub").and_then(Value::as_str)).ok_or(WorkloadIdentityError::InvalidToken)?;
-            if subject != expected.subject { return Err(WorkloadIdentityError::SubjectMismatch); }
+            let subject = claims
+                .get("oid")
+                .and_then(Value::as_str)
+                .or_else(|| claims.get("sub").and_then(Value::as_str))
+                .ok_or(WorkloadIdentityError::InvalidToken)?;
+            if subject != expected.subject {
+                return Err(WorkloadIdentityError::SubjectMismatch);
+            }
             subject.to_string()
         }
     };
-    let token_tenant = claims.get("tid").and_then(Value::as_str).map(str::to_string);
+    let token_tenant = claims
+        .get("tid")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     if let Some(expected_tenant) = tenant_id.as_deref() {
         if token_tenant.as_deref() != Some(expected_tenant) {
             return Err(WorkloadIdentityError::TenantBoundaryMismatch);
@@ -218,15 +312,21 @@ pub async fn verify_oidc_workload_token(
 pub async fn verify_aws_runtime_principal(
     expected_role_arn: &str,
 ) -> Result<String, WorkloadIdentityError> {
-    let (expected_account, expected_role) = parse_iam_role_arn(expected_role_arn)
-        .ok_or(WorkloadIdentityError::InvalidConfiguration("expected AWS principal must be an IAM role ARN"))?;
+    let (expected_account, expected_role) = parse_iam_role_arn(expected_role_arn).ok_or(
+        WorkloadIdentityError::InvalidConfiguration(
+            "expected AWS principal must be an IAM role ARN",
+        ),
+    )?;
     let config = aws_config::load_defaults(BehaviorVersion::latest()).await;
     let sts = StsClient::new(&config);
-    let identity = sts.get_caller_identity().send().await
+    let identity = sts
+        .get_caller_identity()
+        .send()
+        .await
         .map_err(|error| WorkloadIdentityError::ProviderUnavailable(error.to_string()))?;
     let actual = identity.arn().ok_or(WorkloadIdentityError::InvalidToken)?;
-    let (actual_account, actual_role) = parse_sts_assumed_role_arn(actual)
-        .ok_or(WorkloadIdentityError::InvalidToken)?;
+    let (actual_account, actual_role) =
+        parse_sts_assumed_role_arn(actual).ok_or(WorkloadIdentityError::InvalidToken)?;
     if expected_account != actual_account || expected_role != actual_role {
         return Err(WorkloadIdentityError::SubjectMismatch);
     }
@@ -235,7 +335,12 @@ pub async fn verify_aws_runtime_principal(
 
 fn parse_iam_role_arn(arn: &str) -> Option<(&str, &str)> {
     let parts: Vec<&str> = arn.split(':').collect();
-    if parts.len() != 6 || parts[0] != "arn" || parts[1] != "aws" || parts[2] != "iam" || parts[4].len() != 12 {
+    if parts.len() != 6
+        || parts[0] != "arn"
+        || parts[1] != "aws"
+        || parts[2] != "iam"
+        || parts[4].len() != 12
+    {
         return None;
     }
     // STS GetCallerIdentity returns assumed-role/<role-name>/<session>.
@@ -243,21 +348,29 @@ fn parse_iam_role_arn(arn: &str) -> Option<(&str, &str)> {
     // only the final segment could confuse two distinct roles in one account.
     // Fail closed until the caller can prove the full role identity.
     let role = parts[5].strip_prefix("role/")?;
-    if role.is_empty() || role.contains('/') || role.contains('*') { return None; }
+    if role.is_empty() || role.contains('/') || role.contains('*') {
+        return None;
+    }
     Some((parts[4], role))
 }
 
 fn parse_sts_assumed_role_arn(arn: &str) -> Option<(&str, &str)> {
     let parts: Vec<&str> = arn.split(':').collect();
-    if parts.len() != 6 || parts[0] != "arn" || parts[1] != "aws" || parts[2] != "sts" || parts[4].len() != 12 {
+    if parts.len() != 6
+        || parts[0] != "arn"
+        || parts[1] != "aws"
+        || parts[2] != "sts"
+        || parts[4].len() != 12
+    {
         return None;
     }
     let role_session = parts[5].strip_prefix("assumed-role/")?;
     let role = role_session.rsplit_once('/')?.0;
-    if role.is_empty() || role.contains('*') { return None; }
+    if role.is_empty() || role.contains('*') {
+        return None;
+    }
     Some((parts[4], role))
 }
-
 
 /// A provider binding copied only from the authenticated, signed Cloud node bundle.
 /// It is an authorization record, not user-supplied tenant metadata.
@@ -276,7 +389,9 @@ pub struct WorkloadIdentityBinding {
     pub secret_reference: Option<String>,
 }
 
-fn default_verified_status() -> String { "verified".to_owned() }
+fn default_verified_status() -> String {
+    "verified".to_owned()
+}
 
 #[derive(Clone, Default)]
 pub struct WorkloadIdentityRegistry {
@@ -286,23 +401,37 @@ pub struct WorkloadIdentityRegistry {
 impl WorkloadIdentityRegistry {
     /// Atomically replace the active binding set after the caller has verified
     /// the Cloud bundle HMAC and node/organization identity.
-    pub fn replace_from_signed_bundle(&self, bundle: &Value) -> Result<Vec<String>, WorkloadIdentityError> {
-        let records = bundle.get("workload_identity_bindings")
+    pub fn replace_from_signed_bundle(
+        &self,
+        bundle: &Value,
+    ) -> Result<Vec<String>, WorkloadIdentityError> {
+        let records = bundle
+            .get("workload_identity_bindings")
             .and_then(Value::as_array)
-            .ok_or(WorkloadIdentityError::InvalidConfiguration("signed bundle has no workload identity binding list"))?;
+            .ok_or(WorkloadIdentityError::InvalidConfiguration(
+                "signed bundle has no workload identity binding list",
+            ))?;
         if records.len() > 10_000 {
-            return Err(WorkloadIdentityError::InvalidConfiguration("too many workload identity bindings"));
+            return Err(WorkloadIdentityError::InvalidConfiguration(
+                "too many workload identity bindings",
+            ));
         }
         let mut parsed = Vec::with_capacity(records.len());
         let mut ids = std::collections::HashSet::new();
         for record in records {
-            let binding: WorkloadIdentityBinding = serde_json::from_value(record.clone())
-                .map_err(|_| WorkloadIdentityError::InvalidConfiguration("malformed workload identity binding"))?;
+            let binding: WorkloadIdentityBinding =
+                serde_json::from_value(record.clone()).map_err(|_| {
+                    WorkloadIdentityError::InvalidConfiguration(
+                        "malformed workload identity binding",
+                    )
+                })?;
             if uuid::Uuid::parse_str(&binding.binding_id).is_err()
                 || uuid::Uuid::parse_str(&binding.tenant_id).is_err()
                 || !ids.insert(binding.binding_id.clone())
             {
-                return Err(WorkloadIdentityError::InvalidConfiguration("invalid or duplicate workload identity binding identifier"));
+                return Err(WorkloadIdentityError::InvalidConfiguration(
+                    "invalid or duplicate workload identity binding identifier",
+                ));
             }
             match binding.provider_key.as_str() {
                 "google-cloud" => {
@@ -310,7 +439,9 @@ impl WorkloadIdentityRegistry {
                         || binding.subject.as_deref().is_none_or(str::is_empty)
                         || binding.audience.as_deref().is_none_or(str::is_empty)
                     {
-                        return Err(WorkloadIdentityError::InvalidConfiguration("incomplete Google Cloud workload identity binding"));
+                        return Err(WorkloadIdentityError::InvalidConfiguration(
+                            "incomplete Google Cloud workload identity binding",
+                        ));
                     }
                 }
                 "microsoft-entra" => {
@@ -318,36 +449,68 @@ impl WorkloadIdentityRegistry {
                         || binding.subject.as_deref().is_none_or(str::is_empty)
                         || binding.audience.as_deref().is_none_or(str::is_empty)
                     {
-                        return Err(WorkloadIdentityError::InvalidConfiguration("incomplete Microsoft Entra workload identity binding"));
+                        return Err(WorkloadIdentityError::InvalidConfiguration(
+                            "incomplete Microsoft Entra workload identity binding",
+                        ));
                     }
                 }
                 "aws-iam" => {
-                    if binding.principal_arn.as_deref().and_then(parse_iam_role_arn).is_none() {
-                        return Err(WorkloadIdentityError::InvalidConfiguration("invalid AWS IAM workload identity role"));
+                    if binding
+                        .principal_arn
+                        .as_deref()
+                        .and_then(parse_iam_role_arn)
+                        .is_none()
+                    {
+                        return Err(WorkloadIdentityError::InvalidConfiguration(
+                            "invalid AWS IAM workload identity role",
+                        ));
                     }
                 }
-                _ => return Err(WorkloadIdentityError::InvalidConfiguration("unsupported workload identity provider in signed bundle")),
+                _ => {
+                    return Err(WorkloadIdentityError::InvalidConfiguration(
+                        "unsupported workload identity provider in signed bundle",
+                    ))
+                }
             }
-            match (binding.secret_manager.as_deref(), binding.secret_reference.as_deref()) {
+            match (
+                binding.secret_manager.as_deref(),
+                binding.secret_reference.as_deref(),
+            ) {
                 (None, None) => {}
                 (Some(manager), Some(reference))
-                    if matches!(manager, "aws-secrets-manager" | "google-secret-manager" | "azure-key-vault" | "hashicorp-vault")
-                        && !reference.trim().is_empty()
+                    if matches!(
+                        manager,
+                        "aws-secrets-manager"
+                            | "google-secret-manager"
+                            | "azure-key-vault"
+                            | "hashicorp-vault"
+                    ) && !reference.trim().is_empty()
                         && reference.len() <= 1024
                         && !reference.chars().any(char::is_control) => {}
-                _ => return Err(WorkloadIdentityError::InvalidConfiguration("invalid workload identity secret-manager reference")),
+                _ => {
+                    return Err(WorkloadIdentityError::InvalidConfiguration(
+                        "invalid workload identity secret-manager reference",
+                    ))
+                }
             }
             if binding.verification_status == "verified" {
                 parsed.push(binding);
-            } else if binding.verification_status != "pending" || binding.provider_key != "aws-iam" {
-                return Err(WorkloadIdentityError::InvalidConfiguration("unverified workload identity binding cannot be activated"));
+            } else if binding.verification_status != "pending" || binding.provider_key != "aws-iam"
+            {
+                return Err(WorkloadIdentityError::InvalidConfiguration(
+                    "unverified workload identity binding cannot be activated",
+                ));
             }
         }
-        let mut current = self.bindings.write()
-            .map_err(|_| WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable"))?;
-        let incoming: std::collections::HashSet<String> =
-            parsed.iter().map(|binding| binding.binding_id.clone()).collect();
-        let revoked = current.iter()
+        let mut current = self.bindings.write().map_err(|_| {
+            WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable")
+        })?;
+        let incoming: std::collections::HashSet<String> = parsed
+            .iter()
+            .map(|binding| binding.binding_id.clone())
+            .collect();
+        let revoked = current
+            .iter()
             .filter(|binding| !incoming.contains(&binding.binding_id))
             .map(|binding| binding.binding_id.clone())
             .collect();
@@ -362,23 +525,45 @@ impl WorkloadIdentityRegistry {
         binding_id: &str,
     ) -> Result<Option<crate::secret_manager::SecretValue>, WorkloadIdentityError> {
         let binding = {
-            let current = self.bindings.read()
-                .map_err(|_| WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable"))?;
-            current.iter().find(|item| item.binding_id == binding_id).cloned()
+            let current = self.bindings.read().map_err(|_| {
+                WorkloadIdentityError::InvalidConfiguration(
+                    "workload identity registry is unavailable",
+                )
+            })?;
+            current
+                .iter()
+                .find(|item| item.binding_id == binding_id)
+                .cloned()
                 .ok_or(WorkloadIdentityError::InvalidToken)?
         };
-        match (binding.secret_manager.as_deref(), binding.secret_reference.as_deref()) {
+        match (
+            binding.secret_manager.as_deref(),
+            binding.secret_reference.as_deref(),
+        ) {
             (None, None) => Ok(None),
-            (Some(manager), Some(reference)) => crate::secret_manager::resolve_secret(manager, reference)
-                .await.map(Some).map_err(|_| WorkloadIdentityError::ProviderUnavailable("secret manager retrieval failed".to_owned())),
-            _ => Err(WorkloadIdentityError::InvalidConfiguration("secret manager and reference must be configured together")),
+            (Some(manager), Some(reference)) => {
+                crate::secret_manager::resolve_secret(manager, reference)
+                    .await
+                    .map(Some)
+                    .map_err(|_| {
+                        WorkloadIdentityError::ProviderUnavailable(
+                            "secret manager retrieval failed".to_owned(),
+                        )
+                    })
+            }
+            _ => Err(WorkloadIdentityError::InvalidConfiguration(
+                "secret manager and reference must be configured together",
+            )),
         }
     }
 
     /// Clear active authorizations when a signed configuration cannot be applied.
     pub fn clear(&self) -> Vec<String> {
         if let Ok(mut current) = self.bindings.write() {
-            let revoked = current.iter().map(|binding| binding.binding_id.clone()).collect();
+            let revoked = current
+                .iter()
+                .map(|binding| binding.binding_id.clone())
+                .collect();
             current.clear();
             revoked
         } else {
@@ -395,23 +580,34 @@ impl WorkloadIdentityRegistry {
         client: &Client,
     ) -> Result<String, WorkloadIdentityError> {
         let binding = {
-            let current = self.bindings.read()
-                .map_err(|_| WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable"))?;
-            current.iter().find(|item| item.binding_id == binding_id).cloned()
+            let current = self.bindings.read().map_err(|_| {
+                WorkloadIdentityError::InvalidConfiguration(
+                    "workload identity registry is unavailable",
+                )
+            })?;
+            current
+                .iter()
+                .find(|item| item.binding_id == binding_id)
+                .cloned()
                 .ok_or(WorkloadIdentityError::InvalidToken)?
         };
         match binding.provider_key.as_str() {
             "google-cloud" => {
                 let expected = WorkloadIdentityExpectation {
                     provider: WorkloadIdentityProvider::GoogleCloud,
-                    audience: binding.audience.clone().ok_or(WorkloadIdentityError::InvalidConfiguration("Google audience is missing"))?,
-                    subject: binding.subject.clone().ok_or(WorkloadIdentityError::InvalidConfiguration("Google subject is missing"))?,
+                    audience: binding.audience.clone().ok_or(
+                        WorkloadIdentityError::InvalidConfiguration("Google audience is missing"),
+                    )?,
+                    subject: binding.subject.clone().ok_or(
+                        WorkloadIdentityError::InvalidConfiguration("Google subject is missing"),
+                    )?,
                 };
                 let verified = verify_oidc_workload_token(
                     client,
                     token.ok_or(WorkloadIdentityError::InvalidToken)?,
                     &expected,
-                ).await?;
+                )
+                .await?;
                 if binding.issuer.as_deref() != Some(verified.issuer.as_str()) {
                     return Err(WorkloadIdentityError::InvalidToken);
                 }
@@ -420,14 +616,19 @@ impl WorkloadIdentityRegistry {
                 let tenant = binding.tenant_id.clone();
                 let expected = WorkloadIdentityExpectation {
                     provider: WorkloadIdentityProvider::MicrosoftEntra { tenant_id: tenant },
-                    audience: binding.audience.clone().ok_or(WorkloadIdentityError::InvalidConfiguration("Entra audience is missing"))?,
-                    subject: binding.subject.clone().ok_or(WorkloadIdentityError::InvalidConfiguration("Entra subject is missing"))?,
+                    audience: binding.audience.clone().ok_or(
+                        WorkloadIdentityError::InvalidConfiguration("Entra audience is missing"),
+                    )?,
+                    subject: binding.subject.clone().ok_or(
+                        WorkloadIdentityError::InvalidConfiguration("Entra subject is missing"),
+                    )?,
                 };
                 let verified = verify_oidc_workload_token(
                     client,
                     token.ok_or(WorkloadIdentityError::InvalidToken)?,
                     &expected,
-                ).await?;
+                )
+                .await?;
                 if binding.issuer.as_deref() != Some(verified.issuer.as_str()) {
                     return Err(WorkloadIdentityError::InvalidToken);
                 }
@@ -436,11 +637,16 @@ impl WorkloadIdentityRegistry {
                 if token.is_some() {
                     return Err(WorkloadIdentityError::InvalidToken);
                 }
-                verify_aws_runtime_principal(
-                    binding.principal_arn.as_deref().ok_or(WorkloadIdentityError::InvalidConfiguration("AWS role ARN is missing"))?,
-                ).await?;
+                verify_aws_runtime_principal(binding.principal_arn.as_deref().ok_or(
+                    WorkloadIdentityError::InvalidConfiguration("AWS role ARN is missing"),
+                )?)
+                .await?;
             }
-            _ => return Err(WorkloadIdentityError::InvalidConfiguration("unsupported workload identity provider")),
+            _ => {
+                return Err(WorkloadIdentityError::InvalidConfiguration(
+                    "unsupported workload identity provider",
+                ))
+            }
         }
         Ok(binding.tenant_id)
     }
@@ -448,12 +654,16 @@ impl WorkloadIdentityRegistry {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_iam_role_arn, parse_sts_assumed_role_arn, provider_endpoints, validate_claims, WorkloadIdentityError, WorkloadIdentityProvider};
+    use super::{
+        parse_iam_role_arn, parse_sts_assumed_role_arn, provider_endpoints, validate_claims,
+        WorkloadIdentityError, WorkloadIdentityProvider,
+    };
     use serde_json::json;
 
     #[test]
     fn google_provider_uses_pinned_google_issuer_and_jwks() {
-        let (name, issuer, jwks, tenant) = provider_endpoints(&WorkloadIdentityProvider::GoogleCloud).unwrap();
+        let (name, issuer, jwks, tenant) =
+            provider_endpoints(&WorkloadIdentityProvider::GoogleCloud).unwrap();
         assert_eq!(name, "google-cloud");
         assert_eq!(issuer, "https://accounts.google.com");
         assert_eq!(jwks, "https://www.googleapis.com/oauth2/v3/certs");
@@ -463,21 +673,32 @@ mod tests {
     #[test]
     fn entra_tenant_is_part_of_the_issuer_and_signing_key_endpoint() {
         let id = "00000000-0000-4000-8000-000000000001";
-        let (_, issuer, jwks, tenant) = provider_endpoints(&WorkloadIdentityProvider::MicrosoftEntra { tenant_id: id.into() }).unwrap();
-        assert_eq!(issuer, format!("https://login.microsoftonline.com/{id}/v2.0"));
-        assert_eq!(jwks, format!("https://login.microsoftonline.com/{id}/discovery/v2.0/keys"));
+        let (_, issuer, jwks, tenant) =
+            provider_endpoints(&WorkloadIdentityProvider::MicrosoftEntra {
+                tenant_id: id.into(),
+            })
+            .unwrap();
+        assert_eq!(
+            issuer,
+            format!("https://login.microsoftonline.com/{id}/v2.0")
+        );
+        assert_eq!(
+            jwks,
+            format!("https://login.microsoftonline.com/{id}/discovery/v2.0/keys")
+        );
         assert_eq!(tenant.as_deref(), Some(id));
     }
 
     #[test]
     fn matches_iam_role_to_assumed_role_session() {
         let expected = parse_iam_role_arn("arn:aws:iam::123456789012:role/runtime").unwrap();
-        let actual = parse_sts_assumed_role_arn("arn:aws:sts::123456789012:assumed-role/runtime/session-1").unwrap();
+        let actual =
+            parse_sts_assumed_role_arn("arn:aws:sts::123456789012:assumed-role/runtime/session-1")
+                .unwrap();
         assert_eq!(expected, actual);
         assert!(parse_iam_role_arn("arn:aws:iam::123456789012:role/application/runtime").is_none());
     }
 
- 
     #[test]
     fn validates_oidc_issuer_audience_expiry_not_before_and_subject() {
         let now = std::time::SystemTime::now()
@@ -500,7 +721,11 @@ mod tests {
             "sub":"service-account-subject"
         });
         assert!(matches!(
-            validate_claims(&wrong_issuer, "https://accounts.google.com", "proxima-runtime"),
+            validate_claims(
+                &wrong_issuer,
+                "https://accounts.google.com",
+                "proxima-runtime"
+            ),
             Err(WorkloadIdentityError::InvalidToken)
         ));
 
@@ -511,7 +736,11 @@ mod tests {
             "sub":"service-account-subject"
         });
         assert!(matches!(
-            validate_claims(&wrong_audience, "https://accounts.google.com", "proxima-runtime"),
+            validate_claims(
+                &wrong_audience,
+                "https://accounts.google.com",
+                "proxima-runtime"
+            ),
             Err(WorkloadIdentityError::InvalidToken)
         ));
 
@@ -534,7 +763,11 @@ mod tests {
             "sub":"service-account-subject"
         });
         assert!(matches!(
-            validate_claims(&not_yet_valid, "https://accounts.google.com", "proxima-runtime"),
+            validate_claims(
+                &not_yet_valid,
+                "https://accounts.google.com",
+                "proxima-runtime"
+            ),
             Err(WorkloadIdentityError::InvalidToken)
         ));
 
@@ -544,23 +777,32 @@ mod tests {
             "exp":now + 300
         });
         assert!(matches!(
-            validate_claims(&missing_subject, "https://accounts.google.com", "proxima-runtime"),
+            validate_claims(
+                &missing_subject,
+                "https://accounts.google.com",
+                "proxima-runtime"
+            ),
             Err(WorkloadIdentityError::InvalidToken)
         ));
     }
 
     #[test]
     fn rejects_malformed_entra_tenant_before_network_access() {
-        let result = provider_endpoints(&WorkloadIdentityProvider::MicrosoftEntra { tenant_id: "common".into() });
-        assert!(matches!(result, Err(WorkloadIdentityError::InvalidConfiguration(_))));
+        let result = provider_endpoints(&WorkloadIdentityProvider::MicrosoftEntra {
+            tenant_id: "common".into(),
+        });
+        assert!(matches!(
+            result,
+            Err(WorkloadIdentityError::InvalidConfiguration(_))
+        ));
     }
 }
 
 #[cfg(test)]
 mod registry_tests {
     use super::{WorkloadIdentityError, WorkloadIdentityRegistry};
-    use serde_json::json;
     use reqwest::Client;
+    use serde_json::json;
 
     fn google_binding(id: &str, tenant: &str) -> serde_json::Value {
         json!({
@@ -580,7 +822,10 @@ mod registry_tests {
         let binding_id = "00000000-0000-4000-8000-000000000001";
         let tenant_id = "00000000-0000-4000-8000-000000000002";
         let bundle = json!({"workload_identity_bindings":[google_binding(binding_id, tenant_id)]});
-        assert!(registry.replace_from_signed_bundle(&bundle).unwrap().is_empty());
+        assert!(registry
+            .replace_from_signed_bundle(&bundle)
+            .unwrap()
+            .is_empty());
         assert_eq!(registry.bindings.read().unwrap().len(), 1);
         assert_eq!(registry.bindings.read().unwrap()[0].tenant_id, tenant_id);
     }
@@ -590,9 +835,11 @@ mod registry_tests {
         let registry = WorkloadIdentityRegistry::default();
         let id = "00000000-0000-4000-8000-000000000001";
         let tenant = "00000000-0000-4000-8000-000000000002";
-        registry.replace_from_signed_bundle(&json!({
-            "workload_identity_bindings":[google_binding(id, tenant)]
-        })).unwrap();
+        registry
+            .replace_from_signed_bundle(&json!({
+                "workload_identity_bindings":[google_binding(id, tenant)]
+            }))
+            .unwrap();
 
         let duplicate = json!({
             "workload_identity_bindings":[
@@ -623,12 +870,17 @@ mod registry_tests {
         let registry = WorkloadIdentityRegistry::default();
         let id = "00000000-0000-4000-8000-000000000001";
         let tenant = "00000000-0000-4000-8000-000000000002";
-        assert!(registry.replace_from_signed_bundle(&json!({
-            "workload_identity_bindings":[google_binding(id, tenant)]
-        })).unwrap().is_empty());
-        let revoked = registry.replace_from_signed_bundle(&json!({
-            "workload_identity_bindings":[]
-        })).unwrap();
+        assert!(registry
+            .replace_from_signed_bundle(&json!({
+                "workload_identity_bindings":[google_binding(id, tenant)]
+            }))
+            .unwrap()
+            .is_empty());
+        let revoked = registry
+            .replace_from_signed_bundle(&json!({
+                "workload_identity_bindings":[]
+            }))
+            .unwrap();
         assert_eq!(revoked, vec![id.to_owned()]);
     }
 
@@ -636,11 +888,13 @@ mod registry_tests {
     async fn unknown_binding_is_denied_before_any_provider_network_request() {
         let registry = WorkloadIdentityRegistry::default();
         let client = Client::builder().build().unwrap();
-        let result = registry.authorize(
-            "00000000-0000-4000-8000-000000000099",
-            Some("untrusted-token"),
-            &client,
-        ).await;
+        let result = registry
+            .authorize(
+                "00000000-0000-4000-8000-000000000099",
+                Some("untrusted-token"),
+                &client,
+            )
+            .await;
         assert!(matches!(result, Err(WorkloadIdentityError::InvalidToken)));
     }
 }

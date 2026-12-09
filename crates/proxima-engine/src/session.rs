@@ -30,7 +30,8 @@ pub async fn establish(
     verifier: Option<&TenantTokenVerifier>,
     tenant_role_prefix: &str,
 ) -> io::Result<(BoxedPgStream, BoxedPgStream, EstablishedSession)> {
-    establish_with_workload_identity(client, upstream, verifier, tenant_role_prefix, None, None).await
+    establish_with_workload_identity(client, upstream, verifier, tenant_role_prefix, None, None)
+        .await
 }
 
 pub async fn establish_with_workload_identity(
@@ -49,9 +50,14 @@ pub async fn establish_with_workload_identity(
             parameters,
         } => {
             let (startup, tenant_context) = prepare_startup_with_identity(
-                protocol_version, parameters, verifier, tenant_role_prefix,
-                workload_registry, identity_client,
-            ).await?;
+                protocol_version,
+                parameters,
+                verifier,
+                tenant_role_prefix,
+                workload_registry,
+                identity_client,
+            )
+            .await?;
             debug!(
                 tenant_bound = tenant_context.is_some(),
                 "PostgreSQL startup packet received"
@@ -91,9 +97,14 @@ pub async fn establish_with_workload_identity(
                     parameters,
                 } => {
                     let (startup, tenant_context) = prepare_startup_with_identity(
-                        protocol_version, parameters, verifier, tenant_role_prefix,
-                        workload_registry, identity_client,
-                    ).await?;
+                        protocol_version,
+                        parameters,
+                        verifier,
+                        tenant_role_prefix,
+                        workload_registry,
+                        identity_client,
+                    )
+                    .await?;
                     forward_startup(&mut upstream, &startup).await?;
                     broker_startup_authentication(&mut client, &mut upstream).await?;
                     Ok((client, upstream, EstablishedSession { tenant_context }))
@@ -131,7 +142,6 @@ pub async fn establish_with_workload_identity(
     }
 }
 
-
 async fn prepare_startup_with_identity(
     protocol_version: i32,
     mut parameters: Vec<(String, String)>,
@@ -145,10 +155,14 @@ async fn prepare_startup_with_identity(
     let mut duplicate_identity_parameter = false;
     parameters.retain(|(key, value)| {
         if key == WORKLOAD_BINDING_PARAMETER {
-            if binding_id.replace(value.clone()).is_some() { duplicate_identity_parameter = true; }
+            if binding_id.replace(value.clone()).is_some() {
+                duplicate_identity_parameter = true;
+            }
             false
         } else if key == WORKLOAD_TOKEN_PARAMETER {
-            if workload_token.replace(value.clone()).is_some() { duplicate_identity_parameter = true; }
+            if workload_token.replace(value.clone()).is_some() {
+                duplicate_identity_parameter = true;
+            }
             false
         } else {
             true
@@ -164,26 +178,39 @@ async fn prepare_startup_with_identity(
     let workload_tenant = match (binding_id, workload_token) {
         (None, None) => None,
         (Some(id), token) => {
-            let registry = workload_registry.ok_or_else(|| io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "workload identity admission is not configured on this Engine node",
-            ))?;
-            let client = identity_client.ok_or_else(|| io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "workload identity verification client is unavailable",
-            ))?;
-            Some(registry.authorize(&id, token.as_deref(), client).await.map_err(|error| {
-                io::Error::new(io::ErrorKind::PermissionDenied, format!("workload identity rejected: {error}"))
-            })?)
+            let registry = workload_registry.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workload identity admission is not configured on this Engine node",
+                )
+            })?;
+            let client = identity_client.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workload identity verification client is unavailable",
+                )
+            })?;
+            Some(
+                registry
+                    .authorize(&id, token.as_deref(), client)
+                    .await
+                    .map_err(|error| {
+                        io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            format!("workload identity rejected: {error}"),
+                        )
+                    })?,
+            )
         }
-        (None, Some(_)) => return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "workload identity token requires a Cloud-authorized binding identifier",
-        )),
+        (None, Some(_)) => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "workload identity token requires a Cloud-authorized binding identifier",
+            ))
+        }
     };
-    let (startup, mut tenant_context) = prepare_startup(
-        protocol_version, parameters, verifier, tenant_role_prefix,
-    )?;
+    let (startup, mut tenant_context) =
+        prepare_startup(protocol_version, parameters, verifier, tenant_role_prefix)?;
     if let (Some(binding_id), Some(context)) = (workload_binding_id, tenant_context.as_mut()) {
         context.workload_binding_id = Some(binding_id);
     }
@@ -195,11 +222,15 @@ fn ensure_workload_tenant_matches(
     workload_tenant: Option<&str>,
     tenant_context: Option<&TenantContext>,
 ) -> io::Result<()> {
-    let Some(expected_tenant) = workload_tenant else { return Ok(()); };
-    let context = tenant_context.ok_or_else(|| io::Error::new(
-        io::ErrorKind::PermissionDenied,
-        "workload identity requires the Cloud-signed Proxima tenant token",
-    ))?;
+    let Some(expected_tenant) = workload_tenant else {
+        return Ok(());
+    };
+    let context = tenant_context.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "workload identity requires the Cloud-signed Proxima tenant token",
+        )
+    })?;
     if context.tenant_id != expected_tenant {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
@@ -672,7 +703,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn workload_identity_and_cloud_tenant_token_must_resolve_to_the_same_tenant() {
         let context = TenantContext {
@@ -685,11 +715,15 @@ mod tests {
         };
         assert!(ensure_workload_tenant_matches(Some("tenant-a"), Some(&context)).is_ok());
         assert_eq!(
-            ensure_workload_tenant_matches(Some("tenant-b"), Some(&context)).unwrap_err().kind(),
+            ensure_workload_tenant_matches(Some("tenant-b"), Some(&context))
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::PermissionDenied
         );
         assert_eq!(
-            ensure_workload_tenant_matches(Some("tenant-a"), None).unwrap_err().kind(),
+            ensure_workload_tenant_matches(Some("tenant-a"), None)
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::PermissionDenied
         );
     }
@@ -701,14 +735,22 @@ mod tests {
         let error = prepare_startup_with_identity(
             crate::protocol::PROTOCOL_3_0,
             vec![
-                (WORKLOAD_BINDING_PARAMETER.into(), "00000000-0000-4000-8000-000000000001".into()),
-                (WORKLOAD_BINDING_PARAMETER.into(), "00000000-0000-4000-8000-000000000002".into()),
+                (
+                    WORKLOAD_BINDING_PARAMETER.into(),
+                    "00000000-0000-4000-8000-000000000001".into(),
+                ),
+                (
+                    WORKLOAD_BINDING_PARAMETER.into(),
+                    "00000000-0000-4000-8000-000000000002".into(),
+                ),
             ],
             Some(&verifier()),
             "proxima_tenant_",
             Some(&registry),
             Some(&client),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 
