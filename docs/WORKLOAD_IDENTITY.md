@@ -36,7 +36,7 @@ AUTH <username> <password> <cloud-binding-uuid> [provider-issued-token]
 
 For AWS IAM, omit the provider token because the Engine verifies the runtime role through STS. For Google Cloud and Microsoft Entra, supply the provider-issued OIDC token. The gateway resolves the Agata tenant from the authenticated Redis principal, verifies that the Cloud binding authorizes that same tenant, and consumes the workload token locally; it never forwards the token to Redis upstream. When `PROXIMA_WORKLOAD_IDENTITY_REQUIRED=true`, standard AUTH without the workload extension is rejected. A workload-bound Redis session rechecks its binding against the fresh Cloud snapshot before each command and closes when the binding is revoked or the snapshot lease expires.
 
-**Scope boundary:** PostgreSQL startup, Redis AUTH, MongoDB post-SCRAM admission and MySQL/MariaDB query admission now have workload-identity integrations. SQL Server, SQLite, Oracle, DynamoDB, Cassandra, Elasticsearch and OpenSearch still require provider-specific gateway integration and tests. Their existing tenant-isolation controls remain separate.
+**Scope boundary:** PostgreSQL startup, Redis AUTH, MongoDB post-SCRAM admission and MySQL/MariaDB query admission have client-session integrations. SQLite exposes an authorized open API that checks the Cloud workload binding before touching the tenant file. SQL Server exposes an authorized tenant-principal constructor, but its TDS gateway has no protocol-defined workload-token carrier; when `PROXIMA_WORKLOAD_IDENTITY_REQUIRED=true`, it rejects connections rather than treating LOGIN7 database authentication as workload identity. Oracle, DynamoDB, Cassandra, Elasticsearch and OpenSearch expose authorized tenant-construction/role-generation APIs, but their native adapters are reconciliation/provisioning components, not complete request gateways. These APIs must be called by the application request path before opening a provider session or performing data access. These six native provider paths and SQL Server TDS still require gateway wiring and provider-specific integration tests before Phase C can be declared complete.
 
 ## MongoDB admission
 
@@ -67,6 +67,20 @@ PROXIMA WORKLOAD IDENTITY <cloud-binding-uuid> [provider-issued-token]
 ```
 
 Omit the token only for AWS IAM runtime identity. The gateway consumes the statement locally and never forwards it to the database. The tenant is taken from the authenticated gateway principal, not from client-supplied SQL. When `PROXIMA_WORKLOAD_IDENTITY_REQUIRED=true`, normal queries, prepared statements and execution are denied until admission succeeds. The signed snapshot is checked again before each query and prepared-statement operation; stale or revoked bindings fail closed.
+
+## Native provider admission APIs
+
+The following library entry points verify a fresh signed Cloud binding and compare its Agata tenant UUID with the tenant already resolved by trusted application code before constructing the provider-scoped object:
+
+- SQLite: `SqliteTenantDatabase::open_authorized` performs identity admission before creating or opening the tenant file.
+- SQL Server: `SqlServerTenant::new_authorized` checks the Cloud binding before constructing a tenant login. This does not add an identity carrier to TDS LOGIN7; the TDS gateway rejects connections when workload identity is required until a protocol-safe carrier and session enforcement are implemented.
+- Oracle: `OracleTenant::new_authorized` checks the Agata tenant UUID before constructing the schema-owner identity.
+- Cassandra: `CassandraTenant::new_authorized` checks the Agata tenant UUID before constructing the role/keyspace identity.
+- DynamoDB: `DynamoTenant::new_authorized` checks the Agata tenant UUID before constructing the partition-key/IAM scope.
+- Elasticsearch: `elasticsearch_role_descriptor_authorized` checks the Agata tenant UUID before producing the Elasticsearch DLS/FLS role descriptor.
+- OpenSearch: `opensearch_role_descriptor_authorized` checks the Agata tenant UUID before producing the OpenSearch Security role descriptor.
+
+These are explicit admission APIs, not automatic interception of arbitrary provider SDK calls. Applications must not call the unauthenticated constructors on request paths where workload identity is mandatory. Native adapter reconciliation alone does not prove that every application request passed workload identity admission.
 
 ## Provider behavior
 
