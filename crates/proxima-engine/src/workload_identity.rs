@@ -1113,6 +1113,29 @@ mod registry_tests {
     }
 
     #[test]
+    fn verified_gateway_snapshot_round_trips_and_expires_closed() {
+        let id = "00000000-0000-4000-8000-000000000021";
+        let tenant = "00000000-0000-4000-8000-000000000022";
+        let parent = WorkloadIdentityRegistry::default();
+        parent.replace_from_signed_bundle(&json!({
+            "workload_identity_bindings":[google_binding(id, tenant)]
+        })).unwrap();
+
+        let serialized = parent.verified_snapshot_json().unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+        let child = WorkloadIdentityRegistry::default();
+        child.replace_from_verified_snapshot(&snapshot).unwrap();
+        assert!(child.binding_is_active_for_tenant(id, tenant).unwrap());
+        assert!(!child.binding_is_active_for_tenant(id, "00000000-0000-4000-8000-000000000023").unwrap());
+
+        let mut expired = snapshot;
+        expired["generated_at"] = json!(0);
+        let stale_child = WorkloadIdentityRegistry::default();
+        assert!(stale_child.replace_from_verified_snapshot(&expired).is_err());
+        assert!(!stale_child.binding_is_active_for_tenant(id, tenant).unwrap_or(false));
+    }
+
+    #[test]
     fn entra_binding_keeps_directory_tenant_separate_from_agata_tenant() {
         let registry = WorkloadIdentityRegistry::default();
         let binding_id = "00000000-0000-4000-8000-000000000011";
