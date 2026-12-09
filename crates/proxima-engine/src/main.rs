@@ -793,7 +793,6 @@ async fn pull_and_stage_database_config_once(
     let mut verify = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     verify.update(format!("proxima-node-config-bundle-v1\n{bundle_bytes}").as_bytes());
     verify.verify_slice(&hex::decode(bundle_signature)?)?;
-    workload_registry.replace_from_signed_bundle(&bundle)?;
 
     let mut derive = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     derive.update(format!("proxima-node-config-envelope-key-v1\n{node_id}").as_bytes());
@@ -1822,6 +1821,10 @@ fn write_gateway_secret_manifest(
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(output_path, fs::Permissions::from_mode(0o600))?;
+    }
+    if let Err(error) = workload_registry.replace_from_signed_bundle(&bundle) {
+        workload_registry.clear();
+        return Err(error.into());
     }
     Ok(())
 }
