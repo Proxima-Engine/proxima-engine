@@ -1,11 +1,7 @@
 mod canary_probe;
 
 use bytes::{Buf, BytesMut};
-use std::{
-    env, fs, io,
-    path::Path,
-    sync::Arc,
-};
+use std::{env, fs, io, path::Path, sync::Arc};
 
 use hmac::Mac;
 use proxima_engine::{
