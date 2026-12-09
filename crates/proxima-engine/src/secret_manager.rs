@@ -289,12 +289,11 @@ pub async fn resolve_secret(
         .build()
         .map_err(|_| SecretManagerError::ProviderUnavailable)?;
     match manager {
-        "aws-secrets-manager" => tokio::time::timeout(
-            std::time::Duration::from_secs(15),
-            resolve_aws(reference),
-        )
-        .await
-        .map_err(|_| SecretManagerError::ProviderUnavailable)?,
+        "aws-secrets-manager" => {
+            tokio::time::timeout(std::time::Duration::from_secs(15), resolve_aws(reference))
+                .await
+                .map_err(|_| SecretManagerError::ProviderUnavailable)?
+        }
         "google-secret-manager" => resolve_google(&client, reference).await,
         "azure-key-vault" => resolve_azure(&client, reference).await,
         "hashicorp-vault" => resolve_vault(&client, reference).await,

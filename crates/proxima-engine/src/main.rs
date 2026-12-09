@@ -742,8 +742,14 @@ async fn attest_pending_aws_identity_bindings(
     let pending_bindings: Vec<&serde_json::Value> = bindings
         .iter()
         .filter(|binding| {
-            binding.get("provider_key").and_then(serde_json::Value::as_str) == Some("aws-iam")
-                && binding.get("verification_status").and_then(serde_json::Value::as_str) == Some("pending")
+            binding
+                .get("provider_key")
+                .and_then(serde_json::Value::as_str)
+                == Some("aws-iam")
+                && binding
+                    .get("verification_status")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("pending")
         })
         .collect();
     if pending_bindings.is_empty() {
@@ -752,7 +758,9 @@ async fn attest_pending_aws_identity_bindings(
     let actual_principal = match timeout(
         std::time::Duration::from_secs(5),
         proxima_engine::workload_identity::current_aws_runtime_principal(),
-    ).await {
+    )
+    .await
+    {
         Ok(Ok(principal)) => principal,
         _ => {
             tracing::debug!("AWS STS runtime identity is unavailable on this Engine node; pending AWS bindings remain disabled");

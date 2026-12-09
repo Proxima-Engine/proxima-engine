@@ -328,7 +328,8 @@ pub fn aws_runtime_principal_matches(expected_role_arn: &str, actual_principal_a
     let Some((expected_account, expected_role)) = parse_iam_role_arn(expected_role_arn) else {
         return false;
     };
-    let Some((actual_account, actual_role)) = parse_sts_assumed_role_arn(actual_principal_arn) else {
+    let Some((actual_account, actual_role)) = parse_sts_assumed_role_arn(actual_principal_arn)
+    else {
         return false;
     };
     expected_account == actual_account && expected_role == actual_role
@@ -337,11 +338,9 @@ pub fn aws_runtime_principal_matches(expected_role_arn: &str, actual_principal_a
 pub async fn verify_aws_runtime_principal(
     expected_role_arn: &str,
 ) -> Result<String, WorkloadIdentityError> {
-    parse_iam_role_arn(expected_role_arn).ok_or(
-        WorkloadIdentityError::InvalidConfiguration(
-            "expected AWS principal must be an IAM role ARN",
-        ),
-    )?;
+    parse_iam_role_arn(expected_role_arn).ok_or(WorkloadIdentityError::InvalidConfiguration(
+        "expected AWS principal must be an IAM role ARN",
+    ))?;
     let actual = current_aws_runtime_principal().await?;
     if !aws_runtime_principal_matches(expected_role_arn, &actual) {
         return Err(WorkloadIdentityError::SubjectMismatch);
@@ -715,9 +714,11 @@ impl WorkloadIdentityRegistry {
                         verify_aws_runtime_principal(role_arn),
                     )
                     .await
-                    .map_err(|_| WorkloadIdentityError::ProviderUnavailable(
-                        "AWS STS identity verification timed out".to_owned(),
-                    ))??;
+                    .map_err(|_| {
+                        WorkloadIdentityError::ProviderUnavailable(
+                            "AWS STS identity verification timed out".to_owned(),
+                        )
+                    })??;
                     self.aws_role_cache
                         .lock()
                         .await
@@ -738,8 +739,7 @@ impl WorkloadIdentityRegistry {
 mod tests {
     use super::{
         aws_runtime_principal_matches, parse_iam_role_arn, parse_sts_assumed_role_arn,
-        provider_endpoints, validate_claims,
-        WorkloadIdentityError, WorkloadIdentityProvider,
+        provider_endpoints, validate_claims, WorkloadIdentityError, WorkloadIdentityProvider,
     };
     use serde_json::json;
 
