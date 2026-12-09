@@ -48,6 +48,26 @@ After native MongoDB SCRAM-SHA-256 authentication completes, the client must iss
 
 Omit `providerToken` only for AWS IAM runtime identity. The gateway consumes this command locally and does not forward its binding ID or provider token to MongoDB. The authenticated gateway principal selects the Agata tenant; the Cloud binding must authorize that same tenant. When `PROXIMA_WORKLOAD_IDENTITY_REQUIRED=true`, MongoDB data commands are rejected until this admission succeeds. Each subsequent data command reloads the signed snapshot and checks that the binding remains active for the principal's tenant; a missing, stale or revoked binding closes the session.
 
+## MongoDB admission
+
+After native MongoDB SCRAM-SHA-256 authentication completes, issue a Proxima-only command on the `admin` database:
+
+```javascript
+{ proximaWorkloadIdentity: 1, bindingId: "<cloud-binding-uuid>", providerToken: "<provider-issued-token>", $db: "admin" }
+```
+
+Omit `providerToken` only for AWS IAM runtime identity. The gateway consumes this command locally and never forwards its binding ID or provider token to MongoDB. When `PROXIMA_WORKLOAD_IDENTITY_REQUIRED=true`, MongoDB data commands are denied until admission succeeds. Each later data command reloads the signed snapshot and verifies that the binding remains active for the authenticated principal's tenant; a missing, stale or revoked binding closes the session.
+
+## MySQL and MariaDB admission
+
+After native MySQL/MariaDB password authentication succeeds, send this Proxima-only query before application queries or prepared statements:
+
+```sql
+PROXIMA WORKLOAD IDENTITY <cloud-binding-uuid> [provider-issued-token]
+```
+
+Omit the token only for AWS IAM runtime identity. The gateway consumes the statement locally and never forwards it to the database. The tenant is taken from the authenticated gateway principal, not from client-supplied SQL. When `PROXIMA_WORKLOAD_IDENTITY_REQUIRED=true`, normal queries, prepared statements and execution are denied until admission succeeds. The signed snapshot is checked again before each query and prepared-statement operation; stale or revoked bindings fail closed.
+
 ## Provider behavior
 
 ### Google Cloud
