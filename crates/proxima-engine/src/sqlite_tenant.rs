@@ -12,6 +12,7 @@ pub enum SqliteTenantError {
     Io(io::Error),
     Sqlite(rusqlite::Error),
     UnsafePath,
+    Revoked,
 }
 impl std::fmt::Display for SqliteTenantError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -23,6 +24,7 @@ impl std::fmt::Display for SqliteTenantError {
                 f,
                 "SQLite tenant storage path is not a safe regular directory or file"
             ),
+            Self::Revoked => write!(f, "SQLite tenant identity has been revoked"),
         }
     }
 }
@@ -51,6 +53,10 @@ impl SqliteTenantDatabase {
         validate_tenant_id(tenant_id)?;
         fs::create_dir_all(root.as_ref())?;
         let root = fs::canonicalize(root.as_ref())?;
+        let revocation_marker = root.join("revoked").join(format!("{tenant_id}.revoked"));
+        if revocation_marker.exists() {
+            return Err(SqliteTenantError::Revoked);
+        }
         let tenant_dir = root.join(tenant_id);
         match fs::create_dir(&tenant_dir) {
             Ok(()) => set_private_dir_permissions(&tenant_dir)?,
@@ -236,6 +242,17 @@ mod tests {
         assert_eq!(bv, "B-only");
         assert_ne!(a.path(), b.path());
     }
+    #[test]
+    fn revoked_tenant_marker_blocks_new_database_opens() {
+        let root = tempdir().unwrap();
+        fs::create_dir_all(root.path().join("revoked")).unwrap();
+        fs::write(root.path().join("revoked/tenant-a.revoked"), b"revoked\\n").unwrap();
+        assert!(matches!(
+            SqliteTenantDatabase::open(root.path(), "tenant-a"),
+            Err(SqliteTenantError::Revoked)
+        ));
+    }
+
     #[test]
     fn rejects_traversal_and_invalid_ids() {
         for id in ["", "../escape", "a/b", ".", "tenant with spaces"] {
