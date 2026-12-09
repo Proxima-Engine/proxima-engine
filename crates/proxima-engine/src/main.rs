@@ -931,6 +931,11 @@ async fn pull_and_stage_database_config_once(
             return Err(error.into());
         }
     }
+    // The authenticated bundle is authoritative. Old binding tombstones are
+    // cleared only after removed sessions have already received cancellation.
+    workload_session_registry
+        .apply_revocation_snapshot(std::iter::empty::<String>())
+        .await;
 
     let mut derive = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     derive.update(format!("proxima-node-config-envelope-key-v1\n{node_id}").as_bytes());
