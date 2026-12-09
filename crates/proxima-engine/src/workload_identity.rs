@@ -398,6 +398,9 @@ pub struct WorkloadIdentityBinding {
     pub principal_arn: Option<String>,
     pub issuer: Option<String>,
     pub audience: Option<String>,
+    /// External identity-provider directory tenant; distinct from Agata's tenant_id.
+    #[serde(default)]
+    pub provider_tenant_id: Option<String>,
     #[serde(default = "default_verified_status")]
     pub verification_status: String,
     pub secret_manager: Option<String>,
@@ -467,6 +470,7 @@ impl WorkloadIdentityRegistry {
                     if binding.issuer.as_deref().is_none_or(str::is_empty)
                         || binding.subject.as_deref().is_none_or(str::is_empty)
                         || binding.audience.as_deref().is_none_or(str::is_empty)
+                        || binding.provider_tenant_id.as_deref().is_none_or(|id| uuid::Uuid::parse_str(id).is_err())
                     {
                         return Err(WorkloadIdentityError::InvalidConfiguration(
                             "incomplete Microsoft Entra workload identity binding",
@@ -675,7 +679,10 @@ impl WorkloadIdentityRegistry {
                 }
             }
             "microsoft-entra" => {
-                let tenant = binding.tenant_id.clone();
+                // The Entra directory tenant is not the Agata tenant UUID.
+                let tenant = binding.provider_tenant_id.clone().ok_or(
+                    WorkloadIdentityError::InvalidConfiguration("Entra directory tenant ID is missing"),
+                )?;
                 let expected = WorkloadIdentityExpectation {
                     provider: WorkloadIdentityProvider::MicrosoftEntra { tenant_id: tenant },
                     audience: binding.audience.clone().ok_or(
@@ -1002,6 +1009,37 @@ mod registry_tests {
         assert_eq!(expired, vec![id.to_owned()]);
         assert!(registry.bindings.read().unwrap().is_empty());
         assert!(registry.ensure_fresh().is_err());
+    }
+
+    #[test]
+    fn entra_binding_keeps_directory_tenant_separate_from_agata_tenant() {
+        let registry = WorkloadIdentityRegistry::default();
+        let binding_id = "00000000-0000-4000-8000-000000000011";
+        let agata_tenant = "00000000-0000-4000-8000-000000000012";
+        let directory_tenant = "00000000-0000-4000-8000-000000000013";
+        let bundle = json!({"workload_identity_bindings":[{
+            "binding_id":binding_id,"provider_key":"microsoft-entra","tenant_id":agata_tenant,
+            "provider_tenant_id":directory_tenant,"subject":"00000000-0000-4000-8000-000000000014",
+            "principal_arn":null,"issuer":format!("https://login.microsoftonline.com/{directory_tenant}/v2.0"),
+            "audience":"api://proxima-runtime","verification_status":"verified"
+        }]});
+        registry.replace_from_signed_bundle(&bundle).unwrap();
+        let current = registry.bindings.read().unwrap();
+        assert_eq!(current[0].tenant_id, agata_tenant);
+        assert_eq!(current[0].provider_tenant_id.as_deref(), Some(directory_tenant));
+    }
+
+    #[test]
+    fn entra_binding_without_directory_tenant_is_rejected() {
+        let registry = WorkloadIdentityRegistry::default();
+        let bundle = json!({"workload_identity_bindings":[{
+            "binding_id":"00000000-0000-4000-8000-000000000021","provider_key":"microsoft-entra",
+            "tenant_id":"00000000-0000-4000-8000-000000000022",
+            "subject":"00000000-0000-4000-8000-000000000023","principal_arn":null,
+            "issuer":"https://login.microsoftonline.com/00000000-0000-4000-8000-000000000024/v2.0",
+            "audience":"api://proxima-runtime","verification_status":"verified"
+        }]});
+        assert!(matches!(registry.replace_from_signed_bundle(&bundle),Err(WorkloadIdentityError::InvalidConfiguration(_))));
     }
 
     #[tokio::test]
