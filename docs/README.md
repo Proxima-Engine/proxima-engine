@@ -70,6 +70,10 @@ Use this index to go directly to the task you need to complete.
 - [Container deployment](DEPLOYMENT.md)
 - [Kubernetes gateway chart](../deploy/kubernetes/helm/proxima-gateways/README.md)
 
+
+
+The [Tenant isolation guide](TENANT_ISOLATION.md) includes the formal identity/session invariants and the Cloud-managed signed tenant-token revocation protocol, including its bounded authorization lease, fail-closed behavior, Fleet acknowledgement state and provider-specific scope.
+
 ## Project resources
 
 - [Agata Proxima](https://agataproxima.com)

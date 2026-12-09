@@ -166,3 +166,47 @@ The same test runs in the repository's GitHub Actions workflow. The earlier loca
 - Repeat positive and negative tests after changing roles, grants, policies, drivers, proxy settings, or pool configuration.
 
 See [Security](SECURITY.md), [Deployment](DEPLOYMENT.md), and [Verification](VERIFICATION.md).
+
+
+## Formal identity, tenant-binding and session invariants
+
+The Engine security model treats authenticated identity, organization membership, tenant assignment and physical database sessions as separate authorization facts. A session is admitted only after the caller's signed tenant context is verified and the tenant is assigned to the Engine's trusted configuration. A tenant identity change must not inherit an already-open physical session; close the old session and establish a new tenant-bound connection. Revocation, expiry and identity clearing invalidate the authorization context rather than allowing a previously authenticated connection to continue under stale identity.
+
+The executable reference model in the managed Agata Proxima repository explores a bounded state space for these transitions and checks the stated invariants. It is a repeatable finite-state reference model, not a theorem-prover proof of all production code, all concurrency schedules or every database provider. Provider-specific integration and adversarial tests remain the evidence for the actual runtime boundary.
+
+## Cloud-managed tenant-token revocation and session freshness
+
+For enrolled Engine nodes using the matching Agata Proxima Cloud runtime, the Cloud Control Plane is the durable authority for issued PostgreSQL tenant-token fingerprints and revocation records. The Engine computes a SHA-256 fingerprint of the exact signed token; the raw token is not stored in the revocation ledger. Token issuance fails closed if its fingerprint cannot be persisted. Credential rotation revokes prior unexpired tokens before a replacement credential is returned.
+
+An organization owner or administrator can revoke the tenant's previously issued, unexpired tokens through the authenticated Cloud API. The operation is organization-scoped, CSRF-protected, role-checked and audited. The API response means that the Cloud revocation record was committed; it does not mean every disconnected node has already acknowledged it.
+
+### Signed node synchronization
+
+Enrolled nodes authenticate snapshot requests with their enrolled 32-byte HMAC-SHA256 node key. The Control Plane resolves the organization from the enrolled node record, validates node eligibility, heartbeat freshness, request timestamp and a replay-protected nonce, then returns a signed, sorted snapshot of active revoked-token fingerprints. The Engine verifies the node and organization bindings, timestamp, nonce, fingerprint format, response signature and snapshot digest before applying the snapshot.
+
+After applying a snapshot, the Engine sends a signed acknowledgement containing the snapshot timestamp, digest and revoked-token count. The Control Plane accepts it only when it matches the latest snapshot issued to that node, and persists the per-node acknowledgement. Fleet status distinguishes an acknowledged fresh snapshot from a pending acknowledgement, a stale snapshot and a node that has not yet acknowledged any snapshot. A healthy process heartbeat alone is not evidence of revocation synchronization.
+
+### Bounded freshness and fail-closed behavior
+
+The enrolled PostgreSQL tenant-token path uses these controls:
+
+| Control | Value | Security meaning |
+|---|---:|---|
+| Snapshot polling cadence | 5 seconds | Normal interval between attempts to retrieve current revocation state |
+| Authorization lease | 20 seconds | Maximum age of a verified snapshot that may authorize tenant sessions |
+| Freshness watchdog | 1 second | Runtime cadence for checking and enforcing lease expiry |
+| Snapshot/acknowledgement HTTP timeout | 8 seconds | Maximum duration of an individual HTTP operation |
+
+The lease clock is anchored to the start of the signed snapshot request. Response latency cannot extend the authorization window: a response arriving after the lease is discarded. Before the first valid snapshot, enrolled tenant-session admission is denied. If the Control Plane becomes unreachable, the last verified snapshot is usable only until its lease expires. On expiry, the Engine denies new PostgreSQL tenant sessions and cancels all active registered PostgreSQL tenant sessions. Admission resumes only after a new snapshot is verified and applied.
+
+The five-second polling cadence is not a remote-revocation guarantee. The security bound is the 20-second authorization lease measured from the start of the last accepted pull request, plus runtime scheduling delay. The one-second watchdog is a check cadence, not a hard real-time scheduling guarantee. No distributed system can deliver a new remote revocation to a disconnected node at the instant it is committed; the lease prevents that disconnection from preserving tenant authorization indefinitely.
+
+### Provider scope
+
+The signed token-fingerprint protocol above applies to the PostgreSQL tenant-token authentication and relay path. It does not revoke arbitrary credentials directly inside every database product. MySQL, MariaDB, CockroachDB, MongoDB, Redis, SQL Server, SQLite, Oracle, DynamoDB, Cassandra and Elasticsearch/OpenSearch continue to use their provider-specific identity, tenant-binding, privilege and revocation controls. Do not interpret the PostgreSQL token ledger as universal native-credential revocation.
+
+### Metrics and operational evidence
+
+The enrolled Engine's Prometheus endpoint exposes snapshot application and acknowledgement counters, lease-expiration count, last-success timestamp, snapshot age, snapshot-present and snapshot-fresh gauges. Cloud Fleet reports the latest issued and acknowledged snapshot metadata separately. An acknowledgement is an authenticated statement from the enrolled Engine process that it applied the snapshot; it is not independent remote attestation of the host or proof against a compromised Engine binary.
+
+For deployment, keep node identity and signing keys in protected secret storage, use HTTPS outside explicit loopback development, restrict the metrics listener to trusted monitoring, and verify the enrolled node's snapshot freshness and acknowledgement state as part of operations. The exact Cloud API contract and managed runtime release must be kept version-compatible.
