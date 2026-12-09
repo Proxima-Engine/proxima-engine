@@ -710,6 +710,79 @@ fn validate_assignment_runtime_cardinality(
     Ok(())
 }
 
+
+async fn attest_pending_aws_identity_bindings(
+    client: &reqwest::Client,
+    heartbeat_url: &str,
+    node_id: &str,
+    organization_id: &str,
+    signing_key: &[u8],
+    bundle: &serde_json::Value,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let Some(bindings) = bundle.get("workload_identity_bindings").and_then(serde_json::Value::as_array) else {
+        return Ok(());
+    };
+    let attest_url = std::env::var("PROXIMA_NODE_IDENTITY_PROVIDER_ATTEST_URL")
+        .unwrap_or_else(|_| heartbeat_url.replace(
+            "/api/v1/nodes/heartbeat",
+            "/api/v1/nodes/identity-providers/attest",
+        ));
+    if !attest_url.contains("/api/v1/nodes/identity-providers/attest")
+        || !attestation_ingest_url_allowed(&attest_url, false)
+    {
+        return Err("AWS identity attestation endpoint must use HTTPS (or loopback for local development)".into());
+    }
+    let node_uuid = uuid::Uuid::parse_str(node_id)?;
+    let organization_uuid = uuid::Uuid::parse_str(organization_id)?;
+    for binding in bindings {
+        if binding.get("provider_key").and_then(serde_json::Value::as_str) != Some("aws-iam")
+            || binding.get("verification_status").and_then(serde_json::Value::as_str) != Some("pending")
+        {
+            continue;
+        }
+        let Some(binding_id) = binding.get("binding_id").and_then(serde_json::Value::as_str) else { continue; };
+        let Some(principal_arn) = binding.get("principal_arn").and_then(serde_json::Value::as_str) else { continue; };
+        if uuid::Uuid::parse_str(binding_id).is_err() || principal_arn.len() > 512 {
+            continue;
+        }
+        // A role mismatch is an expected outcome when a node sees pending
+        // bindings belonging to another runtime identity. It must not block
+        // ordinary database configuration reconciliation.
+        if proxima_engine::workload_identity::verify_aws_runtime_principal(principal_arn).await.is_err() {
+            continue;
+        }
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+        let nonce = uuid::Uuid::new_v4();
+        let canonical = format!(
+            "proxima-node-identity-provider-attest-v1\n{}\n{}\n{}\n{}\n{}\n{}",
+            node_uuid, organization_uuid, binding_id, timestamp, nonce, principal_arn
+        );
+        let mut mac = hmac::Hmac::<Sha256>::new_from_slice(signing_key)?;
+        mac.update(canonical.as_bytes());
+        let signature = hex::encode(mac.finalize().into_bytes());
+        match client.post(&attest_url).json(&serde_json::json!({
+            "node_id":node_uuid,
+            "binding_id":binding_id,
+            "timestamp":timestamp,
+            "nonce":nonce,
+            "principal_arn":principal_arn,
+            "signature":signature
+        })).send().await {
+            Ok(response) if response.status().is_success() => {
+                info!(binding_id, "AWS workload identity binding verified by enrolled Engine STS attestation");
+            }
+            Ok(response) => {
+                tracing::warn!(binding_id, status=%response.status(), "Cloud rejected AWS workload identity attestation");
+            }
+            Err(error) => {
+                tracing::warn!(binding_id, %error, "AWS workload identity attestation delivery failed");
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn pull_and_stage_database_config_once(
     mysql_runtime: &MysqlRuntime,
     mongo_runtime: &MongoRuntime,
@@ -793,6 +866,9 @@ async fn pull_and_stage_database_config_once(
     let mut verify = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     verify.update(format!("proxima-node-config-bundle-v1\n{bundle_bytes}").as_bytes());
     verify.verify_slice(&hex::decode(bundle_signature)?)?;
+    attest_pending_aws_identity_bindings(
+        &client, &heartbeat_url, &node_id, &organization_id, &signing_key, &bundle,
+    ).await?;
 
     let mut derive = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     derive.update(format!("proxima-node-config-envelope-key-v1\n{node_id}").as_bytes());
