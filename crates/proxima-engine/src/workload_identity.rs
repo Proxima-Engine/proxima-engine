@@ -11,7 +11,9 @@ use aws_sdk_sts::Client as StsClient;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ring::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use reqwest::Client;
+use serde::Deserialize;
 use serde_json::Value;
+use std::sync::{Arc, RwLock};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkloadIdentityProvider {
@@ -254,6 +256,138 @@ fn parse_sts_assumed_role_arn(arn: &str) -> Option<(&str, &str)> {
     let role = role_session.rsplit_once('/')?.0;
     if role.is_empty() || role.contains('*') { return None; }
     Some((parts[4], role))
+}
+
+
+/// A provider binding copied only from the authenticated, signed Cloud node bundle.
+/// It is an authorization record, not user-supplied tenant metadata.
+#[derive(Clone, Debug, Deserialize)]
+pub struct WorkloadIdentityBinding {
+    pub binding_id: String,
+    pub provider_key: String,
+    pub tenant_id: String,
+    pub subject: Option<String>,
+    pub principal_arn: Option<String>,
+    pub issuer: Option<String>,
+    pub audience: Option<String>,
+}
+
+#[derive(Clone, Default)]
+pub struct WorkloadIdentityRegistry {
+    bindings: Arc<RwLock<Vec<WorkloadIdentityBinding>>>,
+}
+
+impl WorkloadIdentityRegistry {
+    /// Atomically replace the active binding set after the caller has verified
+    /// the Cloud bundle HMAC and node/organization identity.
+    pub fn replace_from_signed_bundle(&self, bundle: &Value) -> Result<(), WorkloadIdentityError> {
+        let records = bundle.get("workload_identity_bindings")
+            .and_then(Value::as_array)
+            .ok_or(WorkloadIdentityError::InvalidConfiguration("signed bundle has no workload identity binding list"))?;
+        if records.len() > 10_000 {
+            return Err(WorkloadIdentityError::InvalidConfiguration("too many workload identity bindings"));
+        }
+        let mut parsed = Vec::with_capacity(records.len());
+        let mut ids = std::collections::HashSet::new();
+        for record in records {
+            let binding: WorkloadIdentityBinding = serde_json::from_value(record.clone())
+                .map_err(|_| WorkloadIdentityError::InvalidConfiguration("malformed workload identity binding"))?;
+            if uuid::Uuid::parse_str(&binding.binding_id).is_err()
+                || uuid::Uuid::parse_str(&binding.tenant_id).is_err()
+                || !ids.insert(binding.binding_id.clone())
+            {
+                return Err(WorkloadIdentityError::InvalidConfiguration("invalid or duplicate workload identity binding identifier"));
+            }
+            match binding.provider_key.as_str() {
+                "google-cloud" => {
+                    if binding.issuer.as_deref() != Some("https://accounts.google.com")
+                        || binding.subject.as_deref().is_none_or(str::is_empty)
+                        || binding.audience.as_deref().is_none_or(str::is_empty)
+                    {
+                        return Err(WorkloadIdentityError::InvalidConfiguration("incomplete Google Cloud workload identity binding"));
+                    }
+                }
+                "microsoft-entra" => {
+                    if binding.issuer.as_deref().is_none_or(str::is_empty)
+                        || binding.subject.as_deref().is_none_or(str::is_empty)
+                        || binding.audience.as_deref().is_none_or(str::is_empty)
+                    {
+                        return Err(WorkloadIdentityError::InvalidConfiguration("incomplete Microsoft Entra workload identity binding"));
+                    }
+                }
+                "aws-iam" => {
+                    if binding.principal_arn.as_deref().and_then(parse_iam_role_arn).is_none() {
+                        return Err(WorkloadIdentityError::InvalidConfiguration("invalid AWS IAM workload identity role"));
+                    }
+                }
+                _ => return Err(WorkloadIdentityError::InvalidConfiguration("unsupported workload identity provider in signed bundle")),
+            }
+            parsed.push(binding);
+        }
+        let mut current = self.bindings.write()
+            .map_err(|_| WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable"))?;
+        *current = parsed;
+        Ok(())
+    }
+
+    /// Resolve a requested binding ID against the signed Cloud registry and
+    /// prove the caller's external identity before tenant-token authorization.
+    pub async fn authorize(
+        &self,
+        binding_id: &str,
+        token: Option<&str>,
+        client: &Client,
+    ) -> Result<String, WorkloadIdentityError> {
+        let binding = {
+            let current = self.bindings.read()
+                .map_err(|_| WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable"))?;
+            current.iter().find(|item| item.binding_id == binding_id).cloned()
+                .ok_or(WorkloadIdentityError::InvalidToken)?
+        };
+        match binding.provider_key.as_str() {
+            "google-cloud" => {
+                let expected = WorkloadIdentityExpectation {
+                    provider: WorkloadIdentityProvider::GoogleCloud,
+                    audience: binding.audience.clone().ok_or(WorkloadIdentityError::InvalidConfiguration("Google audience is missing"))?,
+                    subject: binding.subject.clone().ok_or(WorkloadIdentityError::InvalidConfiguration("Google subject is missing"))?,
+                };
+                let verified = verify_oidc_workload_token(
+                    client,
+                    token.ok_or(WorkloadIdentityError::InvalidToken)?,
+                    &expected,
+                ).await?;
+                if binding.issuer.as_deref() != Some(verified.issuer.as_str()) {
+                    return Err(WorkloadIdentityError::InvalidToken);
+                }
+            }
+            "microsoft-entra" => {
+                let tenant = binding.tenant_id.clone();
+                let expected = WorkloadIdentityExpectation {
+                    provider: WorkloadIdentityProvider::MicrosoftEntra { tenant_id: tenant },
+                    audience: binding.audience.clone().ok_or(WorkloadIdentityError::InvalidConfiguration("Entra audience is missing"))?,
+                    subject: binding.subject.clone().ok_or(WorkloadIdentityError::InvalidConfiguration("Entra subject is missing"))?,
+                };
+                let verified = verify_oidc_workload_token(
+                    client,
+                    token.ok_or(WorkloadIdentityError::InvalidToken)?,
+                    &expected,
+                ).await?;
+                if binding.issuer.as_deref() != Some(verified.issuer.as_str()) {
+                    return Err(WorkloadIdentityError::InvalidToken);
+                }
+            }
+            "aws-iam" => {
+                if token.is_some() {
+                    return Err(WorkloadIdentityError::InvalidToken);
+                }
+                verify_aws_runtime_principal(
+                    binding.principal_arn.as_deref().ok_or(WorkloadIdentityError::InvalidConfiguration("AWS role ARN is missing"))?,
+                ).await?;
+            }
+            _ => return Err(WorkloadIdentityError::InvalidConfiguration("unsupported workload identity provider")),
+        }
+        Ok(binding.tenant_id)
+    }
 }
 
 #[cfg(test)]
