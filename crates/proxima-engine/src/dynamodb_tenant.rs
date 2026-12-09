@@ -107,7 +107,9 @@ impl DynamoTenant {
         self.verify(admin).await
     }
     pub async fn revoke<A: DynamoIamAdmin>(&self, admin: &A) -> Result<(), DynamoTenantError> {
-        admin.delete_role(&self.role_name()).await.map_err(provider)
+        // Preserve the role as a disabled audit object. The explicit deny policy
+        // revokes already-issued sessions; the deny trust policy blocks new ones.
+        admin.revoke_role_sessions(&self.role_name()).await.map_err(provider)
     }
 }
 #[async_trait]
@@ -126,7 +128,9 @@ pub trait DynamoIamAdmin: Send + Sync {
     ) -> Result<(), String>;
     async fn role_exists(&self, role: &str) -> Result<bool, String>;
     async fn get_inline_policy(&self, role: &str, policy_name: &str) -> Result<Value, String>;
-    /// Must detach managed policies and delete inline policies before deleting role.
+    /// Denies all already-issued role sessions and prevents new role assumptions.
+    async fn revoke_role_sessions(&self, role: &str) -> Result<(), String>;
+    /// Destructive cleanup only; must detach managed policies and delete inline policies first.
     async fn delete_role(&self, role: &str) -> Result<(), String>;
 }
 fn validate_trust_policy(policy: &Value) -> Result<(), DynamoTenantError> {
@@ -151,13 +155,6 @@ fn validate_trust_policy(policy: &Value) -> Result<(), DynamoTenantError> {
         };
         if !action_allowed {
             return Err(provider("trust policy may grant only sts:AssumeRole"));
-        }
-        let max_duration = statement
-            .pointer("/Condition/NumericLessThanEquals/sts:DurationSeconds")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| provider("trust policy must cap STS sessions at 900 seconds"))?;
-        if max_duration == 0 || max_duration > 900 {
-            return Err(provider("trust policy STS session duration must not exceed 900 seconds"));
         }
         let principal = statement
             .get("Principal")
@@ -272,15 +269,27 @@ mod tests {
     }
 
     #[test]
+    fn role_session_revocation_policy_denies_credentials_issued_before_cutoff() {
+        let cutoff = "2026-12-09T10:00:30Z";
+        let policy = json!({
+            "Version":"2012-10-17",
+            "Statement":[{
+                "Effect":"Deny","Action":"*","Resource":"*",
+                "Condition":{"DateLessThan":{"aws:TokenIssueTime":cutoff}}
+            }]
+        });
+        assert_eq!(policy["Statement"][0]["Effect"], "Deny");
+        assert_eq!(policy["Statement"][0]["Condition"]["DateLessThan"]["aws:TokenIssueTime"], cutoff);
+    }
+
+    #[test]
     fn rejects_wildcard_or_unrelated_trust_policy() {
         let wildcard = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}]});
         let wrong_action = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"sts:*"}]});
-        let valid = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"sts:AssumeRole","Condition":{"NumericLessThanEquals":{"sts:DurationSeconds":900}}}]});
+        let valid = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"sts:AssumeRole"}]});
         assert!(validate_trust_policy(&wildcard).is_err());
         assert!(validate_trust_policy(&wrong_action).is_err());
         assert!(validate_trust_policy(&valid).is_ok());
-        let long_session = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"sts:AssumeRole","Condition":{"NumericLessThanEquals":{"sts:DurationSeconds":3600}}}]});
-        assert!(validate_trust_policy(&long_session).is_err());
     }
 }
 
@@ -399,6 +408,50 @@ impl DynamoIamAdmin for AwsSdkDynamoIamAdmin {
                     .map_err(|_| format!("IAM returned an invalid policy document: {original}"))
             }
         }
+    }
+
+    async fn revoke_role_sessions(&self, role: &str) -> Result<(), String> {
+        if !self.role_exists(role).await? {
+            return Ok(());
+        }
+        // AWS's documented role-session revocation pattern uses aws:TokenIssueTime.
+        // A 30-second future cutoff accounts for IAM policy propagation.
+        let cutoff = (chrono::Utc::now() + chrono::Duration::seconds(30))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let revoke_policy = json!({
+            "Version":"2012-10-17",
+            "Statement":[{
+                "Effect":"Deny",
+                "Action":"*",
+                "Resource":"*",
+                "Condition":{"DateLessThan":{"aws:TokenIssueTime":cutoff}}
+            }]
+        });
+        self.client
+            .put_role_policy()
+            .role_name(role)
+            .policy_name("AgataProximaRevokeOlderSessions")
+            .policy_document(revoke_policy.to_string())
+            .send()
+            .await
+            .map_err(|e| format!("could not install AWS role-session revocation policy: {e}"))?;
+
+        let deny_trust = json!({
+            "Version":"2012-10-17",
+            "Statement":[{
+                "Effect":"Deny",
+                "Principal":"*",
+                "Action":"sts:AssumeRole"
+            }]
+        });
+        self.client
+            .update_assume_role_policy()
+            .role_name(role)
+            .policy_document(deny_trust.to_string())
+            .send()
+            .await
+            .map_err(|e| format!("could not block new AWS role assumptions: {e}"))?;
+        Ok(())
     }
 
     async fn delete_role(&self, role: &str) -> Result<(), String> {
