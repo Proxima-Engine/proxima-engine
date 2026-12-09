@@ -61,7 +61,7 @@ impl DynamoTenant {
         validate_trust_policy(&trust_policy)?;
         let role = self.role_name();
         admin
-            .create_or_update_role(&role, trust_policy, 900)
+            .create_or_update_role(&role, trust_policy, 3600)
             .await
             .map_err(provider)?;
         admin
@@ -151,6 +151,13 @@ fn validate_trust_policy(policy: &Value) -> Result<(), DynamoTenantError> {
         };
         if !action_allowed {
             return Err(provider("trust policy may grant only sts:AssumeRole"));
+        }
+        let max_duration = statement
+            .pointer("/Condition/NumericLessThanEquals/sts:DurationSeconds")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| provider("trust policy must cap STS sessions at 900 seconds"))?;
+        if max_duration == 0 || max_duration > 900 {
+            return Err(provider("trust policy STS session duration must not exceed 900 seconds"));
         }
         let principal = statement
             .get("Principal")
@@ -268,10 +275,12 @@ mod tests {
     fn rejects_wildcard_or_unrelated_trust_policy() {
         let wildcard = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"}]});
         let wrong_action = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"sts:*"}]});
-        let valid = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"sts:AssumeRole"}]});
+        let valid = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"sts:AssumeRole","Condition":{"NumericLessThanEquals":{"sts:DurationSeconds":900}}}]});
         assert!(validate_trust_policy(&wildcard).is_err());
         assert!(validate_trust_policy(&wrong_action).is_err());
         assert!(validate_trust_policy(&valid).is_ok());
+        let long_session = json!({"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"sts:AssumeRole","Condition":{"NumericLessThanEquals":{"sts:DurationSeconds":3600}}}]});
+        assert!(validate_trust_policy(&long_session).is_err());
     }
 }
 
