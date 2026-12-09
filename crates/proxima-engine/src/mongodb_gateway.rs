@@ -1074,7 +1074,7 @@ fn mongo_workload_binding_active(binding_id: &str, tenant_id: &str) -> bool {
     };
     let registry = crate::workload_identity::WorkloadIdentityRegistry::default();
     registry.replace_from_verified_snapshot(&snapshot).is_ok()
-        && registry.binding_is_active_for_tenant(binding_id, tenant_id)
+        && registry.binding_is_active_for_tenant(binding_id, tenant_id).is_ok_and(|active| active)
 }
 
 async fn send_command_error(
