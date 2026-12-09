@@ -23,11 +23,17 @@ impl std::fmt::Display for SecretManagerError {
 }
 impl std::error::Error for SecretManagerError {}
 
-pub struct SecretValue(Zeroizing<Vec<u8>>);
+pub struct SecretValue {
+    bytes: Zeroizing<Vec<u8>>,
+    version: Option<String>,
+}
 
 impl SecretValue {
-    pub fn new(value: Vec<u8>) -> Self { Self(Zeroizing::new(value)) }
-    pub fn expose(&self) -> &[u8] { self.0.as_slice() }
+    pub fn new(value: Vec<u8>, version: Option<String>) -> Self {
+        Self { bytes: Zeroizing::new(value), version }
+    }
+    pub fn expose(&self) -> &[u8] { self.bytes.as_slice() }
+    pub fn version(&self) -> Option<&str> { self.version.as_deref() }
 }
 
 const MAX_SECRET_BYTES: usize = 1024 * 1024;
@@ -97,12 +103,12 @@ async fn resolve_aws(reference: &str) -> Result<SecretValue, SecretManagerError>
         .map_err(|_| SecretManagerError::ProviderUnavailable)?;
     if let Some(value) = result.secret_string() {
         if value.len() > MAX_SECRET_BYTES { return Err(SecretManagerError::InvalidProviderResponse); }
-        return Ok(SecretValue::new(value.as_bytes().to_vec()));
+        return Ok(SecretValue::new(value.as_bytes().to_vec(), result.version_id().map(str::to_owned)));
     }
     if let Some(value) = result.secret_binary() {
         let bytes = value.as_ref();
         if bytes.len() > MAX_SECRET_BYTES { return Err(SecretManagerError::InvalidProviderResponse); }
-        return Ok(SecretValue::new(bytes.to_vec()));
+        return Ok(SecretValue::new(bytes.to_vec(), result.version_id().map(str::to_owned)));
     }
     Err(SecretManagerError::SecretNotFound)
 }
@@ -120,7 +126,7 @@ async fn resolve_google(client: &Client, reference: &str) -> Result<SecretValue,
         .ok_or(SecretManagerError::InvalidProviderResponse)?;
     let decoded = STANDARD.decode(encoded).map_err(|_| SecretManagerError::InvalidProviderResponse)?;
     if decoded.len() > MAX_SECRET_BYTES { return Err(SecretManagerError::InvalidProviderResponse); }
-    Ok(SecretValue::new(decoded))
+    Ok(SecretValue::new(decoded, body.get("name").and_then(Value::as_str).map(str::to_owned)))
 }
 
 async fn resolve_azure(client: &Client, reference: &str) -> Result<SecretValue, SecretManagerError> {
@@ -135,7 +141,7 @@ async fn resolve_azure(client: &Client, reference: &str) -> Result<SecretValue, 
     let value = body.get("value").and_then(Value::as_str)
         .ok_or(SecretManagerError::InvalidProviderResponse)?;
     if value.len() > MAX_SECRET_BYTES { return Err(SecretManagerError::InvalidProviderResponse); }
-    Ok(SecretValue::new(value.as_bytes().to_vec()))
+    Ok(SecretValue::new(value.as_bytes().to_vec(), body.get("id").and_then(Value::as_str).map(str::to_owned)))
 }
 
 async fn resolve_vault(client: &Client, reference: &str) -> Result<SecretValue, SecretManagerError> {
@@ -157,7 +163,7 @@ async fn resolve_vault(client: &Client, reference: &str) -> Result<SecretValue, 
     let value = body.pointer(&format!("/data/data/{}", field.replace('~', "~0").replace('/', "~1")))
         .and_then(Value::as_str).ok_or(SecretManagerError::SecretNotFound)?;
     if value.len() > MAX_SECRET_BYTES { return Err(SecretManagerError::InvalidProviderResponse); }
-    Ok(SecretValue::new(value.as_bytes().to_vec()))
+    Ok(SecretValue::new(value.as_bytes().to_vec(), body.pointer("/data/metadata/version").and_then(Value::as_u64).map(|version| version.to_string())))
 }
 
 /// Retrieve a secret using the host's native workload identity or Vault token.
