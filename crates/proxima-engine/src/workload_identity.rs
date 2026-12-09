@@ -328,6 +328,15 @@ impl WorkloadIdentityRegistry {
                 }
                 _ => return Err(WorkloadIdentityError::InvalidConfiguration("unsupported workload identity provider in signed bundle")),
             }
+            match (binding.secret_manager.as_deref(), binding.secret_reference.as_deref()) {
+                (None, None) => {}
+                (Some(manager), Some(reference))
+                    if matches!(manager, "aws-secrets-manager" | "google-secret-manager" | "azure-key-vault" | "hashicorp-vault")
+                        && !reference.trim().is_empty()
+                        && reference.len() <= 1024
+                        && !reference.chars().any(char::is_control) => {}
+                _ => return Err(WorkloadIdentityError::InvalidConfiguration("invalid workload identity secret-manager reference")),
+            }
             if binding.verification_status == "verified" {
                 parsed.push(binding);
             } else if binding.verification_status != "pending" || binding.provider_key != "aws-iam" {
