@@ -53,7 +53,8 @@ impl SqlServerTenant {
     /// This admission helper is separate from TDS transport: clients still need
     /// a protocol-supported identity carrier before the TDS gateway can admit it.
     pub async fn new_authorized(
-        tenant_id: &str,
+        agata_tenant_id: &str,
+        tenant_key: &str,
         password: &str,
         binding_id: &str,
         provider_token: Option<&str>,
@@ -61,10 +62,15 @@ impl SqlServerTenant {
         identity_client: &reqwest::Client,
     ) -> Result<Self, SqlServerTenantError> {
         registry
-            .authorize_for_tenant(binding_id, provider_token, tenant_id, identity_client)
+            .authorize_for_tenant(
+                binding_id,
+                provider_token,
+                agata_tenant_id,
+                identity_client,
+            )
             .await
             .map_err(|_| provider("Cloud workload identity admission failed"))?;
-        Self::new(tenant_id, password)
+        Self::new(tenant_key, password)
     }
 
     pub fn database(&self) -> &str {
