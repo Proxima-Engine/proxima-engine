@@ -41,6 +41,7 @@ Use this index to go directly to the task you need to complete.
 
 ## Architecture and security
 
+- [Workload identity verification](WORKLOAD_IDENTITY.md) — Google Cloud and Microsoft Entra OIDC token verification, AWS STS runtime identity and tenant-binding requirements.
 - [Multi-database architecture](ARCHITECTURE.md)
 - [Tenant isolation walkthrough](TENANT_ISOLATION.md)
 - [Tenant-isolation security model](TENANT_ISOLATION_SECURITY_MODEL.md)
