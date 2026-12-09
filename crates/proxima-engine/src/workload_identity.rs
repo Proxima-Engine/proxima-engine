@@ -90,6 +90,9 @@ fn decode_segment(segment: &str) -> Result<Vec<u8>, WorkloadIdentityError> {
 }
 
 fn verify_rs256_jwt(token: &str, jwks: &Value) -> Result<Value, WorkloadIdentityError> {
+    if token.len() > 32 * 1024 {
+        return Err(WorkloadIdentityError::InvalidToken);
+    }
     let mut segments = token.split('.');
     let encoded_header = segments.next().ok_or(WorkloadIdentityError::InvalidToken)?;
     let encoded_claims = segments.next().ok_or(WorkloadIdentityError::InvalidToken)?;
@@ -100,6 +103,11 @@ fn verify_rs256_jwt(token: &str, jwks: &Value) -> Result<Value, WorkloadIdentity
         .map_err(|_| WorkloadIdentityError::InvalidToken)?;
     if header.get("alg").and_then(Value::as_str) != Some("RS256") {
         return Err(WorkloadIdentityError::UnsupportedAlgorithm);
+    }
+    // This verifier does not implement critical JWT extensions or detached
+    // payloads. Reject them rather than silently ignoring altered semantics.
+    if header.get("crit").is_some() || header.get("b64") == Some(&Value::Bool(false)) {
+        return Err(WorkloadIdentityError::InvalidToken);
     }
     let kid = header.get("kid").and_then(Value::as_str).ok_or(WorkloadIdentityError::MissingKeyId)?;
     let keys = jwks.get("keys").and_then(Value::as_array).ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
@@ -139,8 +147,11 @@ fn validate_claims(
         .map_err(|_| WorkloadIdentityError::InvalidToken)?.as_secs() as i64;
     let expires = claims.get("exp").and_then(Value::as_i64).ok_or(WorkloadIdentityError::InvalidToken)?;
     if expires <= now { return Err(WorkloadIdentityError::InvalidToken); }
-    if claims.get("nbf").and_then(Value::as_i64).is_some_and(|not_before| not_before > now) {
-        return Err(WorkloadIdentityError::InvalidToken);
+    if let Some(not_before) = claims.get("nbf") {
+        let not_before = not_before.as_i64().ok_or(WorkloadIdentityError::InvalidToken)?;
+        if not_before > now {
+            return Err(WorkloadIdentityError::InvalidToken);
+        }
     }
     if claims.get("sub").and_then(Value::as_str).map_or(true, str::is_empty) {
         return Err(WorkloadIdentityError::InvalidToken);
@@ -225,9 +236,12 @@ fn parse_iam_role_arn(arn: &str) -> Option<(&str, &str)> {
     if parts.len() != 6 || parts[0] != "arn" || parts[1] != "aws" || parts[2] != "iam" || parts[4].len() != 12 {
         return None;
     }
-    let role_path = parts[5].strip_prefix("role/")?;
-    let role = role_path.rsplit('/').next()?;
-    if role.is_empty() || role.contains('*') { return None; }
+    // STS GetCallerIdentity returns assumed-role/<role-name>/<session>.
+    // It does not preserve IAM role paths. Accepting a path here and comparing
+    // only the final segment could confuse two distinct roles in one account.
+    // Fail closed until the caller can prove the full role identity.
+    let role = parts[5].strip_prefix("role/")?;
+    if role.is_empty() || role.contains('/') || role.contains('*') { return None; }
     Some((parts[4], role))
 }
 
@@ -267,9 +281,10 @@ mod tests {
 
     #[test]
     fn matches_iam_role_to_assumed_role_session() {
-        let expected = parse_iam_role_arn("arn:aws:iam::123456789012:role/application/runtime").unwrap();
+        let expected = parse_iam_role_arn("arn:aws:iam::123456789012:role/runtime").unwrap();
         let actual = parse_sts_assumed_role_arn("arn:aws:sts::123456789012:assumed-role/runtime/session-1").unwrap();
         assert_eq!(expected, actual);
+        assert!(parse_iam_role_arn("arn:aws:iam::123456789012:role/application/runtime").is_none());
     }
 
  
