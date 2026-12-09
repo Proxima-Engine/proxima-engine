@@ -3,6 +3,8 @@ use crate::protocol::{
     AUTHENTICATION_TAG, AUTH_OK, ERROR_RESPONSE_TAG, READY_FOR_QUERY_TAG,
 };
 use crate::tenant::{TenantContext, TenantTokenVerifier};
+use crate::workload_identity::WorkloadIdentityRegistry;
+use reqwest::Client;
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -13,6 +15,8 @@ use tracing::debug;
 
 const MAX_STARTUP_PACKET: usize = 16 * 1024 * 1024;
 const TENANT_TOKEN_PARAMETER: &str = "proxima_tenant_token";
+const WORKLOAD_BINDING_PARAMETER: &str = "proxima_workload_identity_binding";
+const WORKLOAD_TOKEN_PARAMETER: &str = "proxima_workload_identity_token";
 const POSTGRES_IDENTIFIER_MAX_BYTES: usize = 63;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,10 +25,22 @@ pub struct EstablishedSession {
 }
 
 pub async fn establish(
+    client: BoxedPgStream,
+    upstream: BoxedPgStream,
+    verifier: Option<&TenantTokenVerifier>,
+    tenant_role_prefix: &str,
+) -> io::Result<(BoxedPgStream, BoxedPgStream, EstablishedSession)> {
+    establish_with_workload_identity(client, upstream, verifier, tenant_role_prefix, None, None)
+        .await
+}
+
+pub async fn establish_with_workload_identity(
     mut client: BoxedPgStream,
     mut upstream: BoxedPgStream,
     verifier: Option<&TenantTokenVerifier>,
     tenant_role_prefix: &str,
+    workload_registry: Option<&WorkloadIdentityRegistry>,
+    identity_client: Option<&Client>,
 ) -> io::Result<(BoxedPgStream, BoxedPgStream, EstablishedSession)> {
     let startup = read_startup(&mut client).await?;
 
@@ -33,8 +49,15 @@ pub async fn establish(
             protocol_version,
             parameters,
         } => {
-            let (startup, tenant_context) =
-                prepare_startup(protocol_version, parameters, verifier, tenant_role_prefix)?;
+            let (startup, tenant_context) = prepare_startup_with_identity(
+                protocol_version,
+                parameters,
+                verifier,
+                tenant_role_prefix,
+                workload_registry,
+                identity_client,
+            )
+            .await?;
             debug!(
                 tenant_bound = tenant_context.is_some(),
                 "PostgreSQL startup packet received"
@@ -73,12 +96,15 @@ pub async fn establish(
                     protocol_version,
                     parameters,
                 } => {
-                    let (startup, tenant_context) = prepare_startup(
+                    let (startup, tenant_context) = prepare_startup_with_identity(
                         protocol_version,
                         parameters,
                         verifier,
                         tenant_role_prefix,
-                    )?;
+                        workload_registry,
+                        identity_client,
+                    )
+                    .await?;
                     forward_startup(&mut upstream, &startup).await?;
                     broker_startup_authentication(&mut client, &mut upstream).await?;
                     Ok((client, upstream, EstablishedSession { tenant_context }))
@@ -114,6 +140,163 @@ pub async fn establish(
             "unsupported PostgreSQL startup packet",
         )),
     }
+}
+
+async fn prepare_startup_with_identity(
+    protocol_version: i32,
+    parameters: Vec<(String, String)>,
+    verifier: Option<&TenantTokenVerifier>,
+    tenant_role_prefix: &str,
+    workload_registry: Option<&WorkloadIdentityRegistry>,
+    identity_client: Option<&Client>,
+) -> io::Result<(StartupPacket, Option<TenantContext>)> {
+    let mut binding_id = None;
+    let mut workload_token = None;
+    let mut duplicate_identity_parameter = false;
+    let mut forwarded = Vec::with_capacity(parameters.len());
+    for (key, value) in parameters {
+        if key == WORKLOAD_BINDING_PARAMETER {
+            if binding_id.replace(value).is_some() {
+                duplicate_identity_parameter = true;
+            }
+        } else if key == WORKLOAD_TOKEN_PARAMETER {
+            if workload_token.replace(value).is_some() {
+                duplicate_identity_parameter = true;
+            }
+        } else if key == "options" {
+            let (clean, option_binding, option_token) =
+                extract_workload_identity_from_options(&value)?;
+            if let Some(value) = option_binding {
+                if binding_id.replace(value).is_some() {
+                    duplicate_identity_parameter = true;
+                }
+            }
+            if let Some(value) = option_token {
+                if workload_token.replace(value).is_some() {
+                    duplicate_identity_parameter = true;
+                }
+            }
+            if !clean.is_empty() {
+                forwarded.push((key, clean));
+            }
+        } else {
+            forwarded.push((key, value));
+        }
+    }
+    let parameters = forwarded;
+    if duplicate_identity_parameter {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "duplicate Proxima workload identity startup parameter",
+        ));
+    }
+    let workload_binding_id = binding_id.clone();
+    let (startup, mut tenant_context) =
+        prepare_startup(protocol_version, parameters, verifier, tenant_role_prefix)?;
+    match (binding_id, workload_token) {
+        (None, None) => {}
+        (Some(id), token) => {
+            let registry = workload_registry.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workload identity admission is not configured on this Engine node",
+                )
+            })?;
+            let client = identity_client.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workload identity verification client is unavailable",
+                )
+            })?;
+            let context = tenant_context.as_ref().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "workload identity requires the Cloud-signed Proxima tenant token",
+                )
+            })?;
+            registry
+                .authorize_for_tenant(&id, token.as_deref(), &context.tenant_id, client)
+                .await
+                .map_err(|error| {
+                    io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        format!("workload identity rejected: {error}"),
+                    )
+                })?;
+        }
+        (None, Some(_)) => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "workload identity token requires a Cloud-authorized binding identifier",
+            ))
+        }
+    }
+    if let (Some(binding_id), Some(context)) = (workload_binding_id, tenant_context.as_mut()) {
+        context.workload_binding_id = Some(binding_id);
+    }
+    Ok((startup, tenant_context))
+}
+
+fn ensure_workload_tenant_matches(
+    workload_tenant: Option<&str>,
+    tenant_context: Option<&TenantContext>,
+) -> io::Result<()> {
+    let Some(expected_tenant) = workload_tenant else {
+        return Ok(());
+    };
+    let context = tenant_context.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "workload identity requires the Cloud-signed Proxima tenant token",
+        )
+    })?;
+    if context.tenant_id != expected_tenant {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "workload identity binding and Proxima tenant token resolve to different tenants",
+        ));
+    }
+    Ok(())
+}
+
+fn extract_workload_identity_from_options(
+    value: &str,
+) -> io::Result<(String, Option<String>, Option<String>)> {
+    let mut tokens = value.split_whitespace().peekable();
+    let mut output = Vec::new();
+    let mut binding_id = None;
+    let mut workload_token = None;
+    while let Some(token) = tokens.next() {
+        let assignment = if token == "-c" {
+            Some(tokens.next().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "options contains incomplete -c")
+            })?)
+        } else {
+            None
+        };
+        let candidate = assignment.unwrap_or(token);
+        if let Some(value) = candidate.strip_prefix("proxima_workload_identity_binding=") {
+            if value.is_empty() || binding_id.replace(value.to_owned()).is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate workload identity binding option",
+                ));
+            }
+        } else if let Some(value) = candidate.strip_prefix("proxima_workload_identity_token=") {
+            if value.is_empty() || workload_token.replace(value.to_owned()).is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid or duplicate workload identity token option",
+                ));
+            }
+        } else if let Some(assignment) = assignment {
+            output.push("-c".to_owned());
+            output.push(assignment.to_owned());
+        } else {
+            output.push(candidate.to_owned());
+        }
+    }
+    Ok((output.join(" "), binding_id, workload_token))
 }
 
 fn prepare_startup(
@@ -419,6 +602,8 @@ fn encode_startup(startup: &StartupPacket) -> io::Result<Vec<u8>> {
 mod tests {
     use super::*;
     use crate::tenant::TenantTokenVerifier;
+    use crate::workload_identity::WorkloadIdentityRegistry;
+    use reqwest::Client;
 
     fn verifier() -> TenantTokenVerifier {
         TenantTokenVerifier::new(b"01234567890123456789012345678901").unwrap()
@@ -578,6 +763,83 @@ mod tests {
     }
 
     #[test]
+    fn extracts_workload_identity_from_libpq_options_without_forwarding_credentials() {
+        let binding = "00000000-0000-4000-8000-000000000001";
+        let token = "header.claims.signature";
+        let (clean, found_binding, found_token) = extract_workload_identity_from_options(&format!(
+            "-c statement_timeout=1000 -c {WORKLOAD_BINDING_PARAMETER}={binding} {WORKLOAD_TOKEN_PARAMETER}={token}"
+        )).unwrap();
+        assert_eq!(clean, "-c statement_timeout=1000");
+        assert_eq!(found_binding.as_deref(), Some(binding));
+        assert_eq!(found_token.as_deref(), Some(token));
+    }
+
+    #[test]
+    fn rejects_duplicate_workload_identity_options() {
+        let binding = "00000000-0000-4000-8000-000000000001";
+        let duplicate = format!(
+            "{WORKLOAD_BINDING_PARAMETER}={binding} {WORKLOAD_BINDING_PARAMETER}={binding}"
+        );
+        assert_eq!(
+            extract_workload_identity_from_options(&duplicate)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn workload_identity_and_cloud_tenant_token_must_resolve_to_the_same_tenant() {
+        let context = TenantContext {
+            tenant_id: "tenant-a".into(),
+            revocation_id: "fingerprint".into(),
+            expires_at: u64::MAX,
+            emergency: false,
+            emergency_nonce_hash: None,
+            workload_binding_id: None,
+        };
+        assert!(ensure_workload_tenant_matches(Some("tenant-a"), Some(&context)).is_ok());
+        assert_eq!(
+            ensure_workload_tenant_matches(Some("tenant-b"), Some(&context))
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            ensure_workload_tenant_matches(Some("tenant-a"), None)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+    }
+
+    #[tokio::test]
+    async fn duplicate_workload_identity_parameters_fail_before_provider_verification() {
+        let registry = WorkloadIdentityRegistry::default();
+        let client = Client::builder().build().unwrap();
+        let error = prepare_startup_with_identity(
+            crate::protocol::PROTOCOL_3_0,
+            vec![
+                (
+                    WORKLOAD_BINDING_PARAMETER.into(),
+                    "00000000-0000-4000-8000-000000000001".into(),
+                ),
+                (
+                    WORKLOAD_BINDING_PARAMETER.into(),
+                    "00000000-0000-4000-8000-000000000002".into(),
+                ),
+            ],
+            Some(&verifier()),
+            "proxima_tenant_",
+            Some(&registry),
+            Some(&client),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
     fn rejects_duplicate_tokens() {
         let verifier = verifier();
         let token = verifier.sign_for_test("tenant_a", u64::MAX);
@@ -593,5 +855,34 @@ mod tests {
         .unwrap_err();
 
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+    #[test]
+    fn preserves_cloud_tenant_token_processing_after_workload_option_extraction() {
+        let verifier = verifier();
+        let token = verifier.sign_for_test("tenant-a", u64::MAX);
+        let options = format!("-c proxima_tenant_token={token} -c statement_timeout=1000");
+        let (clean, binding, workload_token) =
+            extract_workload_identity_from_options(&options).unwrap();
+        assert!(binding.is_none());
+        assert!(workload_token.is_none());
+
+        let (startup, context) = prepare_startup(
+            crate::protocol::PROTOCOL_3_0,
+            vec![("options".into(), clean)],
+            Some(&verifier),
+            "proxima_tenant_",
+        )
+        .unwrap();
+        assert_eq!(context.unwrap().tenant_id, "tenant-a");
+        assert_eq!(
+            startup,
+            StartupPacket::Startup {
+                protocol_version: crate::protocol::PROTOCOL_3_0,
+                parameters: vec![
+                    ("options".into(), "-c statement_timeout=1000".into()),
+                    ("user".into(), "proxima_tenant_tenant_a".into()),
+                ],
+            }
+        );
     }
 }
