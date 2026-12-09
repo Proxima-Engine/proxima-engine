@@ -157,6 +157,11 @@ The Engine repository includes a local operator CLI for node bootstrap and diagn
 - [Database reference](docs/README.md)
 - [Provider runtime and acceptance reference](docs/PROVIDER_RUNTIME_REFERENCE.md)
 
+
+## Tenant security model and revocation lifecycle
+
+The Engine security model separates authenticated identity, organization membership, tenant assignment and physical session lifetime. The [Tenant isolation guide](docs/TENANT_ISOLATION.md) documents the formal identity/session invariants and the Cloud-managed signed PostgreSQL tenant-token revocation lifecycle, including the 20-second authorization lease, fail-closed behavior during synchronization loss, per-node acknowledgement and Prometheus signals. The [Security guide](docs/SECURITY.md) describes deployment requirements and the provider-specific scope of these controls.
+
 ## License
 
 See [LICENSE](LICENSE).
