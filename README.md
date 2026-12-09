@@ -149,6 +149,8 @@ The Cloud workspace manages provider discovery, target inventory, encrypted cred
 
 ## CLI and application integrations
 
+- [Workload identity verification](docs/WORKLOAD_IDENTITY.md) — configure Google Cloud OIDC, AWS IAM runtime attestation, Entra token verification and protected secret retrieval.
+
 The Engine repository includes a local operator CLI for node bootstrap and diagnostics. For application-to-Engine connectivity, use your database's existing driver. For Agata Proxima Cloud management, download the shared server-side JavaScript SDK and CLI from the [public developer downloads page](https://agataproxima.com/developers/downloads).
 
 - [Engine CLI](docs/CLI.md)

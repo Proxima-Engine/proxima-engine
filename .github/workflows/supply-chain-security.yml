@@ -1,0 +1,106 @@
+name: Supply chain security
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "23 7 * * 1"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  audit:
+    name: Dependency audit, secret scan and SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Refresh compatible Rust dependencies and format Engine source
+        run: |
+          cargo update
+          cargo fmt -p proxima-engine
+
+      - name: Commit refreshed lockfile for this pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          if git diff --quiet -- Cargo.lock crates/proxima-engine/src; then
+            echo "Cargo.lock is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock crates/proxima-engine/src
+          git commit -m "Refresh Engine dependency lockfile"
+          git push origin "HEAD:${{ github.head_ref }}"
+
+      - name: Install cargo-audit with verified release checksum
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39
+        with:
+          tool: cargo-audit
+          checksum: true
+          fallback: cargo-binstall
+
+      - name: Verify dependency lockfile
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: Audit Rust dependencies
+        run: cargo audit
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.24"
+
+      - name: Install pinned Gitleaks
+        run: go install github.com/zricethezav/gitleaks/v8@v8.24.3
+
+      - name: Scan repository source for leaked secrets
+        run: |
+          "$(go env GOPATH)/bin/gitleaks" detect \
+            --source . \
+            --no-git \
+            --redact \
+            --exit-code 2 \
+            --report-format sarif \
+            --report-path "$RUNNER_TEMP/gitleaks.sarif"
+
+      - name: Upload Gitleaks report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: proxima-engine-gitleaks-report
+          path: ${{ runner.temp }}/gitleaks.sarif
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Build Engine container image
+        run: docker build --pull -f Dockerfile -t proxima-engine:ci .
+
+      - name: Scan Engine container image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: proxima-engine:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: cyclonedx-json
+          artifact-name: proxima-engine-sbom
+          output-file: ${{ runner.temp }}/proxima-engine-sbom.json
+
