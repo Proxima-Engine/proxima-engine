@@ -121,6 +121,7 @@ mod tests {
 
         let other = TenantContext {
             tenant_id: "tenant_b".into(),
+            revocation_id: "b".repeat(64),
             expires_at: 3_000,
             emergency: false,
             emergency_nonce_hash: None,
