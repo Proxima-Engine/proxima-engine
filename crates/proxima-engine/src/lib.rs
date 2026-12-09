@@ -6,12 +6,14 @@ pub mod metrics;
 pub mod native_provider_runtime;
 pub mod policy;
 pub mod protocol;
+pub mod secret_manager;
 pub mod security_breaker;
 pub mod session;
 pub mod session_registry;
 pub mod tenant;
 pub mod tenant_binding_coordinator;
 pub mod tls;
+pub mod workload_identity;
 
 pub mod mysql_policy;
 
