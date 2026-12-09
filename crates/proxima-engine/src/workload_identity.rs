@@ -270,7 +270,11 @@ pub struct WorkloadIdentityBinding {
     pub principal_arn: Option<String>,
     pub issuer: Option<String>,
     pub audience: Option<String>,
+    #[serde(default = "default_verified_status")]
+    pub verification_status: String,
 }
+
+fn default_verified_status() -> String { "verified".to_owned() }
 
 #[derive(Clone, Default)]
 pub struct WorkloadIdentityRegistry {
@@ -322,7 +326,11 @@ impl WorkloadIdentityRegistry {
                 }
                 _ => return Err(WorkloadIdentityError::InvalidConfiguration("unsupported workload identity provider in signed bundle")),
             }
-            parsed.push(binding);
+            if binding.verification_status == "verified" {
+                parsed.push(binding);
+            } else if binding.verification_status != "pending" || binding.provider_key != "aws-iam" {
+                return Err(WorkloadIdentityError::InvalidConfiguration("unverified workload identity binding cannot be activated"));
+            }
         }
         let mut current = self.bindings.write()
             .map_err(|_| WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable"))?;
