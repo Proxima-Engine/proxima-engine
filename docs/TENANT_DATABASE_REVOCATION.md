@@ -1,19 +1,50 @@
-# Tenant Database Revocation and Session Enforcement
+# Tenant Database Revocation
 
-## Scope
+## Purpose
 
-The platform provides two related controls:
+Tenant database revocation removes a tenant's authorization to use an assigned database through Proxima Engine. The control is available across the supported database integrations and is coordinated by Agata Proxima Cloud.
 
-1. **Tenant database-binding revocation** — revokes a tenant's assigned database access through the provider-specific Proxima Engine runtime across the supported database integrations.
-2. **PostgreSQL tenant-token revocation** — revokes issued token fingerprints, prevents new sessions and terminates active Engine-managed PostgreSQL sessions.
+The revocation contract is provider-independent:
 
-These controls are related but not interchangeable. PostgreSQL token-snapshot enforcement is specific to the PostgreSQL tenant-token path. Other providers use their native identity, gateway and authorization lifecycle.
+1. An authorized organization administrator requests revocation.
+2. Cloud records the desired revoked state and an auditable configuration revision.
+3. Every Engine assigned to the affected target receives the signed configuration.
+4. Each Engine applies the revocation using that provider's implemented enforcement mechanism.
+5. Each Engine acknowledges the exact revision only after its local provider action succeeds.
+6. Cloud reports completion only after all in-scope Engine assignments have acknowledged the revision.
 
-## Tenant database-binding revocation
+The contract is shared. The enforcement operation is native to each provider. Proxima Engine does not pretend that different database authorization systems have identical semantics.
 
-### Authorization and request
+## Supported database integrations
 
-Cloud exposes:
+The revocation workflow covers all twelve supported database families:
+
+| Database integration | Engine enforcement boundary |
+|---|---|
+| PostgreSQL | Revokes the tenant database role's ability to log in and blocks the revoked tenant identity from new Engine-managed sessions. |
+| MySQL | Stops the assigned gateway route and removes the tenant identity from the Engine-local identity registry. |
+| MariaDB | Stops the assigned gateway route and removes the tenant identity from the Engine-local identity registry. |
+| CockroachDB | Revokes the tenant database role's ability to log in. |
+| MongoDB | Stops the assigned gateway route and removes the tenant identity from the Engine-local identity registry. |
+| Redis | Removes the assigned tenant ACL identity and stops the affected gateway assignment. |
+| Microsoft SQL Server | Applies the tenant login/database authorization lifecycle through the TDS runtime. |
+| SQLite | Records and enforces the local tenant-file revocation marker. |
+| Oracle Database | Revokes the tenant schema owner's privileges. |
+| Amazon DynamoDB | Revokes the tenant IAM role authorization. |
+| Apache Cassandra | Revokes tenant roles and keyspace grants. |
+| Elasticsearch / OpenSearch | Revokes tenant identities and associated index permissions. |
+
+These are provider-specific enforcement actions, not a claim that every provider uses the same credential type, session model, or revocation API. Provider acceptance must be demonstrated by the corresponding integration tests and, where required, real provider credentials and services.
+
+### External identity and credential boundary
+
+An Engine acknowledgement confirms that the Engine completed the provider action within its documented enforcement boundary. It must not be interpreted as proof that an independently managed external account was deleted or disabled unless the provider integration explicitly performs and verifies that operation.
+
+For MySQL, MariaDB and MongoDB, the Engine action removes the Engine-local gateway route and tenant identity state. If an upstream account or credential remains usable outside the Engine, the database owner must separately disable or rotate it and verify the provider-side result. This boundary is material to offboarding and must be included in operational acceptance.
+
+## Cloud API and authorization
+
+Cloud exposes the organization-scoped operation:
 
 ```http
 POST /api/v1/tenant-database-bindings/{id}/revoke
@@ -22,77 +53,58 @@ Content-Type: application/json
 {"reason":"Customer offboarding approved by organization owner"}
 ```
 
-The caller must be an authenticated organization owner or administrator. Browser-session requests require CSRF validation. The reason is mandatory and must contain 8–500 characters. The binding is resolved within the caller's organization; a binding belonging to another organization is not disclosed.
+The request requires an authenticated organization owner or administrator. Browser-session requests require CSRF validation. The reason is mandatory and must contain 8–500 characters. The binding is resolved within the caller's organization; a binding belonging to another organization is not disclosed.
 
-### State transition
+## Desired state, delivery and acknowledgement
 
-Cloud commits the revocation request and audit event in one database transaction. The transaction:
+Cloud commits the revocation request and its audit event transactionally. It:
 
-- Changes the binding's desired state to `revoked`.
+- Sets the binding's desired state to `revoked`.
 - Clears provider-identity and isolation verification flags.
 - Advances the desired configuration revision for every non-revoked Engine assignment of the database target.
-- Records per-node acknowledgement state.
-- Revokes outstanding, unexpired PostgreSQL tenant-token fingerprints for the tenant.
-- Records the actor, reason, provider, target, affected-node count and token-revocation count in the audit event.
+- Records acknowledgement state per assigned node.
+- Records the actor, reason, provider, target, affected-node count and relevant credential-revocation count in the audit event.
 
-The signed, node-bound configuration bundle carries the binding's desired `status=revoked` separately from the node's own acknowledgement state. Cloud does not treat configuration delivery or a heartbeat as proof that revocation has been applied.
+The signed, node-bound configuration bundle carries the desired binding state independently of each node's applied state. Configuration delivery, polling and a healthy heartbeat are not proof that a provider revocation has been applied.
 
-Each assigned Engine must execute its provider-specific revocation and submit a node-authenticated acknowledgement for the exact desired revision. Cloud reports completion only when every currently assigned, non-revoked node has acknowledged that revision.
+Each assigned Engine must perform its provider-specific action and submit a node-authenticated acknowledgement for the exact desired revision. Cloud reports completion only when every currently assigned, non-revoked Engine has acknowledged that revision.
 
-### Revocation states
+### Revocation status
 
-| State | Meaning |
+| Status | Meaning |
 |---|---|
-| `not_requested` | No binding revocation has been requested. |
-| `pending_node_sync` | Cloud committed the request; one or more assigned Engines have not acknowledged it. |
-| `revoked` | Every currently assigned, non-revoked Engine acknowledged the revoked revision. |
-| `failed` | At least one assigned Engine reported a provider-revocation failure. |
+| `not_requested` | No revocation has been requested for the binding. |
+| `pending_node_sync` | Cloud has committed the request; at least one assigned Engine has not acknowledged the desired revision. |
+| `revoked` | Every currently assigned, non-revoked Engine has acknowledged successful application of the revoked revision. |
+| `failed` | At least one assigned Engine reported that its provider-specific revocation action failed. |
 
-A disconnected node remains pending. A failed node does not count as revoked. An owner or administrator can retry a failed request through the same endpoint. Retry advances the desired revision, preserves already completed node revocations and requeues nodes that did not complete. Stale-revision acknowledgements are rejected.
+A disconnected Engine remains pending. A failed Engine is not counted as revoked. An authorized owner or administrator can retry through the same endpoint. A retry advances the desired revision, preserves completed node revocations and requeues nodes that have not completed. Acknowledgements for stale revisions are rejected.
 
-Tenant data is retained. This operation revokes access; it does not delete databases, tenant records or customer data.
+The operation revokes access; it does not delete the database, tenant records or customer data.
 
-### Provider enforcement boundary
+## Failure handling and operational guarantees
 
-The Engine applies the provider-specific lifecycle rather than translating all databases into one generic authorization model.
+- **Fail closed at the Engine boundary:** an Engine must not acknowledge a revocation revision until its provider action succeeds.
+- **No delivery-as-completion shortcut:** receiving a configuration bundle or sending a heartbeat does not complete revocation.
+- **Revision binding:** acknowledgements are associated with the exact desired revision; stale acknowledgements are rejected.
+- **Partial fleet completion:** completed nodes remain completed while disconnected or failed nodes remain visible as pending or failed.
+- **Retry safety:** retry requeues incomplete work without undoing already completed revocations.
+- **Auditable outcome:** Cloud records the requesting actor, reason, target, provider, affected assignments and acknowledgement outcome.
+- **Data preservation:** revocation changes authorization state; it does not perform tenant data deletion.
 
-| Provider | Engine revocation action |
-|---|---|
-| PostgreSQL / CockroachDB | Disable the tenant database role's login. |
-| MySQL / MariaDB | Stop the assigned gateway and remove its local tenant identity registry entry. |
-| MongoDB | Stop the assigned gateway and remove its local tenant identity registry entry. |
-| Redis | Remove the assigned tenant ACL identity and stop the affected gateway assignment. |
-| Microsoft SQL Server | Apply the tenant login/database lifecycle through the TDS runtime. |
-| SQLite | Record the local tenant-file revocation marker. |
-| Oracle Database | Revoke the tenant schema owner's privileges. |
-| Amazon DynamoDB | Revoke the tenant IAM role. |
-| Apache Cassandra | Revoke tenant roles and keyspace grants. |
-| Elasticsearch / OpenSearch | Revoke tenant identities and associated index permissions. |
+## Provider-specific credential revocation
 
-**External-account limitation:** MySQL, MariaDB and MongoDB Engine revocation removes the Engine-local gateway route and identity state. It does not by itself prove that an externally managed upstream database account has been deleted or disabled. If that account or its credentials could be used outside the Engine boundary, the database owner must separately disable or rotate the upstream account and verify the provider-side result. An Engine acknowledgement must not be represented as proof of an external account deletion.
+PostgreSQL also has a tenant-token revocation mechanism for issued Engine-managed tenant tokens. Cloud stores SHA-256 token fingerprints rather than raw tokens. Enrolled Engines retrieve signed revocation snapshots, validate their node and organization binding, signature, digest and freshness, and reject revoked fingerprints for new PostgreSQL tenant sessions. Matching active registered sessions are cancelled.
 
-## PostgreSQL tenant-token revocation
+That signed token-fingerprint snapshot is a PostgreSQL tenant-token control. It is not the universal database-binding protocol and is not imposed on the other providers. Other integrations enforce revocation through their provider-specific identity, gateway, role, ACL, privilege or IAM lifecycle described above.
 
-Cloud stores SHA-256 fingerprints of issued tenant tokens, never the raw token. Token issuance and rotation fail closed if the fingerprint ledger cannot be persisted. Revocation and its audit event are committed transactionally.
+The PostgreSQL snapshot implementation uses a 5-second polling interval, a 20-second authorization lease, a 1-second freshness watchdog and an 8-second request timeout. If an enrolled Engine has no verified initial snapshot, or its authorization lease expires, it rejects new PostgreSQL tenant sessions; at lease expiry it cancels active registered PostgreSQL tenant sessions. A late snapshot response cannot extend an already expired lease.
 
-Enrolled Engines authenticate revocation-snapshot requests with their node signing key. Cloud binds each request to the node and organization and checks timestamp freshness and nonce uniqueness. The Engine verifies the snapshot signature, digest, node binding and freshness before applying it.
+## Audit and observability
 
-| Control | Value |
-|---|---:|
-| Snapshot polling | 5 seconds |
-| Authorization lease | 20 seconds |
-| Freshness watchdog | 1 second |
-| Snapshot request timeout | 8 seconds |
+The binding-revocation audit event records the organization, actor, binding, provider, target, reason, pending-node count, relevant token-revocation count and request time. The binding inventory exposes `revocation_status`; per-node binding state exposes desired and applied configuration revisions and the provider acknowledgement result.
 
-The lease starts when the Engine creates the signed pull request. A late response cannot extend an expired lease. Without an initial verified snapshot, or after the lease expires, the Engine rejects new PostgreSQL tenant sessions. At expiry it cancels active registered PostgreSQL sessions. A revoked token fingerprint is rejected for new sessions and matching active session leases are cancelled.
-
-This token-fingerprint protocol is not a substitute for provider-native revocation on the other database integrations.
-
-## Audit and operational evidence
-
-The binding-revocation audit event records the organization, actor, binding, provider, target, reason, pending-node count, revoked-token count and request time. The binding inventory exposes `revocation_status`; per-node binding state exposes the desired and applied configuration revisions and the provider acknowledgement result.
-
-For PostgreSQL token revocation, the Engine exposes:
+PostgreSQL token-snapshot metrics are specific to that additional PostgreSQL control:
 
 - `proxima_engine_tenant_revocation_snapshots_applied_total`
 - `proxima_engine_tenant_revocation_snapshot_acknowledgements_total`
@@ -102,7 +114,7 @@ For PostgreSQL token revocation, the Engine exposes:
 - `proxima_engine_tenant_revocation_snapshot_present`
 - `proxima_engine_tenant_revocation_snapshot_fresh`
 
-A healthy node heartbeat is not evidence that the latest revocation revision or snapshot has been applied. Monitor acknowledgement freshness separately.
+For fleet-level binding revocation, monitor desired-versus-applied revision state, acknowledgement freshness, pending assignments and provider-reported failures. A healthy node heartbeat alone is not evidence that a revocation has been applied.
 
 ## Verification and release acceptance
 
@@ -112,9 +124,9 @@ The Cloud contract gate validates the revoke endpoint, authorization and audit c
 bash tests/launch/tenant_database_revocation_gate.sh
 ```
 
-Engine verification is maintained in the [Tenant Security Acceptance guide](https://github.com/Proxima-Engine/proxima-engine/blob/main/docs/TENANT_SECURITY_ACCEPTANCE.md). Run the provider-specific suites against disposable services and credentials. AWS DynamoDB and managed Elasticsearch/OpenSearch acceptance require real provider services and permissions; local mocks are not evidence of provider IAM enforcement.
+Engine verification is maintained in the [Tenant Security Acceptance guide](https://github.com/Proxima-Engine/proxima-engine/blob/main/docs/TENANT_SECURITY_ACCEPTANCE.md). Run the provider-specific suites against disposable services and credentials. AWS DynamoDB and managed Elasticsearch/OpenSearch acceptance require real provider services and permissions; local mocks do not establish provider IAM enforcement.
 
-A release record must distinguish **PASS**, **FAIL** and **SKIP**. A skipped provider suite, unavailable credential, untested provider version or unacknowledged Engine is not a passing result. Production acceptance applies only to the tested provider version, configuration and scenarios.
+Release evidence must distinguish **PASS**, **FAIL** and **SKIP**. A skipped provider suite, unavailable credential, untested provider version or unacknowledged Engine is not a passing result. Production acceptance applies only to the provider versions, configurations and scenarios actually tested.
 
 ## Deployment requirements
 
@@ -122,6 +134,13 @@ A release record must distinguish **PASS**, **FAIL** and **SKIP**. A skipped pro
 - Keep node signing keys in protected secret storage.
 - Use HTTPS for remote Cloud-to-Engine communication.
 - Restrict Engine database and metrics listeners to their intended callers.
-- Alert on stale snapshots, pending binding acknowledgements and failed provider revocations.
+- Alert on pending binding acknowledgements, stale synchronization and failed provider revocations.
 - Keep Cloud and Engine protocol versions compatible.
 - Preserve provider-side audit records and separately verify external account revocation where the provider workflow requires it.
+
+## Related documentation
+
+- [Tenant Isolation Security Model](TENANT_ISOLATION_SECURITY_MODEL.md)
+- [Tenant Credential Revocation and Session Enforcement](TENANT_CREDENTIAL_REVOCATION.md) — PostgreSQL tenant-token snapshot and active-session enforcement.
+- [Tenant Security Acceptance](TENANT_SECURITY_ACCEPTANCE.md)
+- [Cloud-to-Engine Runtime Lifecycle](CLOUD_ENGINE_RUNTIME_LIFECYCLE.md)
