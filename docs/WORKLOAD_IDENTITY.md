@@ -26,7 +26,17 @@ The workload parameters may also be supplied through libpq `options` using `-c k
 
 The Engine verifies the provider token against the binding's configured issuer, audience and subject. For Entra, the binding carries `provider_tenant_id` separately from Agata's `tenant_id`; the token's `tid` and `oid` must match the registered directory and object ID. The Cloud-signed tenant token must independently resolve to the same Agata tenant as the workload binding. Missing, unknown, stale, revoked or mismatched bindings fail closed.
 
-**Scope boundary:** workload-identity session admission is currently connected to PostgreSQL startup. Do not infer that the other eleven database adapters enforce this admission contract until their provider-specific gateways are explicitly integrated and tested. Their existing tenant-isolation controls remain separate.
+## Redis admission
+
+The Redis gateway accepts the Agata workload extension after authenticating the configured Redis principal:
+
+```text
+AUTH <username> <password> <cloud-binding-uuid> [provider-issued-token]
+```
+
+For AWS IAM, omit the provider token because the Engine verifies the runtime role through STS. For Google Cloud and Microsoft Entra, supply the provider-issued OIDC token. The gateway resolves the Agata tenant from the authenticated Redis principal, verifies that the Cloud binding authorizes that same tenant, and consumes the workload token locally; it never forwards the token to Redis upstream. When `PROXIMA_WORKLOAD_IDENTITY_REQUIRED=true`, standard AUTH without the workload extension is rejected. A workload-bound Redis session rechecks its binding against the fresh Cloud snapshot before each command and closes when the binding is revoked or the snapshot lease expires.
+
+**Scope boundary:** PostgreSQL startup and Redis AUTH now have workload-identity admission integrations. Do not infer that MySQL/MariaDB, MongoDB, SQL Server, SQLite, Oracle, DynamoDB, Cassandra, Elasticsearch or OpenSearch enforce this admission contract until their provider-specific gateway paths are explicitly integrated and tested. Their existing tenant-isolation controls remain separate.
 
 ## Provider behavior
 
