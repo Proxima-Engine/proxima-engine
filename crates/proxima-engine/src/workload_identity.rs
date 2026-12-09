@@ -405,12 +405,14 @@ impl WorkloadIdentityRegistry {
         &self,
         bundle: &Value,
     ) -> Result<Vec<String>, WorkloadIdentityError> {
-        let records = bundle
-            .get("workload_identity_bindings")
-            .and_then(Value::as_array)
-            .ok_or(WorkloadIdentityError::InvalidConfiguration(
-                "signed bundle has no workload identity binding list",
-            ))?;
+        let records = match bundle.get("workload_identity_bindings") {
+            None => &[][..],
+            Some(value) => value.as_array().ok_or(
+                WorkloadIdentityError::InvalidConfiguration(
+                    "signed bundle workload identity binding list is malformed",
+                ),
+            )?,
+        };
         if records.len() > 10_000 {
             return Err(WorkloadIdentityError::InvalidConfiguration(
                 "too many workload identity bindings",
