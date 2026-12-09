@@ -935,7 +935,9 @@ async fn pull_and_stage_database_config_once(
             // independently enforce its 90-second freshness lease.
             let snapshot_path = std::env::var_os("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE")
                 .map(std::path::PathBuf::from)
-                .unwrap_or_else(|| std::path::PathBuf::from("data/runtime/workload-identity-snapshot.json"));
+                .unwrap_or_else(|| {
+                    std::path::PathBuf::from("data/runtime/workload-identity-snapshot.json")
+                });
             if let Some(parent) = snapshot_path.parent() {
                 fs::create_dir_all(parent)?;
             }
@@ -943,8 +945,13 @@ async fn pull_and_stage_database_config_once(
             let temp_path = snapshot_path.with_extension("json.tmp");
             {
                 use std::io::Write as _;
-                let mut file = fs::OpenOptions::new().create(true).truncate(true).write(true).open(&temp_path)?;
-                #[cfg(unix)] {
+                let mut file = fs::OpenOptions::new()
+                    .create(true)
+                    .truncate(true)
+                    .write(true)
+                    .open(&temp_path)?;
+                #[cfg(unix)]
+                {
                     use std::os::unix::fs::PermissionsExt;
                     file.set_permissions(fs::Permissions::from_mode(0o600))?;
                 }
@@ -952,7 +959,9 @@ async fn pull_and_stage_database_config_once(
                 file.sync_all()?;
             }
             fs::rename(&temp_path, &snapshot_path)?;
-            unsafe { std::env::set_var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE", &snapshot_path); }
+            unsafe {
+                std::env::set_var("PROXIMA_WORKLOAD_IDENTITY_SNAPSHOT_FILE", &snapshot_path);
+            }
             for binding_id in revoked_bindings {
                 workload_session_registry
                     .revoke_fingerprint(&format!("workload-binding:{binding_id}"))
