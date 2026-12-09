@@ -36,7 +36,7 @@ AUTH <username> <password> <cloud-binding-uuid> [provider-issued-token]
 
 For AWS IAM, omit the provider token because the Engine verifies the runtime role through STS. For Google Cloud and Microsoft Entra, supply the provider-issued OIDC token. The gateway resolves the Agata tenant from the authenticated Redis principal, verifies that the Cloud binding authorizes that same tenant, and consumes the workload token locally; it never forwards the token to Redis upstream. When `PROXIMA_WORKLOAD_IDENTITY_REQUIRED=true`, standard AUTH without the workload extension is rejected. A workload-bound Redis session rechecks its binding against the fresh Cloud snapshot before each command and closes when the binding is revoked or the snapshot lease expires.
 
-**Scope boundary:** PostgreSQL startup, Redis AUTH and MongoDB post-SCRAM admission now have workload-identity integrations. MySQL/MariaDB, SQL Server, SQLite, Oracle, DynamoDB, Cassandra, Elasticsearch and OpenSearch still require provider-specific gateway integration and tests. Their existing tenant-isolation controls remain separate.
+**Scope boundary:** PostgreSQL startup, Redis AUTH, MongoDB post-SCRAM admission and MySQL/MariaDB query admission now have workload-identity integrations. SQL Server, SQLite, Oracle, DynamoDB, Cassandra, Elasticsearch and OpenSearch still require provider-specific gateway integration and tests. Their existing tenant-isolation controls remain separate.
 
 ## MongoDB admission
 
