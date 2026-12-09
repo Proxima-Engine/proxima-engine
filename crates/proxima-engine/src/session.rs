@@ -853,4 +853,34 @@ mod tests {
 
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
+    #[test]
+    fn preserves_cloud_tenant_token_processing_after_workload_option_extraction() {
+        let verifier = verifier();
+        let token = verifier.sign_for_test("tenant-a", u64::MAX);
+        let options = format!("-c proxima_tenant_token={token} -c statement_timeout=1000");
+        let (clean, binding, workload_token) =
+            extract_workload_identity_from_options(&options).unwrap();
+        assert!(binding.is_none());
+        assert!(workload_token.is_none());
+
+        let (startup, context) = prepare_startup(
+            crate::protocol::PROTOCOL_3_0,
+            vec![("options".into(), clean)],
+            Some(&verifier),
+            "proxima_tenant_",
+        )
+        .unwrap();
+        assert_eq!(context.unwrap().tenant_id, "tenant-a");
+        assert_eq!(
+            startup,
+            StartupPacket::Startup {
+                protocol_version: crate::protocol::PROTOCOL_3_0,
+                parameters: vec![
+                    ("options".into(), "-c statement_timeout=1000".into()),
+                    ("user".into(), "proxima_tenant_tenant-a".into()),
+                ],
+            }
+        );
+    }
+
 }
