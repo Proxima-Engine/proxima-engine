@@ -7,6 +7,8 @@
 //! opening a database session.
 
 use jsonwebtoken::{decode, decode_header, jwk::JwkSet, Algorithm, DecodingKey, Validation};
+use aws_config::BehaviorVersion;
+use aws_sdk_sts::Client as StsClient;
 use reqwest::Client;
 use serde_json::Value;
 
@@ -117,11 +119,20 @@ pub async fn verify_oidc_workload_token(
     let data = decode::<Value>(token, &decoding_key, &validation)
         .map_err(|_| WorkloadIdentityError::InvalidToken)?;
     let claims = data.claims;
-    let subject = claims.get("sub").and_then(Value::as_str)
-        .ok_or(WorkloadIdentityError::InvalidToken)?.to_string();
-    if subject != expected.subject {
-        return Err(WorkloadIdentityError::SubjectMismatch);
-    }
+    let subject = match expected.provider {
+        WorkloadIdentityProvider::GoogleCloud => {
+            let email = claims.get("email").and_then(Value::as_str).ok_or(WorkloadIdentityError::InvalidToken)?;
+            if claims.get("email_verified").and_then(Value::as_bool) != Some(true) || email != expected.subject {
+                return Err(WorkloadIdentityError::SubjectMismatch);
+            }
+            email.to_string()
+        },
+        WorkloadIdentityProvider::MicrosoftEntra { .. } => {
+            let subject = claims.get("oid").and_then(Value::as_str).or_else(|| claims.get("sub").and_then(Value::as_str)).ok_or(WorkloadIdentityError::InvalidToken)?;
+            if subject != expected.subject { return Err(WorkloadIdentityError::SubjectMismatch); }
+            subject.to_string()
+        }
+    };
     let audience = claims.get("aud").and_then(Value::as_str)
         .map(str::to_string)
         .or_else(|| claims.get("aud").and_then(Value::as_array).and_then(|values| values.iter().find_map(Value::as_str)).map(str::to_string))
@@ -141,9 +152,52 @@ pub async fn verify_oidc_workload_token(
     })
 }
 
+/// Verify the AWS principal attached to the Engine process using the AWS
+/// default credential chain and STS GetCallerIdentity. This is a runtime
+/// identity check; tenant-level DynamoDB permissions remain enforced by the
+/// existing DynamoTenant LeadingKeys policy and role trust relationship.
+pub async fn verify_aws_runtime_principal(
+    expected_role_arn: &str,
+) -> Result<String, WorkloadIdentityError> {
+    let (expected_account, expected_role) = parse_iam_role_arn(expected_role_arn)
+        .ok_or(WorkloadIdentityError::InvalidConfiguration("expected AWS principal must be an IAM role ARN"))?;
+    let config = aws_config::load_defaults(BehaviorVersion::latest()).await;
+    let sts = StsClient::new(&config);
+    let identity = sts.get_caller_identity().send().await
+        .map_err(|error| WorkloadIdentityError::ProviderUnavailable(error.to_string()))?;
+    let actual = identity.arn().ok_or(WorkloadIdentityError::InvalidToken)?;
+    let (actual_account, actual_role) = parse_sts_assumed_role_arn(actual)
+        .ok_or(WorkloadIdentityError::InvalidToken)?;
+    if expected_account != actual_account || expected_role != actual_role {
+        return Err(WorkloadIdentityError::SubjectMismatch);
+    }
+    Ok(actual.to_string())
+}
+
+fn parse_iam_role_arn(arn: &str) -> Option<(&str, &str)> {
+    let parts: Vec<&str> = arn.split(':').collect();
+    if parts.len() != 6 || parts[0] != "arn" || parts[1] != "aws" || parts[2] != "iam" || parts[4].len() != 12 {
+        return None;
+    }
+    let role = parts[5].strip_prefix("role/")?;
+    if role.is_empty() || role.contains('*') { return None; }
+    Some((parts[4], role))
+}
+
+fn parse_sts_assumed_role_arn(arn: &str) -> Option<(&str, &str)> {
+    let parts: Vec<&str> = arn.split(':').collect();
+    if parts.len() != 6 || parts[0] != "arn" || parts[1] != "aws" || parts[2] != "sts" || parts[4].len() != 12 {
+        return None;
+    }
+    let role_session = parts[5].strip_prefix("assumed-role/")?;
+    let role = role_session.rsplit_once('/')?.0;
+    if role.is_empty() || role.contains('*') { return None; }
+    Some((parts[4], role))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{provider_endpoints, WorkloadIdentityError, WorkloadIdentityProvider};
+    use super::{parse_iam_role_arn, parse_sts_assumed_role_arn, provider_endpoints, WorkloadIdentityError, WorkloadIdentityProvider};
 
     #[test]
     fn google_provider_uses_pinned_google_issuer_and_jwks() {
@@ -161,6 +215,13 @@ mod tests {
         assert_eq!(issuer, format!("https://login.microsoftonline.com/{id}/v2.0"));
         assert_eq!(jwks, format!("https://login.microsoftonline.com/{id}/discovery/v2.0/keys"));
         assert_eq!(tenant.as_deref(), Some(id));
+    }
+
+    #[test]
+    fn matches_iam_role_to_assumed_role_session() {
+        let expected = parse_iam_role_arn("arn:aws:iam::123456789012:role/application/runtime").unwrap();
+        let actual = parse_sts_assumed_role_arn("arn:aws:sts::123456789012:assumed-role/application/runtime/session-1").unwrap();
+        assert_eq!(expected, actual);
     }
 
     #[test]
