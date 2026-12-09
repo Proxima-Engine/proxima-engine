@@ -643,7 +643,7 @@ impl NativeProviderRuntime {
                     } else {
                         tenant.verify(&admin).await?;
                     }
-                    evidence.push(binding_evidence(provider, binding, target_id, revision, "active", json!({"iam_role":tenant.role_name(),"table_arn":table_arn,"leading_keys_partition_scope_verified":true,"session_duration_seconds":900}))?);
+                    evidence.push(binding_evidence(provider, binding, target_id, revision, "active", json!({"iam_role":tenant.role_name(),"table_arn":table_arn,"leading_keys_partition_scope_verified":true,"iam_role_max_session_duration_seconds":3600}))?);
                 }
             }
             "elasticsearch" => {
