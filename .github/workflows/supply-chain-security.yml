@@ -104,10 +104,3 @@ jobs:
           artifact-name: proxima-engine-sbom
           output-file: ${{ runner.temp }}/proxima-engine-sbom.json
 
-      - name: Upload SBOM
-        uses: actions/upload-artifact@v7
-        with:
-          name: proxima-engine-sbom
-          path: ${{ runner.temp }}/proxima-engine-sbom.json
-          if-no-files-found: error
-          retention-days: 30
