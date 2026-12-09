@@ -1,9 +1,4 @@
-use std::{
-    collections::{HashMap, HashSet},
-    io,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{collections::{HashMap, HashSet}, io, sync::Arc, time::{Duration, Instant}};
 
 use tokio::sync::{watch, Mutex};
 use uuid::Uuid;
@@ -39,11 +34,7 @@ pub struct SessionLease {
 impl SessionRegistry {
     pub async fn configure_snapshot_lease(&self, lease: Duration) {
         let mut state = self.inner.lock().await;
-        state.snapshot_lease = if lease.is_zero() {
-            DEFAULT_SNAPSHOT_LEASE
-        } else {
-            lease
-        };
+        state.snapshot_lease = if lease.is_zero() { DEFAULT_SNAPSHOT_LEASE } else { lease };
     }
 
     pub async fn require_verified_snapshot(&self) {
@@ -58,8 +49,7 @@ impl SessionRegistry {
         let mut state = self.inner.lock().await;
         if state.snapshot_required {
             let fresh = state.snapshot_loaded
-                && state
-                    .snapshot_received_at
+                && state.snapshot_received_at
                     .is_some_and(|received| received.elapsed() <= state.snapshot_lease);
             if !fresh {
                 state.snapshot_loaded = false;
@@ -77,13 +67,7 @@ impl SessionRegistry {
         }
         let id = Uuid::new_v4();
         let (cancel, revoked) = watch::channel(false);
-        state.sessions.insert(
-            id,
-            ActiveSession {
-                fingerprint,
-                cancel,
-            },
-        );
+        state.sessions.insert(id, ActiveSession { fingerprint, cancel });
         Ok(SessionLease { id, revoked })
     }
 
@@ -108,8 +92,7 @@ impl SessionRegistry {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        self.apply_revocation_snapshot_with_age(revoked_fingerprints, Duration::ZERO)
-            .await
+        self.apply_revocation_snapshot_with_age(revoked_fingerprints, Duration::ZERO).await
     }
 
     pub async fn apply_revocation_snapshot_with_age<I, S>(
@@ -121,9 +104,7 @@ impl SessionRegistry {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        let snapshot_received_at = Instant::now()
-            .checked_sub(snapshot_age)
-            .unwrap_or_else(Instant::now);
+        let snapshot_received_at = Instant::now().checked_sub(snapshot_age).unwrap_or_else(Instant::now);
         let mut state = self.inner.lock().await;
         let incoming: HashSet<String> = revoked_fingerprints.into_iter().map(Into::into).collect();
         state.snapshot_loaded = true;
@@ -138,9 +119,7 @@ impl SessionRegistry {
         state.revoked_fingerprints = incoming;
         let mut notified = 0;
         for session in state.sessions.values() {
-            if newly_revoked
-                .iter()
-                .any(|fingerprint| fingerprint == &session.fingerprint)
+            if newly_revoked.iter().any(|fingerprint| fingerprint == &session.fingerprint)
                 && session.cancel.send(true).is_ok()
             {
                 notified += 1;
@@ -156,8 +135,7 @@ impl SessionRegistry {
         if !state.snapshot_required || !state.snapshot_loaded {
             return false;
         }
-        let fresh = state
-            .snapshot_received_at
+        let fresh = state.snapshot_received_at
             .is_some_and(|received| received.elapsed() <= state.snapshot_lease);
         if fresh {
             return false;
@@ -170,28 +148,20 @@ impl SessionRegistry {
     }
 
     pub async fn snapshot_age(&self) -> Option<Duration> {
-        self.inner
-            .lock()
-            .await
-            .snapshot_received_at
-            .map(|received| received.elapsed())
+        self.inner.lock().await.snapshot_received_at.map(|received| received.elapsed())
     }
 
     pub async fn snapshot_is_fresh(&self) -> bool {
         let state = self.inner.lock().await;
-        !state.snapshot_required
-            || (state.snapshot_loaded
-                && state
-                    .snapshot_received_at
-                    .is_some_and(|received| received.elapsed() <= state.snapshot_lease))
+        !state.snapshot_required || (
+            state.snapshot_loaded
+                && state.snapshot_received_at
+                    .is_some_and(|received| received.elapsed() <= state.snapshot_lease)
+        )
     }
 
     pub async fn active_sessions_for_fingerprint(&self, fingerprint: &str) -> usize {
-        self.inner
-            .lock()
-            .await
-            .sessions
-            .values()
+        self.inner.lock().await.sessions.values()
             .filter(|session| session.fingerprint == fingerprint)
             .count()
     }
@@ -204,21 +174,13 @@ mod tests {
     #[tokio::test]
     async fn required_snapshot_blocks_admission_until_verified_snapshot_arrives() {
         let registry = SessionRegistry::default();
-        registry
-            .configure_snapshot_lease(Duration::from_secs(20))
-            .await;
+        registry.configure_snapshot_lease(Duration::from_secs(20)).await;
         registry.require_verified_snapshot().await;
         assert_eq!(
-            registry
-                .register("token-fingerprint".into())
-                .await
-                .unwrap_err()
-                .kind(),
+            registry.register("token-fingerprint".into()).await.unwrap_err().kind(),
             io::ErrorKind::PermissionDenied
         );
-        registry
-            .apply_revocation_snapshot(std::iter::empty::<String>())
-            .await;
+        registry.apply_revocation_snapshot(std::iter::empty::<String>()).await;
         assert!(registry.register("token-fingerprint".into()).await.is_ok());
     }
 
@@ -231,11 +193,7 @@ mod tests {
         assert_eq!(registry.revoke_fingerprint("token-a").await, 1);
         assert!(*first.revoked.borrow_and_update());
         assert_eq!(
-            registry
-                .register("token-a".into())
-                .await
-                .unwrap_err()
-                .kind(),
+            registry.register("token-a".into()).await.unwrap_err().kind(),
             io::ErrorKind::PermissionDenied
         );
         assert!(registry.register("token-b".into()).await.is_ok());
@@ -253,24 +211,16 @@ mod tests {
     #[tokio::test]
     async fn stale_snapshot_fails_closed_and_terminates_active_sessions() {
         let registry = SessionRegistry::default();
-        registry
-            .configure_snapshot_lease(Duration::from_millis(5))
-            .await;
+        registry.configure_snapshot_lease(Duration::from_millis(5)).await;
         registry.require_verified_snapshot().await;
-        registry
-            .apply_revocation_snapshot(std::iter::empty::<String>())
-            .await;
+        registry.apply_revocation_snapshot(std::iter::empty::<String>()).await;
         let mut lease = registry.register("token-a".into()).await.unwrap();
         tokio::time::sleep(Duration::from_millis(10)).await;
         assert!(registry.enforce_snapshot_freshness().await);
         assert!(*lease.revoked.borrow_and_update());
         assert!(!registry.snapshot_is_fresh().await);
         assert_eq!(
-            registry
-                .register("token-b".into())
-                .await
-                .unwrap_err()
-                .kind(),
+            registry.register("token-b".into()).await.unwrap_err().kind(),
             io::ErrorKind::PermissionDenied
         );
         assert!(!registry.enforce_snapshot_freshness().await);
@@ -279,9 +229,7 @@ mod tests {
     #[tokio::test]
     async fn late_snapshot_cannot_reopen_expired_admission_lease() {
         let registry = SessionRegistry::default();
-        registry
-            .configure_snapshot_lease(Duration::from_secs(20))
-            .await;
+        registry.configure_snapshot_lease(Duration::from_secs(20)).await;
         registry.require_verified_snapshot().await;
         registry
             .apply_revocation_snapshot_with_age(
@@ -298,16 +246,10 @@ mod tests {
         let registry = SessionRegistry::default();
         registry.apply_revocation_snapshot(["expired-token"]).await;
         assert_eq!(
-            registry
-                .register("expired-token".into())
-                .await
-                .unwrap_err()
-                .kind(),
+            registry.register("expired-token".into()).await.unwrap_err().kind(),
             io::ErrorKind::PermissionDenied
         );
-        registry
-            .apply_revocation_snapshot(std::iter::empty::<String>())
-            .await;
+        registry.apply_revocation_snapshot(std::iter::empty::<String>()).await;
         assert!(registry.register("expired-token".into()).await.is_ok());
     }
 

@@ -122,7 +122,7 @@ cat > secrets/mysql-identities.json <<'JSON'
       "database": "tenant_a",
       "upstream_url": "mysql://tenant_a_gateway:REPLACE_WITH_UPSTREAM_SECRET@127.0.0.1:3308/tenant_a",
       "auth_plugin": "caching_sha2_password",
-      "password_sha256": "REPLACE_WITH_SHA256_VERIFIER_HEX"
+      "password_sha256": "REPLACE_WITH_64_HEX_CHARACTER_VERIFIER"
     },
     {
       "username": "tenant_b_app",
@@ -130,7 +130,7 @@ cat > secrets/mysql-identities.json <<'JSON'
       "database": "tenant_b",
       "upstream_url": "mysql://tenant_b_gateway:REPLACE_WITH_UPSTREAM_SECRET@127.0.0.1:3308/tenant_b",
       "auth_plugin": "caching_sha2_password",
-      "password_sha256": "REPLACE_WITH_SHA256_VERIFIER_HEX"
+      "password_sha256": "REPLACE_WITH_64_HEX_CHARACTER_VERIFIER"
     }
   ]
 }

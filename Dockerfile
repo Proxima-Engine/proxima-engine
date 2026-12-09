@@ -13,7 +13,6 @@ RUN cargo build --release -p proxima-engine --bin proxima-engine --bin proxima-m
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
-    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 proxima \

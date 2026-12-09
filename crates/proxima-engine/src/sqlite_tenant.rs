@@ -12,7 +12,6 @@ pub enum SqliteTenantError {
     Io(io::Error),
     Sqlite(rusqlite::Error),
     UnsafePath,
-    WorkloadIdentityAdmission,
 }
 impl std::fmt::Display for SqliteTenantError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -24,9 +23,6 @@ impl std::fmt::Display for SqliteTenantError {
                 f,
                 "SQLite tenant storage path is not a safe regular directory or file"
             ),
-            Self::WorkloadIdentityAdmission => {
-                write!(f, "SQLite workload identity admission failed")
-            }
         }
     }
 }
@@ -106,25 +102,6 @@ impl SqliteTenantDatabase {
             connection,
         })
     }
-    /// Open a tenant database only after a fresh Cloud-signed workload binding
-    /// has authenticated and matched the already-resolved Agata tenant. This is
-    /// the preferred entry point for application request paths; callers must not
-    /// derive tenant_id from request metadata.
-    pub async fn open_authorized(
-        root: impl AsRef<Path>,
-        tenant_id: &str,
-        binding_id: &str,
-        provider_token: Option<&str>,
-        registry: &crate::workload_identity::WorkloadIdentityRegistry,
-        identity_client: &reqwest::Client,
-    ) -> Result<Self, SqliteTenantError> {
-        registry
-            .authorize_for_tenant(binding_id, provider_token, tenant_id, identity_client)
-            .await
-            .map_err(|_| SqliteTenantError::WorkloadIdentityAdmission)?;
-        Self::open(root, tenant_id)
-    }
-
     pub fn tenant_id(&self) -> &str {
         &self.tenant_id
     }
