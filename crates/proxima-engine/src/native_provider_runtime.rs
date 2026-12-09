@@ -620,7 +620,7 @@ impl NativeProviderRuntime {
                         target_id,
                         revision,
                         "revoked",
-                        json!({"iam_role":tenant.role_name(),"role_deleted":true}),
+                        json!({"iam_role":tenant.role_name(),"role_deleted":false,"active_sessions_revoked_by_token_issue_time":true,"new_role_assumptions_denied":true}),
                     )?);
                 }
                 for user in users {
