@@ -618,6 +618,20 @@ mod registry_tests {
         assert_eq!(registry.bindings.read().unwrap().len(), 1);
     }
 
+    #[test]
+    fn removed_signed_binding_ids_are_returned_for_active_session_cancellation() {
+        let registry = WorkloadIdentityRegistry::default();
+        let id = "00000000-0000-4000-8000-000000000001";
+        let tenant = "00000000-0000-4000-8000-000000000002";
+        assert!(registry.replace_from_signed_bundle(&json!({
+            "workload_identity_bindings":[google_binding(id, tenant)]
+        })).unwrap().is_empty());
+        let revoked = registry.replace_from_signed_bundle(&json!({
+            "workload_identity_bindings":[]
+        })).unwrap();
+        assert_eq!(revoked, vec![id.to_owned()]);
+    }
+
     #[tokio::test]
     async fn unknown_binding_is_denied_before_any_provider_network_request() {
         let registry = WorkloadIdentityRegistry::default();
