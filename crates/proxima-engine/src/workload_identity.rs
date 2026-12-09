@@ -311,14 +311,7 @@ pub async fn verify_oidc_workload_token(
 /// default credential chain and STS GetCallerIdentity. This is a runtime
 /// identity check; tenant-level DynamoDB permissions remain enforced by the
 /// existing DynamoTenant LeadingKeys policy and role trust relationship.
-pub async fn verify_aws_runtime_principal(
-    expected_role_arn: &str,
-) -> Result<String, WorkloadIdentityError> {
-    let (expected_account, expected_role) = parse_iam_role_arn(expected_role_arn).ok_or(
-        WorkloadIdentityError::InvalidConfiguration(
-            "expected AWS principal must be an IAM role ARN",
-        ),
-    )?;
+pub async fn current_aws_runtime_principal() -> Result<String, WorkloadIdentityError> {
     let config = aws_config::load_defaults(BehaviorVersion::latest()).await;
     let sts = StsClient::new(&config);
     let identity = sts
@@ -327,12 +320,33 @@ pub async fn verify_aws_runtime_principal(
         .await
         .map_err(|error| WorkloadIdentityError::ProviderUnavailable(error.to_string()))?;
     let actual = identity.arn().ok_or(WorkloadIdentityError::InvalidToken)?;
-    let (actual_account, actual_role) =
-        parse_sts_assumed_role_arn(actual).ok_or(WorkloadIdentityError::InvalidToken)?;
-    if expected_account != actual_account || expected_role != actual_role {
+    parse_sts_assumed_role_arn(actual).ok_or(WorkloadIdentityError::InvalidToken)?;
+    Ok(actual.to_owned())
+}
+
+pub fn aws_runtime_principal_matches(expected_role_arn: &str, actual_principal_arn: &str) -> bool {
+    let Some((expected_account, expected_role)) = parse_iam_role_arn(expected_role_arn) else {
+        return false;
+    };
+    let Some((actual_account, actual_role)) = parse_sts_assumed_role_arn(actual_principal_arn) else {
+        return false;
+    };
+    expected_account == actual_account && expected_role == actual_role
+}
+
+pub async fn verify_aws_runtime_principal(
+    expected_role_arn: &str,
+) -> Result<String, WorkloadIdentityError> {
+    parse_iam_role_arn(expected_role_arn).ok_or(
+        WorkloadIdentityError::InvalidConfiguration(
+            "expected AWS principal must be an IAM role ARN",
+        ),
+    )?;
+    let actual = current_aws_runtime_principal().await?;
+    if !aws_runtime_principal_matches(expected_role_arn, &actual) {
         return Err(WorkloadIdentityError::SubjectMismatch);
     }
-    Ok(actual.to_string())
+    Ok(actual)
 }
 
 fn parse_iam_role_arn(arn: &str) -> Option<(&str, &str)> {
