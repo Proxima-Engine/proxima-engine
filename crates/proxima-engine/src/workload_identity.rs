@@ -745,6 +745,31 @@ impl WorkloadIdentityRegistry {
         }
         Ok(binding.tenant_id)
     }
+
+    /// Authorize a provider identity and bind it to the tenant selected by the
+    /// database gateway's already-authenticated principal. Every gateway must
+    /// call this before opening or accepting an upstream database session.
+    ///
+    /// Comparing the tenant here prevents a valid workload binding for one
+    /// tenant from being replayed through another tenant's gateway assignment.
+    pub async fn authorize_for_tenant(
+        &self,
+        binding_id: &str,
+        token: Option<&str>,
+        expected_tenant_id: &str,
+        client: &Client,
+    ) -> Result<(), WorkloadIdentityError> {
+        if uuid::Uuid::parse_str(expected_tenant_id).is_err() {
+            return Err(WorkloadIdentityError::InvalidConfiguration(
+                "gateway tenant identifier must be a UUID",
+            ));
+        }
+        let authorized_tenant = self.authorize(binding_id, token, client).await?;
+        if authorized_tenant != expected_tenant_id {
+            return Err(WorkloadIdentityError::TenantBoundaryMismatch);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
