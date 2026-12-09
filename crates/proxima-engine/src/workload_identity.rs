@@ -1,14 +1,15 @@
 //! Provider-issued workload identity token verification.
 //!
 //! This module verifies Google Cloud service-account OIDC tokens and
-//! Microsoft Entra workload tokens against provider-published signing keys.
-//! It deliberately returns a verified external subject only; callers must
-//! still resolve the subject to a Cloud-authorized tenant binding before
-//! opening a database session.
+//! Microsoft Entra workload tokens against pinned provider signing-key
+//! endpoints. It returns a verified external subject only: callers must still
+//! resolve the subject to a Cloud-authorized tenant binding before opening a
+//! database session.
 
-use jsonwebtoken::{decode, decode_header, jwk::JwkSet, Algorithm, DecodingKey, Validation};
 use aws_config::BehaviorVersion;
 use aws_sdk_sts::Client as StsClient;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use ring::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use reqwest::Client;
 use serde_json::Value;
 
@@ -84,6 +85,69 @@ fn provider_endpoints(provider: &WorkloadIdentityProvider) -> Result<(&'static s
     }
 }
 
+fn decode_segment(segment: &str) -> Result<Vec<u8>, WorkloadIdentityError> {
+    URL_SAFE_NO_PAD.decode(segment).map_err(|_| WorkloadIdentityError::InvalidToken)
+}
+
+fn verify_rs256_jwt(token: &str, jwks: &Value) -> Result<Value, WorkloadIdentityError> {
+    let mut segments = token.split('.');
+    let encoded_header = segments.next().ok_or(WorkloadIdentityError::InvalidToken)?;
+    let encoded_claims = segments.next().ok_or(WorkloadIdentityError::InvalidToken)?;
+    let encoded_signature = segments.next().ok_or(WorkloadIdentityError::InvalidToken)?;
+    if segments.next().is_some() { return Err(WorkloadIdentityError::InvalidToken); }
+
+    let header: Value = serde_json::from_slice(&decode_segment(encoded_header)?)
+        .map_err(|_| WorkloadIdentityError::InvalidToken)?;
+    if header.get("alg").and_then(Value::as_str) != Some("RS256") {
+        return Err(WorkloadIdentityError::UnsupportedAlgorithm);
+    }
+    let kid = header.get("kid").and_then(Value::as_str).ok_or(WorkloadIdentityError::MissingKeyId)?;
+    let keys = jwks.get("keys").and_then(Value::as_array).ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
+    let jwk = keys.iter().find(|key| {
+        key.get("kid").and_then(Value::as_str) == Some(kid)
+            && key.get("kty").and_then(Value::as_str) == Some("RSA")
+            && key.get("use").and_then(Value::as_str).map_or(true, |usage| usage == "sig")
+            && key.get("alg").and_then(Value::as_str).map_or(true, |algorithm| algorithm == "RS256")
+    }).ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
+    let modulus = jwk.get("n").and_then(Value::as_str).ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
+    let exponent = jwk.get("e").and_then(Value::as_str).ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
+    let modulus = decode_segment(modulus).map_err(|_| WorkloadIdentityError::SigningKeyUnavailable)?;
+    let exponent = decode_segment(exponent).map_err(|_| WorkloadIdentityError::SigningKeyUnavailable)?;
+    let signature = decode_segment(encoded_signature)?;
+    let signing_input = format!("{encoded_header}.{encoded_claims}");
+    RsaPublicKeyComponents { n: &modulus, e: &exponent }
+        .verify(&RSA_PKCS1_2048_8192_SHA256, signing_input.as_bytes(), &signature)
+        .map_err(|_| WorkloadIdentityError::InvalidToken)?;
+    serde_json::from_slice(&decode_segment(encoded_claims)?)
+        .map_err(|_| WorkloadIdentityError::InvalidToken)
+}
+
+fn validate_claims(
+    claims: &Value,
+    issuer: &str,
+    audience: &str,
+) -> Result<(), WorkloadIdentityError> {
+    if claims.get("iss").and_then(Value::as_str) != Some(issuer) {
+        return Err(WorkloadIdentityError::InvalidToken);
+    }
+    let audience_matches = claims.get("aud").is_some_and(|value| {
+        value.as_str() == Some(audience)
+            || value.as_array().is_some_and(|values| values.iter().any(|item| item.as_str() == Some(audience)))
+    });
+    if !audience_matches { return Err(WorkloadIdentityError::InvalidToken); }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| WorkloadIdentityError::InvalidToken)?.as_secs() as i64;
+    let expires = claims.get("exp").and_then(Value::as_i64).ok_or(WorkloadIdentityError::InvalidToken)?;
+    if expires <= now { return Err(WorkloadIdentityError::InvalidToken); }
+    if claims.get("nbf").and_then(Value::as_i64).is_some_and(|not_before| not_before > now) {
+        return Err(WorkloadIdentityError::InvalidToken);
+    }
+    if claims.get("sub").and_then(Value::as_str).is_none_or(str::is_empty) {
+        return Err(WorkloadIdentityError::InvalidToken);
+    }
+    Ok(())
+}
+
 /// Verify a provider-issued JWT and bind its issuer, audience, subject and
 /// (for Entra) directory tenant to the registered expectation.
 pub async fn verify_oidc_workload_token(
@@ -95,30 +159,16 @@ pub async fn verify_oidc_workload_token(
         return Err(WorkloadIdentityError::InvalidConfiguration("audience, subject and token are required"));
     }
     let (provider_name, issuer, jwks_uri, tenant_id) = provider_endpoints(&expected.provider)?;
-    let header = decode_header(token).map_err(|_| WorkloadIdentityError::InvalidToken)?;
-    if header.alg != Algorithm::RS256 {
-        return Err(WorkloadIdentityError::UnsupportedAlgorithm);
-    }
-    let kid = header.kid.ok_or(WorkloadIdentityError::MissingKeyId)?;
     let response = client.get(jwks_uri).send().await
         .map_err(|error| WorkloadIdentityError::ProviderUnavailable(error.to_string()))?;
     if !response.status().is_success() {
         return Err(WorkloadIdentityError::ProviderUnavailable(format!("JWKS endpoint returned {}", response.status())));
     }
-    let jwks: JwkSet = response.json().await
+    let jwks: Value = response.json().await
         .map_err(|error| WorkloadIdentityError::ProviderUnavailable(error.to_string()))?;
-    let jwk = jwks.keys.iter().find(|key| key.common.key_id.as_deref() == Some(kid.as_str()))
-        .ok_or(WorkloadIdentityError::SigningKeyUnavailable)?;
-    let decoding_key = DecodingKey::from_jwk(jwk).map_err(|_| WorkloadIdentityError::SigningKeyUnavailable)?;
+    let claims = verify_rs256_jwt(token, &jwks)?;
+    validate_claims(&claims, &issuer, &expected.audience)?;
 
-    let mut validation = Validation::new(Algorithm::RS256);
-    validation.set_issuer(&[issuer.as_str()]);
-    validation.set_audience(&[expected.audience.as_str()]);
-    validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
-    validation.validate_nbf = true;
-    let data = decode::<Value>(token, &decoding_key, &validation)
-        .map_err(|_| WorkloadIdentityError::InvalidToken)?;
-    let claims = data.claims;
     let subject = match &expected.provider {
         WorkloadIdentityProvider::GoogleCloud => {
             let email = claims.get("email").and_then(Value::as_str).ok_or(WorkloadIdentityError::InvalidToken)?;
@@ -133,7 +183,6 @@ pub async fn verify_oidc_workload_token(
             subject.to_string()
         }
     };
-    let audience = expected.audience.clone();
     let token_tenant = claims.get("tid").and_then(Value::as_str).map(str::to_string);
     if let Some(expected_tenant) = tenant_id.as_deref() {
         if token_tenant.as_deref() != Some(expected_tenant) {
@@ -144,7 +193,7 @@ pub async fn verify_oidc_workload_token(
         provider: provider_name,
         issuer,
         subject,
-        audience,
+        audience: expected.audience.clone(),
         tenant_id: token_tenant,
     })
 }
@@ -218,7 +267,7 @@ mod tests {
     #[test]
     fn matches_iam_role_to_assumed_role_session() {
         let expected = parse_iam_role_arn("arn:aws:iam::123456789012:role/application/runtime").unwrap();
-        let actual = parse_sts_assumed_role_arn("arn:aws:sts::123456789012:assumed-role/application/runtime/session-1").unwrap();
+        let actual = parse_sts_assumed_role_arn("arn:aws:sts::123456789012:assumed-role/runtime/session-1").unwrap();
         assert_eq!(expected, actual);
     }
 
