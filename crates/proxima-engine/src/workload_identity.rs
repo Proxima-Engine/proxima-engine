@@ -730,7 +730,8 @@ impl WorkloadIdentityRegistry {
 #[cfg(test)]
 mod tests {
     use super::{
-        parse_iam_role_arn, parse_sts_assumed_role_arn, provider_endpoints, validate_claims,
+        aws_runtime_principal_matches, parse_iam_role_arn, parse_sts_assumed_role_arn,
+        provider_endpoints, validate_claims,
         WorkloadIdentityError, WorkloadIdentityProvider,
     };
     use serde_json::json;
@@ -772,6 +773,27 @@ mod tests {
                 .unwrap();
         assert_eq!(expected, actual);
         assert!(parse_iam_role_arn("arn:aws:iam::123456789012:role/application/runtime").is_none());
+    }
+
+    #[test]
+    fn aws_attestation_matches_exact_account_and_role_but_not_path_or_other_role() {
+        let expected = "arn:aws:iam::123456789012:role/runtime";
+        assert!(aws_runtime_principal_matches(
+            expected,
+            "arn:aws:sts::123456789012:assumed-role/runtime/session-1"
+        ));
+        assert!(!aws_runtime_principal_matches(
+            expected,
+            "arn:aws:sts::999999999999:assumed-role/runtime/session-1"
+        ));
+        assert!(!aws_runtime_principal_matches(
+            expected,
+            "arn:aws:sts::123456789012:assumed-role/other-role/session-1"
+        ));
+        assert!(!aws_runtime_principal_matches(
+            "arn:aws:iam::123456789012:role/application/runtime",
+            "arn:aws:sts::123456789012:assumed-role/runtime/session-1"
+        ));
     }
 
     #[test]
