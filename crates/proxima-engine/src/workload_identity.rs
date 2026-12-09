@@ -900,6 +900,20 @@ mod registry_tests {
         assert_eq!(revoked, vec![id.to_owned()]);
     }
 
+    #[test]
+    fn stale_signed_identity_snapshot_clears_authorizations_and_returns_revocations() {
+        let registry = WorkloadIdentityRegistry::default();
+        let id = "00000000-0000-4000-8000-000000000001";
+        let tenant = "00000000-0000-4000-8000-000000000002";
+        registry.replace_from_signed_bundle(&json!({
+            "workload_identity_bindings":[google_binding(id, tenant)]
+        })).unwrap();
+        let expired = registry.expire_if_stale(std::time::Duration::ZERO);
+        assert_eq!(expired, vec![id.to_owned()]);
+        assert!(registry.bindings.read().unwrap().is_empty());
+        assert!(registry.ensure_fresh().is_err());
+    }
+
     #[tokio::test]
     async fn unknown_binding_is_denied_before_any_provider_network_request() {
         let registry = WorkloadIdentityRegistry::default();
