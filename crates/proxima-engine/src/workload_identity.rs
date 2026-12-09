@@ -119,7 +119,7 @@ pub async fn verify_oidc_workload_token(
     let data = decode::<Value>(token, &decoding_key, &validation)
         .map_err(|_| WorkloadIdentityError::InvalidToken)?;
     let claims = data.claims;
-    let subject = match expected.provider {
+    let subject = match &expected.provider {
         WorkloadIdentityProvider::GoogleCloud => {
             let email = claims.get("email").and_then(Value::as_str).ok_or(WorkloadIdentityError::InvalidToken)?;
             if claims.get("email_verified").and_then(Value::as_bool) != Some(true) || email != expected.subject {
@@ -133,10 +133,7 @@ pub async fn verify_oidc_workload_token(
             subject.to_string()
         }
     };
-    let audience = claims.get("aud").and_then(Value::as_str)
-        .map(str::to_string)
-        .or_else(|| claims.get("aud").and_then(Value::as_array).and_then(|values| values.iter().find_map(Value::as_str)).map(str::to_string))
-        .unwrap_or_else(|| expected.audience.clone());
+    let audience = expected.audience.clone();
     let token_tenant = claims.get("tid").and_then(Value::as_str).map(str::to_string);
     if let Some(expected_tenant) = tenant_id.as_deref() {
         if token_tenant.as_deref() != Some(expected_tenant) {
