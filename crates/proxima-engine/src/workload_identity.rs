@@ -142,7 +142,7 @@ fn validate_claims(
     if claims.get("nbf").and_then(Value::as_i64).is_some_and(|not_before| not_before > now) {
         return Err(WorkloadIdentityError::InvalidToken);
     }
-    if claims.get("sub").and_then(Value::as_str).is_none_or(str::is_empty) {
+    if claims.get("sub").and_then(Value::as_str).map_or(true, str::is_empty) {
         return Err(WorkloadIdentityError::InvalidToken);
     }
     Ok(())
