@@ -902,15 +902,6 @@ async fn pull_and_stage_database_config_once(
     let mut verify = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     verify.update(format!("proxima-node-config-bundle-v1\n{bundle_bytes}").as_bytes());
     verify.verify_slice(&hex::decode(bundle_signature)?)?;
-    attest_pending_aws_identity_bindings(
-        &client,
-        &heartbeat_url,
-        &node_id,
-        &organization_id,
-        &signing_key,
-        &bundle,
-    )
-    .await?;
     // Apply identity revocations as soon as the signed Cloud bundle is trusted.
     // Database gateway staging may fail independently and must not delay
     // cancellation of sessions tied to a revoked workload identity.
@@ -936,6 +927,15 @@ async fn pull_and_stage_database_config_once(
     workload_session_registry
         .apply_revocation_snapshot(std::iter::empty::<String>())
         .await;
+    attest_pending_aws_identity_bindings(
+        &client,
+        &heartbeat_url,
+        &node_id,
+        &organization_id,
+        &signing_key,
+        &bundle,
+    )
+    .await?;
 
     let mut derive = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     derive.update(format!("proxima-node-config-envelope-key-v1\n{node_id}").as_bytes());
