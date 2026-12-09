@@ -504,6 +504,7 @@ mod tests {
 mod registry_tests {
     use super::{WorkloadIdentityError, WorkloadIdentityRegistry};
     use serde_json::json;
+    use reqwest::Client;
 
     fn google_binding(id: &str, tenant: &str) -> serde_json::Value {
         json!({
