@@ -100,6 +100,7 @@ mod tests {
             expires_at: 2_000,
             emergency: false,
             emergency_nonce_hash: None,
+            workload_binding_id: None,
         };
 
         assert_eq!(binding.bind(other, 1_000), Err(BindingError::AlreadyBound));
@@ -126,6 +127,7 @@ mod tests {
             expires_at: 3_000,
             emergency: false,
             emergency_nonce_hash: None,
+            workload_binding_id: None,
         };
 
         binding.bind(other, 1_000).unwrap();
