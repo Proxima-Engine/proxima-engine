@@ -129,6 +129,9 @@ jobs:
         run: cargo build -p proxima-engine --release
       - name: Build MySQL protocol gateway
         run: cargo build -p proxima-engine --bin proxima-mysql-gateway
+      - name: Provider-native revocation code contract
+        run: bash scripts/verify-provider-revocation-contract.sh
+
       - name: Elasticsearch acceptance script syntax
         run: bash -n scripts/test-elasticsearch-tenant-isolation.sh && bash -n scripts/test-opensearch-tenant-isolation.sh && bash -n scripts/test-dynamodb-leading-keys-aws.sh
 
