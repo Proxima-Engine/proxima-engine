@@ -176,7 +176,8 @@ fn parse_iam_role_arn(arn: &str) -> Option<(&str, &str)> {
     if parts.len() != 6 || parts[0] != "arn" || parts[1] != "aws" || parts[2] != "iam" || parts[4].len() != 12 {
         return None;
     }
-    let role = parts[5].strip_prefix("role/")?;
+    let role_path = parts[5].strip_prefix("role/")?;
+    let role = role_path.rsplit('/').next()?;
     if role.is_empty() || role.contains('*') { return None; }
     Some((parts[4], role))
 }
