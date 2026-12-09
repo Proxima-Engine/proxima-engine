@@ -2881,6 +2881,7 @@ dependencies = [
  "async-trait",
  "aws-config",
  "aws-sdk-iam",
+ "aws-sdk-sts",
  "base64 0.22.1",
  "bytes",
  "futures-util",
