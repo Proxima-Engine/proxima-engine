@@ -877,7 +877,7 @@ mod tests {
                 protocol_version: crate::protocol::PROTOCOL_3_0,
                 parameters: vec![
                     ("options".into(), "-c statement_timeout=1000".into()),
-                    ("user".into(), "proxima_tenant_tenant-a".into()),
+                    ("user".into(), "proxima_tenant_tenant_a".into()),
                 ],
             }
         );
