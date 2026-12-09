@@ -144,7 +144,7 @@ pub async fn establish_with_workload_identity(
 
 async fn prepare_startup_with_identity(
     protocol_version: i32,
-    mut parameters: Vec<(String, String)>,
+    parameters: Vec<(String, String)>,
     verifier: Option<&TenantTokenVerifier>,
     tenant_role_prefix: &str,
     workload_registry: Option<&WorkloadIdentityRegistry>,
