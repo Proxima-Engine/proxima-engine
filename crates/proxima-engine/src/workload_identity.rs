@@ -672,6 +672,24 @@ impl WorkloadIdentityRegistry {
         }
     }
 
+    /// Check that a binding remains present in the latest fresh Cloud snapshot.
+    /// Gateways use this between commands to terminate sessions after revocation.
+    pub fn binding_is_active_for_tenant(
+        &self,
+        binding_id: &str,
+        tenant_id: &str,
+    ) -> Result<bool, WorkloadIdentityError> {
+        self.ensure_fresh()?;
+        let bindings = self.bindings.read().map_err(|_| {
+            WorkloadIdentityError::InvalidConfiguration("workload identity registry is unavailable")
+        })?;
+        Ok(bindings.iter().any(|binding| {
+            binding.binding_id == binding_id
+                && binding.tenant_id == tenant_id
+                && binding.verification_status == "verified"
+        }))
+    }
+
     /// Resolve a requested binding ID against the signed Cloud registry and
     /// prove the caller's external identity before tenant-token authorization.
     pub async fn authorize(
