@@ -62,12 +62,7 @@ impl SqlServerTenant {
         identity_client: &reqwest::Client,
     ) -> Result<Self, SqlServerTenantError> {
         registry
-            .authorize_for_tenant(
-                binding_id,
-                provider_token,
-                agata_tenant_id,
-                identity_client,
-            )
+            .authorize_for_tenant(binding_id, provider_token, agata_tenant_id, identity_client)
             .await
             .map_err(|_| provider("Cloud workload identity admission failed"))?;
         Self::new(tenant_key, password)
