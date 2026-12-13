@@ -137,7 +137,9 @@ impl OracleTenant {
         // Account locking blocks new logins; disconnect existing database sessions too.
         // This requires the separately configured administrative executor to have
         // the Oracle privilege needed for ALTER SYSTEM DISCONNECT SESSION.
-        exec.terminate_user_sessions(&self.username).await.map_err(provider)?;
+        exec.terminate_user_sessions(&self.username)
+            .await
+            .map_err(provider)?;
         Ok(())
     }
     /// Destructive offboarding. Removes the schema and all tenant-owned objects.
@@ -286,14 +288,23 @@ impl OracleExecutor for OracleRsExecutor {
             &[oracle_rs::Value::String(user.to_owned())],
         ).await.map_err(|e| e.to_string())?;
         for row in result.rows {
-            let sid = row.get_string(0).ok_or_else(|| "Oracle session SID is missing".to_owned())?
-                .parse::<u32>().map_err(|e| format!("invalid Oracle session SID: {e}"))?;
-            let serial = row.get_string(1).ok_or_else(|| "Oracle session serial is missing".to_owned())?
-                .parse::<u32>().map_err(|e| format!("invalid Oracle session serial: {e}"))?;
-            connection.execute(
-                &format!("ALTER SYSTEM DISCONNECT SESSION '{sid},{serial}' IMMEDIATE"),
-                &[],
-            ).await.map_err(|e| e.to_string())?;
+            let sid = row
+                .get_string(0)
+                .ok_or_else(|| "Oracle session SID is missing".to_owned())?
+                .parse::<u32>()
+                .map_err(|e| format!("invalid Oracle session SID: {e}"))?;
+            let serial = row
+                .get_string(1)
+                .ok_or_else(|| "Oracle session serial is missing".to_owned())?
+                .parse::<u32>()
+                .map_err(|e| format!("invalid Oracle session serial: {e}"))?;
+            connection
+                .execute(
+                    &format!("ALTER SYSTEM DISCONNECT SESSION '{sid},{serial}' IMMEDIATE"),
+                    &[],
+                )
+                .await
+                .map_err(|e| e.to_string())?;
         }
         Ok(())
     }

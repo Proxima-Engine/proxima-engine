@@ -3,6 +3,19 @@
 Use this guide to run the Engine test suite, exercise tenant isolation across PostgreSQL, MySQL, MariaDB, CockroachDB, MongoDB, Redis, SQLite, Oracle, SQL Server's native database-per-tenant profile, Cassandra's keyspace-per-tenant profile, DynamoDB IAM policy helpers and Elasticsearch/OpenSearch native-role policy helpers, verify the Docker image build and PgBouncer transaction-pool separation, inspect runtime endpoints, and validate signed local evidence. Record the exact source commit and toolchain with each result.
 
 ## Unified tenant-security acceptance
+## Bounded formal reference model
+
+Run the provider-aware identity and revocation model:
+
+```bash
+bash scripts/verify-formal-isolation-model.sh
+```
+
+The model explores the shared tenant-boundary invariants across all twelve
+provider families. It complements, but does not replace, real-provider
+acceptance. The unified runner executes it automatically and records a
+separate `formal_model` result.
+
 
 For the developer-facing one-command tenant A/B, cross-tenant attack, break-glass and fail-closed workflow across supported providers, use the [Tenant Security Acceptance guide](TENANT_SECURITY_ACCEPTANCE.md) and run `bash scripts/verify-tenant-security.sh` from the repository root. The runner records PASS, FAIL and SKIP separately and writes JSON and Markdown evidence.
 
@@ -248,3 +261,13 @@ The AWS acceptance script requires two distinct least-privilege AWS CLI profiles
     bash scripts/test-dynamodb-leading-keys-aws.sh
 
 It verifies own-partition reads/writes, cross-tenant GetItem and Query denial, and Scan denial against real AWS IAM. DynamoDB Local is not an acceptable substitute. Use a disposable AWS account/table and never run the script against production data.
+
+## Universal policy and evidence assurance
+
+The Engine exposes a typed, fail-closed provider policy compiler in `universal_policy.rs`. It emits declarative provider profiles for the twelve supported database families; it does not interpolate identifiers into SQL or claim a provider has capabilities it does not have. Provider limitations are included in every plan. Run `cargo test -p proxima-engine universal_policy::tests` and `cargo test -p proxima-engine isolation_assurance::tests`.
+
+`python3 scripts/run-isolation-chaos.py` creates a deterministic fault-scenario manifest. Manifest entries remain `NOT_EXECUTED` until connected to a real runtime fault-injection adapter; this output is not test evidence and must never be counted as PASS.
+
+The draft AP-TIS standard is at `docs/standard/AGATA-TENANT-ISOLATION-STANDARD-v1.md`. Compliance readiness mappings are in the Cloud repository at `docs/compliance/control-mappings.v1.json`; these are evidence crosswalks, not certifications.
+
+The Cloud PostgreSQL integration test accepts `PROXIMA_TEST_PG_HOST`, `PROXIMA_TEST_PG_PORT`, `PROXIMA_TEST_PG_USER`, `PROXIMA_TEST_PG_PASSWORD`, and `PROXIMA_TEST_PG_DATABASE`. Its default local test credentials are `proxima` / `proxima-dev-only` / `proxima_dev` on 127.0.0.1:5432. Set these variables to match the disposable test instance before running the real PostgreSQL test.

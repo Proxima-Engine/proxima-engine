@@ -261,7 +261,10 @@ impl SqlServerTenant {
             .map_err(provider)?;
         // Disable future logins and terminate every existing SQL Server session
         // for this tenant login. Lack of KILL/DMV permission is a hard failure.
-        executor.execute(&terminate_sessions_sql(&self.login)).await.map_err(provider)
+        executor
+            .execute(&terminate_sessions_sql(&self.login))
+            .await
+            .map_err(provider)
     }
 
     /// Destructive offboarding. Invoke only after an explicit data-retention decision.

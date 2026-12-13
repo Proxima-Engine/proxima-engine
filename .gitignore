@@ -4,3 +4,6 @@ pgbouncer-userlist.txt
 pgbouncer-userlist.txt
 verification-results/
 scripts/provider-bench-config.json
+
+# Rust build artifacts
+/target/

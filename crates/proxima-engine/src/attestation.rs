@@ -74,31 +74,64 @@ impl AttestationLedger {
         let end = unix_now()?;
         let start = end.saturating_sub(3600);
         let previous_hash = previous_hash(&self.config.ledger_path).await?;
+        let identity_path = std::env::var_os("PROXIMA_ATTESTATION_PRIVATE_KEY_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                self.config
+                    .ledger_path
+                    .with_extension("attestation-ed25519.pk8")
+            });
+        let identity =
+            crate::attestation_identity::LocalAttestationIdentity::load_or_create(&identity_path)?;
+        let public = identity.public_identity();
         let canonical = format!(
-            "attestation_version=1\norganization_id={}\nnode_id={}\nepoch_timestamp_start={}\nepoch_timestamp_end={}\ntotal_processed_queries={}\nauthenticated_tenant_sessions={}\nblocked_unauthorized_violations={}\np99_latency_overhead_ms={}\nforce_rls_active={}\ntls_termination_enforced={}\ncircuit_breaker_tripped={}\nprevious_block_hash={}\n",
+            "attestation_version=2\norganization_id={}\nnode_id={}\nepoch_timestamp_start={}\nepoch_timestamp_end={}\ntotal_processed_queries={}\nauthenticated_tenant_sessions={}\nblocked_unauthorized_violations={}\np99_latency_overhead_ms={}\nforce_rls_active={}\ntls_termination_enforced={}\ncircuit_breaker_tripped={}\nprevious_block_hash={}\n",
             safe(&self.config.organization_id), safe(&self.config.node_id), start, end,
             telemetry.total_processed_queries, telemetry.authenticated_tenant_sessions,
             telemetry.blocked_unauthorized_violations, telemetry.p99_latency_overhead_ms,
             state.force_rls_active, state.tls_termination_enforced, state.circuit_breaker_tripped, previous_hash
         );
         let digest = hex_sha256(canonical.as_bytes());
-        let mut mac =
-            HmacSha256::new_from_slice(self.config.signing_key.as_deref().unwrap_or_default())
-                .map_err(|_| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        "invalid attestation signing key",
-                    )
-                })?;
-        mac.update(digest.as_bytes());
-        let signature = hex_bytes(&mac.finalize().into_bytes());
-        let record = format!("{{\"attestation_version\":1,\"organization_id\":\"{}\",\"node_id\":\"{}\",\"epoch_timestamp_start\":{},\"epoch_timestamp_end\":{},\"telemetry_summary\":{{\"total_processed_queries\":{},\"authenticated_tenant_sessions\":{},\"blocked_unauthorized_violations\":{},\"p99_latency_overhead_ms\":{}}},\"security_state\":{{\"force_rls_active\":{},\"tls_termination_enforced\":{},\"circuit_breaker_tripped\":{}}},\"previous_block_hash\":\"{}\",\"canonical_payload\":\"{}\",\"block_hash\":\"{}\",\"block_hash_signature\":\"{}\"}}\n",
-            json_escape(&self.config.organization_id), json_escape(&self.config.node_id), start, end,
-            telemetry.total_processed_queries, telemetry.authenticated_tenant_sessions,
-            telemetry.blocked_unauthorized_violations, telemetry.p99_latency_overhead_ms,
-            state.force_rls_active, state.tls_termination_enforced, state.circuit_breaker_tripped,
-            previous_hash, json_escape(&canonical), digest, signature
-        );
+        let signature = hex::encode(identity.sign_block_hash(
+            &safe(&self.config.organization_id),
+            &safe(&self.config.node_id),
+            &digest,
+        ));
+        let registration_signature = crate::attestation_identity::key_registration_signature(
+            self.config.signing_key.as_deref().unwrap_or_default(),
+            &safe(&self.config.organization_id),
+            &safe(&self.config.node_id),
+            &public.key_id,
+            &public.fingerprint_sha256,
+        )?;
+        let mut record = serde_json::json!({
+            "attestation_version": 2,
+            "organization_id": self.config.organization_id,
+            "node_id": self.config.node_id,
+            "epoch_timestamp_start": start,
+            "epoch_timestamp_end": end,
+            "telemetry_summary": {
+                "total_processed_queries": telemetry.total_processed_queries,
+                "authenticated_tenant_sessions": telemetry.authenticated_tenant_sessions,
+                "blocked_unauthorized_violations": telemetry.blocked_unauthorized_violations,
+                "p99_latency_overhead_ms": telemetry.p99_latency_overhead_ms
+            },
+            "security_state": {
+                "force_rls_active": state.force_rls_active,
+                "tls_termination_enforced": state.tls_termination_enforced,
+                "circuit_breaker_tripped": state.circuit_breaker_tripped
+            },
+            "previous_block_hash": previous_hash,
+            "canonical_payload": canonical,
+            "block_hash": digest,
+            "block_hash_signature": signature,
+            "signature_algorithm": "Ed25519",
+            "signing_key_id": public.key_id,
+            "attestation_public_key": public.public_key_hex,
+            "key_registration_signature": registration_signature
+        })
+        .to_string();
+        record.push('\n');
         if let Some(parent) = self.config.ledger_path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
@@ -277,23 +310,88 @@ impl AttestationLedger {
                     error: Some(format!("missing signature at line {}", index + 1)),
                 });
             };
-            if let Some(key) = self.config.signing_key.as_deref() {
-                let mut mac = HmacSha256::new_from_slice(key).map_err(|_| {
-                    io::Error::new(io::ErrorKind::InvalidInput, "invalid signing key")
-                })?;
-                mac.update(hash.as_bytes());
-                if hex_bytes(&mac.finalize().into_bytes()) != signature {
-                    return Ok(ChainVerification {
-                        valid: false,
-                        records: count,
-                        error: Some(format!("signature mismatch at line {}", index + 1)),
-                    });
+            let value: serde_json::Value = serde_json::from_str(line).map_err(|error| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("invalid ledger JSON: {error}"),
+                )
+            })?;
+            let version = value
+                .get("attestation_version")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(1);
+            let algorithm_valid = match value.get("signature_algorithm") {
+                None if version == 1 => true, // Historical v1 records predate this field.
+                Some(algorithm) if algorithm.as_str() == Some("HMAC-SHA256") => version == 1,
+                Some(algorithm) if algorithm.as_str() == Some("Ed25519") => version == 2,
+                _ => false,
+            };
+            let signature_valid = if !algorithm_valid {
+                false
+            } else if version == 1 {
+                if let Some(key) = self.config.signing_key.as_deref() {
+                    let mut mac = HmacSha256::new_from_slice(key).map_err(|_| {
+                        io::Error::new(io::ErrorKind::InvalidInput, "invalid signing key")
+                    })?;
+                    mac.update(hash.as_bytes());
+                    hex_bytes(&mac.finalize().into_bytes()) == signature
+                } else {
+                    false
+                }
+            } else if version == 2 {
+                let public_key = value
+                    .get("attestation_public_key")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|key| hex::decode(key).ok());
+                let key_id = value
+                    .get("signing_key_id")
+                    .and_then(serde_json::Value::as_str);
+                match (public_key, key_id) {
+                    (Some(public_key), Some(key_id)) => {
+                        let fingerprint = hex::encode(Sha256::digest(&public_key));
+                        let expected_key_id = format!("ed25519-{}", &fingerprint[..24]);
+                        let key_id_valid = key_id == expected_key_id;
+                        let block_signature_valid = crate::attestation_identity::verify_block_hash(
+                            &public_key,
+                            &safe(&self.config.organization_id),
+                            &safe(&self.config.node_id),
+                            key_id,
+                            &hash,
+                            &hex::decode(&signature).unwrap_or_default(),
+                        );
+                        let registration_valid = if let Some(node_key) =
+                            self.config.signing_key.as_deref()
+                        {
+                            let proof = crate::attestation_identity::key_registration_signature(
+                                node_key,
+                                &safe(&self.config.organization_id),
+                                &safe(&self.config.node_id),
+                                key_id,
+                                &fingerprint,
+                            )
+                            .ok();
+                            proof.as_deref()
+                                == value
+                                    .get("key_registration_signature")
+                                    .and_then(serde_json::Value::as_str)
+                        } else {
+                            false
+                        };
+                        key_id_valid && block_signature_valid && registration_valid
+                    }
+                    _ => false,
                 }
             } else {
+                false
+            };
+            if !signature_valid {
                 return Ok(ChainVerification {
                     valid: false,
                     records: count,
-                    error: Some("signing key is not configured".into()),
+                    error: Some(format!(
+                        "signature verification failed at line {}",
+                        index + 1
+                    )),
                 });
             }
             previous = hash;
@@ -442,13 +540,7 @@ fn safe(value: &str) -> String {
         .take(128)
         .collect()
 }
-fn json_escape(value: &str) -> String {
-    value
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
-        .replace('\r', "\\r")
-}
+
 fn hex_sha256(input: &[u8]) -> String {
     let digest = Sha256::digest(input);
     hex_bytes(&digest)
@@ -466,6 +558,67 @@ fn unix_now() -> io::Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn legacy_v1_hmac_records_remain_verifiable() {
+        let path =
+            std::env::temp_dir().join(format!("proxima-attest-v1-{}.jsonl", std::process::id()));
+        let _ = tokio::fs::remove_file(&path).await;
+        let key = b"01234567890123456789012345678901";
+        let canonical = concat!(
+            "attestation_version=1\n",
+            "organization_id=org-test\n",
+            "node_id=node-test\n",
+            "epoch_timestamp_start=100\n",
+            "epoch_timestamp_end=200\n",
+            "total_processed_queries=5\n",
+            "authenticated_tenant_sessions=3\n",
+            "blocked_unauthorized_violations=1\n",
+            "p99_latency_overhead_ms=2.5\n",
+            "force_rls_active=true\n",
+            "tls_termination_enforced=true\n",
+            "circuit_breaker_tripped=false\n",
+            "previous_block_hash=GENESIS\n"
+        );
+        let hash = hex_sha256(canonical.as_bytes());
+        let mut mac = HmacSha256::new_from_slice(key).unwrap();
+        mac.update(hash.as_bytes());
+        let signature = hex_bytes(&mac.finalize().into_bytes());
+        let record = serde_json::json!({
+            "attestation_version": 1,
+            "organization_id": "org-test",
+            "node_id": "node-test",
+            "epoch_timestamp_start": 100,
+            "epoch_timestamp_end": 200,
+            "telemetry_summary": {
+                "total_processed_queries": 5,
+                "authenticated_tenant_sessions": 3,
+                "blocked_unauthorized_violations": 1,
+                "p99_latency_overhead_ms": 2.5
+            },
+            "security_state": {
+                "force_rls_active": true,
+                "tls_termination_enforced": true,
+                "circuit_breaker_tripped": false
+            },
+            "previous_block_hash": "GENESIS",
+            "canonical_payload": canonical,
+            "block_hash": hash,
+            "block_hash_signature": signature
+        });
+        tokio::fs::write(&path, format!("{}\n", record))
+            .await
+            .unwrap();
+        let ledger = AttestationLedger::new(AttestationConfig {
+            ledger_path: path.clone(),
+            signing_key: Some(key.to_vec()),
+            organization_id: "org-test".into(),
+            node_id: "node-test".into(),
+        });
+        assert_eq!(ledger.verify_chain().await.unwrap().records, 1);
+        assert!(ledger.verify_chain().await.unwrap().valid);
+        let _ = tokio::fs::remove_file(path).await;
+    }
+
     #[tokio::test]
     async fn signed_records_chain_and_detect_tampering() {
         let path =
@@ -496,5 +649,38 @@ mod tests {
             .await
             .is_err());
         let _ = tokio::fs::remove_file(path).await;
+    }
+    #[tokio::test]
+    async fn v2_rejects_algorithm_and_key_id_metadata_tampering() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("attestations.jsonl");
+        let node_key = b"01234567890123456789012345678901";
+        let ledger = AttestationLedger::new(AttestationConfig {
+            ledger_path: path.clone(),
+            signing_key: Some(node_key.to_vec()),
+            organization_id: "org-test".into(),
+            node_id: "node-test".into(),
+        });
+        ledger
+            .append_hourly(TelemetrySummary::default(), SecurityState::default())
+            .await
+            .unwrap();
+
+        let original = tokio::fs::read_to_string(&path).await.unwrap();
+        let record: serde_json::Value = serde_json::from_str(original.trim()).unwrap();
+
+        let mut wrong_algorithm = record.clone();
+        wrong_algorithm["signature_algorithm"] = serde_json::json!("HMAC-SHA256");
+        tokio::fs::write(&path, format!("{wrong_algorithm}\n"))
+            .await
+            .unwrap();
+        assert!(!ledger.verify_chain().await.unwrap().valid);
+
+        let mut wrong_key_id = record;
+        wrong_key_id["signing_key_id"] = serde_json::json!("ed25519-000000000000000000000000");
+        tokio::fs::write(&path, format!("{wrong_key_id}\n"))
+            .await
+            .unwrap();
+        assert!(!ledger.verify_chain().await.unwrap().valid);
     }
 }
