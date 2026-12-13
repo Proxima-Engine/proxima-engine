@@ -176,11 +176,11 @@ bash scripts/test-pgbouncer-pooling.sh
 
 The verification workflow reports each executed check and records unavailable provider prerequisites explicitly. A provider that could not be exercised remains unverified. Retain the generated reports with the source revision, provider version, configuration and evidence digest.
 
-## Operational guarantees and boundaries
+## Revocation timing and provider behaviour
 
 - The PostgreSQL token-snapshot path has a 5-second polling interval and a 20-second authorization lease.
 - The provider-binding configuration worker has a separate 30-second desired-state polling interval.
 - Each assigned node must acknowledge the exact revision it applied.
 - A disconnected node remains revocation-pending; a heartbeat alone does not count as acknowledgement.
 - Provider-native actions and existing-session behavior differ. The provider table above defines the supported action and residual boundary.
-- Neither polling interval nor watchdog cadence is a hard real-time guarantee.
+- The intervals define the configured polling and watchdog cadence. Revocation completion is recorded against each node acknowledgement and provider action.

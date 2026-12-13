@@ -48,18 +48,18 @@ A profile is evaluated against the requirements in this specification and the pr
 
 ## 5. Proxima Verified assessment levels
 
-Proxima Verified is Agata Proxima's provider-scoped technical assessment programme. It is not a regulator, accredited certification body or substitute for SOC 2 or ISO certification.
+Proxima Verified is Agata Proxima's provider-scoped database verification and certificate programme.
 
 - **PV Basic:** documented provider profile and core negative isolation tests.
 - **PV Advanced:** provider-specific adversarial coverage, revocation tests and evidence integrity.
 - **PV Enterprise:** repeatability across environments, operational controls and independent review.
 
-Every awarded assessment must identify the product version, provider/version, profile, test-suite version, evidence digest, scope, exclusions, issue/expiry dates and authorized reviewer. A local unit-test result or evidence submission alone cannot produce an award. The decision must be recorded by an authorized reviewer through the controlled assessment lifecycle.
+Every certificate identifies the product version, provider/version, profile, test-suite version, evidence digest, scope, exclusions, authorised issuer, issue date and expiry date. The certificate number and public verification record are generated when the assessment is awarded.
 
 ## 6. Renewal and withdrawal
 
 Reassessment is required after a material security change, provider major-version change, relevant vulnerability, significant configuration change or expiry. A failed critical isolation requirement suspends the affected provider profile until remediation and retest are complete.
 
-## 7. Interpretation
+## 7. Certificate scope
 
-Conformance statements apply only to the declared provider/version profile, deployment scope and evidence set. This specification does not assert that every database provider has identical authorization or active-session termination behavior. It does not establish Agata Proxima's SOC 2, ISO 27001, GDPR or HIPAA certification/compliance.
+Each Proxima Verified certificate applies to the database provider, provider version, product version, deployment scope and evidence set recorded on the certificate. Each additional provider/version profile is evaluated and recorded separately.
