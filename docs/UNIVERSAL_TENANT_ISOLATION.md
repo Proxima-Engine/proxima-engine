@@ -77,7 +77,7 @@ The implementation supports:
 
 The OIDC startup-token authorization call is connected to the PostgreSQL protocol session path. Other provider adapters continue to use their provider-native tenant identity and authorization controls; they do not independently revalidate these OIDC tokens at every protocol boundary.
 
-The Engine contains secret-manager retrieval adapters for AWS Secrets Manager, Google Secret Manager, Azure Key Vault and HashiCorp Vault. Retrieval requires the relevant Engine node runtime identity or Vault token and permissions to the referenced secret. Secret values are held in memory and zeroized when released; they are not stored in Cloud's identity binding record.
+The workload-identity binding accepts a secret-manager backend identifier and resource reference for AWS Secrets Manager, Google Secret Manager, Azure Key Vault or HashiCorp Vault. The Engine validates and persists these fields in its signed registry. This binding path does not invoke provider secret APIs, retrieve values, refresh them or rotate them. A stored reference is a resource descriptor, not a delivered credential.
 
 Provider-specific acceptance using real accounts, IAM policies and secret-manager permissions remains necessary before making a provider deployment claim.
 
