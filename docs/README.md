@@ -41,8 +41,8 @@ Use this index to go directly to the task you need to complete.
 
 ## Architecture and security
 
-- [Universal tenant isolation — engineering and operations reference](UNIVERSAL_TENANT_ISOLATION.md) — A–H programme, provider semantics, policy compiler, workload identity scope, SDK contract, evidence lifecycle, Proxima Verified and release gates.
-- [AP-TIS v1.0 draft standard](standard/AGATA-TENANT-ISOLATION-STANDARD-v1.md) — normative tenant-isolation requirements and provider profiles.
+- [Universal tenant isolation — engineering and operations reference](UNIVERSAL_TENANT_ISOLATION.md) — system architecture, provider enforcement, workload identity, policy compilation, security verification, assessment evidence and release criteria.
+- [AP-TIS v1.0 technical specification](standard/AGATA-TENANT-ISOLATION-STANDARD-v1.md) — normative tenant-isolation requirements and provider profiles.
 
 - [Multi-database architecture](ARCHITECTURE.md)
 - [Tenant isolation walkthrough](TENANT_ISOLATION.md)
@@ -77,7 +77,7 @@ Use this index to go directly to the task you need to complete.
 
 
 
-The [Tenant isolation guide](TENANT_ISOLATION.md) includes the formal identity/session invariants and the Cloud-managed signed tenant-token revocation protocol, including its bounded authorization lease, fail-closed behavior, Fleet acknowledgement state and provider-specific scope.
+The [Tenant isolation walkthrough](TENANT_ISOLATION.md) provides executable PostgreSQL examples. The [Tenant-Isolation Security Model](TENANT_ISOLATION_SECURITY_MODEL.md) defines identity, tenant ownership and physical-session invariants. The [Tenant Credential Revocation and Session Enforcement](TENANT_CREDENTIAL_REVOCATION.md) guide defines signed token revocation, the authorization lease, node acknowledgement and provider-specific revocation behavior.
 
 ## Project resources
 
