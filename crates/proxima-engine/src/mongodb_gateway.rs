@@ -185,10 +185,12 @@ impl MongoGatewayConfig {
         let max_session_bindings = env_optional("PROXIMA_MONGODB_MAX_SESSION_BINDINGS")
             .unwrap_or_else(|| max_connections.saturating_mul(16).to_string())
             .parse::<usize>()
-            .map_err(|error| io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("invalid PROXIMA_MONGODB_MAX_SESSION_BINDINGS: {error}"),
-            ))?;
+            .map_err(|error| {
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("invalid PROXIMA_MONGODB_MAX_SESSION_BINDINGS: {error}"),
+                )
+            })?;
         if max_session_bindings == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -224,7 +226,9 @@ pub async fn run_mongodb_gateway() -> io::Result<()> {
     };
     let listener = TcpListener::bind(&config.listen_addr).await?;
     let permits = Arc::new(Semaphore::new(config.max_connections));
-    let sessions = Arc::new(MongoSessionRegistry::with_max_sessions(config.max_session_bindings));
+    let sessions = Arc::new(MongoSessionRegistry::with_max_sessions(
+        config.max_session_bindings,
+    ));
 
     info!(listen = %config.listen_addr, upstream = %config.upstream_addr,
         principals = registry.principal_count(), max_connections = config.max_connections,

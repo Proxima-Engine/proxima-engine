@@ -110,7 +110,10 @@ impl DynamoTenant {
     pub async fn revoke<A: DynamoIamAdmin>(&self, admin: &A) -> Result<(), DynamoTenantError> {
         // Preserve the role as a disabled audit object. The explicit deny policy
         // revokes already-issued sessions; the deny trust policy blocks new ones.
-        admin.revoke_role_sessions(&self.role_name()).await.map_err(provider)
+        admin
+            .revoke_role_sessions(&self.role_name())
+            .await
+            .map_err(provider)
     }
 }
 #[async_trait]
@@ -150,15 +153,16 @@ fn unix_seconds_to_rfc3339(timestamp: u64) -> String {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let day_of_era = z - era * 146_097;
-    let year_of_era = (day_of_era - day_of_era / 1_460
-        + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let mut year = year_of_era + era * 400;
-    let day_of_year = day_of_era
-        - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_prime = (5 * day_of_year + 2) / 153;
     let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
     let month = month_prime + if month_prime < 10 { 3 } else { -9 };
-    if month <= 2 { year += 1; }
+    if month <= 2 {
+        year += 1;
+    }
     let hour = seconds / 3_600;
     let minute = (seconds % 3_600) / 60;
     let second = seconds % 60;
@@ -326,7 +330,10 @@ mod tests {
     #[test]
     fn unix_seconds_are_formatted_as_utc_rfc3339() {
         assert_eq!(unix_seconds_to_rfc3339(0), "1970-01-01T00:00:00Z");
-        assert_eq!(unix_seconds_to_rfc3339(1_796_810_400), "2026-12-09T10:00:00Z");
+        assert_eq!(
+            unix_seconds_to_rfc3339(1_796_810_400),
+            "2026-12-09T10:00:00Z"
+        );
     }
 
     #[test]
@@ -334,7 +341,10 @@ mod tests {
         let cutoff = "2026-12-09T10:00:30Z";
         let policy = aws_role_session_revocation_policy(cutoff);
         assert_eq!(policy["Statement"][0]["Effect"], "Deny");
-        assert_eq!(policy["Statement"][0]["Condition"]["DateLessThan"]["aws:TokenIssueTime"], cutoff);
+        assert_eq!(
+            policy["Statement"][0]["Condition"]["DateLessThan"]["aws:TokenIssueTime"],
+            cutoff
+        );
         let trust = aws_deny_role_assumption_policy();
         assert_eq!(trust["Statement"][0]["Effect"], "Deny");
         assert_eq!(trust["Statement"][0]["Action"], "sts:AssumeRole");

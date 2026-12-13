@@ -162,6 +162,10 @@ The Engine repository includes a local operator CLI for node bootstrap and diagn
 
 The Engine security model separates authenticated identity, organization membership, tenant assignment and physical session lifetime. Read the [Tenant-Isolation Security Model](docs/TENANT_ISOLATION_SECURITY_MODEL.md) for the security properties and runtime verification commands, and the [Tenant Credential Revocation and Session Enforcement guide](docs/TENANT_CREDENTIAL_REVOCATION.md) for signed PostgreSQL token revocation, the 20-second authorization lease, Cloud-coordinated tenant-binding revocation across all twelve database families, provider-specific session boundaries, per-node acknowledgement and Prometheus metrics. The [Tenant isolation walkthrough](docs/TENANT_ISOLATION.md) provides reproducible PostgreSQL examples; the [Security guide](docs/SECURITY.md) covers deployment requirements and provider-specific scope.
 
+## Universal tenant isolation programme
+
+The coordinated A–H security programme, provider enforcement boundaries, formal-model scope, workload identity coverage, SDK/framework integration contract, evidence lifecycle, Proxima Verified assessment process, enterprise control mappings and release gates are documented in the [Universal Tenant Isolation Engineering and Operations Reference](docs/UNIVERSAL_TENANT_ISOLATION.md). The [AP-TIS v1.0 draft](docs/standard/AGATA-TENANT-ISOLATION-STANDARD-v1.md) defines the public technical requirements. These documents distinguish implemented behavior from provider acceptance and independent certification requirements.
+
 ## License
 
 See [LICENSE](LICENSE).

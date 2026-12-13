@@ -41,6 +41,9 @@ Use this index to go directly to the task you need to complete.
 
 ## Architecture and security
 
+- [Universal tenant isolation — engineering and operations reference](UNIVERSAL_TENANT_ISOLATION.md) — A–H programme, provider semantics, policy compiler, workload identity scope, SDK contract, evidence lifecycle, Proxima Verified and release gates.
+- [AP-TIS v1.0 draft standard](standard/AGATA-TENANT-ISOLATION-STANDARD-v1.md) — normative tenant-isolation requirements and provider profiles.
+
 - [Multi-database architecture](ARCHITECTURE.md)
 - [Tenant isolation walkthrough](TENANT_ISOLATION.md)
 - [Tenant-isolation security model](TENANT_ISOLATION_SECURITY_MODEL.md)

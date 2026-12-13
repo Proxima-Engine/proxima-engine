@@ -1,7 +1,9 @@
 pub mod attestation;
+pub mod attestation_identity;
 pub mod break_glass;
 pub mod config;
 pub mod dashboard;
+pub mod isolation_assurance;
 pub mod metrics;
 pub mod native_provider_runtime;
 pub mod policy;
@@ -11,7 +13,10 @@ pub mod session;
 pub mod session_registry;
 pub mod tenant;
 pub mod tenant_binding_coordinator;
+pub mod threat_detection;
 pub mod tls;
+pub mod universal_policy;
+pub mod workload_identity;
 
 pub mod mysql_policy;
 

@@ -18,6 +18,37 @@ The model is implemented through signed tenant-context validation, trusted tenan
 | Reauthentication | A new identity requires a new tenant-bound session; it cannot silently inherit an earlier session. |
 | Fail-closed behavior | Missing, malformed, expired, revoked or conflicting context is rejected. |
 
+## Bounded provider-aware reference model
+
+The Engine repository includes an executable finite-state reference model at
+`crates/proxima-engine/tests/formal_isolation_model.rs`. It explores the common
+identity, tenant-binding, physical-session and revocation invariants against all
+twelve supported database families: PostgreSQL, MySQL, MariaDB, CockroachDB,
+MongoDB, Redis, Microsoft SQL Server, SQLite, Oracle Database, Amazon DynamoDB,
+Apache Cassandra and Elasticsearch/OpenSearch.
+
+The model checks organization membership, tenant ownership, provider binding,
+tenant switching, stale physical sessions, identity expiry and clearing,
+monotonic binding revisions, revocation application, and revision-bound
+acknowledgements. A revocation request makes the modeled binding
+non-authorizing before provider acknowledgement; a stale acknowledgement
+cannot complete a newer revision.
+
+This is a bounded reference model, not a proof of the Rust runtime, a database
+server, or every possible production execution. Provider-specific acceptance
+suites remain mandatory and establish only the tested provider version and
+configuration. The model deliberately does not pretend that all databases
+terminate pre-existing sessions with identical timing or semantics.
+
+Run it directly:
+
+```bash
+bash scripts/verify-formal-isolation-model.sh
+```
+
+The unified tenant-security acceptance runner also executes it as the
+`formal_model` case and records its result in the run report.
+
 ## PostgreSQL enforcement
 
 For PostgreSQL, the Engine validates the signed tenant context, maps the verified tenant to its configured PostgreSQL role and establishes a tenant-bound upstream session.

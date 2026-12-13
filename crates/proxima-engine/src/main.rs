@@ -26,6 +26,7 @@ use proxima_engine::{
     sqlserver_runtime::SqlServerRuntime,
     tenant::TenantTokenVerifier,
     tls::{accept_client_tls, client_acceptor, connect_upstream_tls, upstream_connector},
+    workload_identity,
 };
 use sha2::{Digest, Sha256};
 use std::time::Instant;
@@ -37,7 +38,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 async fn deliver_pending_attestations(
     ledger: &AttestationLedger,
@@ -709,6 +710,111 @@ fn validate_assignment_runtime_cardinality(
     Ok(())
 }
 
+fn normalize_sts_assumed_role_arn(value: &str) -> Option<String> {
+    let parts = value.split(':').collect::<Vec<_>>();
+    if parts.len() != 6
+        || parts[0] != "arn"
+        || !matches!(parts[1], "aws" | "aws-us-gov" | "aws-cn")
+        || parts[2] != "sts"
+        || parts[4].len() != 12
+        || !parts[4].bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let resource = parts[5].strip_prefix("assumed-role/")?;
+    let (role_name, session_name) = resource.split_once('/')?;
+    if role_name.is_empty()
+        || session_name.is_empty()
+        || role_name.contains('/')
+        || session_name.contains('/')
+        || role_name.contains('*')
+    {
+        return None;
+    }
+    Some(format!(
+        "arn:{}:iam::{}:role/{}",
+        parts[1], parts[4], role_name
+    ))
+}
+
+async fn attest_pending_aws_workload_bindings(
+    bindings: &serde_json::Value,
+    node_id: &str,
+    organization_id: &str,
+    signing_key: &[u8],
+    heartbeat_url: &str,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let pending = bindings
+        .as_array()
+        .ok_or("workload identity bindings must be an array")?
+        .iter()
+        .filter(|b| {
+            b.get("provider_key").and_then(serde_json::Value::as_str) == Some("aws-iam")
+                && b.get("verification_status")
+                    .and_then(serde_json::Value::as_str)
+                    == Some("pending")
+        })
+        .collect::<Vec<_>>();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let aws_config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+    let sts = aws_sdk_sts::Client::new(&aws_config);
+    let identity = sts.get_caller_identity().send().await?;
+    let caller_arn = identity
+        .arn()
+        .ok_or("AWS STS GetCallerIdentity returned no ARN")?;
+    let principal_arn = normalize_sts_assumed_role_arn(caller_arn)
+        .ok_or("AWS STS returned an unsupported caller ARN; expected an assumed-role identity")?;
+    let endpoint = env::var("PROXIMA_NODE_IDENTITY_PROVIDER_ATTEST_URL").unwrap_or_else(|_| {
+        heartbeat_url.replace(
+            "/api/v1/nodes/heartbeat",
+            "/api/v1/nodes/identity-providers/attest",
+        )
+    });
+    let allow_insecure = env::var("PROXIMA_ATTESTATION_ALLOW_INSECURE_HTTP")
+        .map(|v| v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if !attestation_ingest_url_allowed(&endpoint, allow_insecure) {
+        return Err("AWS identity-provider attestation endpoint must use HTTPS or explicitly permitted local development".into());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()?;
+    let mut matched = false;
+    for binding in pending {
+        if binding
+            .get("principal_arn")
+            .and_then(serde_json::Value::as_str)
+            != Some(principal_arn.as_str())
+        {
+            continue;
+        }
+        matched = true;
+        let binding_id = binding
+            .get("binding_id")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("AWS workload identity binding_id missing")?;
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs() as i64;
+        let nonce = uuid::Uuid::new_v4();
+        let canonical = format!(
+            "proxima-node-identity-provider-attest-v1\n{}\n{}\n{}\n{}\n{}\n{}",
+            node_id, organization_id, binding_id, timestamp, nonce, principal_arn
+        );
+        let mut mac = hmac::Hmac::<Sha256>::new_from_slice(signing_key)?;
+        mac.update(canonical.as_bytes());
+        let signature = hex::encode(mac.finalize().into_bytes());
+        client.post(&endpoint).json(&serde_json::json!({"node_id":node_id,"binding_id":binding_id,"timestamp":timestamp,"nonce":nonce,"principal_arn":principal_arn,"signature":signature})).send().await?.error_for_status()?;
+        info!(%binding_id, %principal_arn, "AWS workload identity verified by signed Engine STS attestation");
+    }
+    if !matched {
+        warn!(%principal_arn, "AWS STS principal does not match any pending organization workload identity binding on this node");
+    }
+    Ok(())
+}
+
 async fn pull_and_stage_database_config_once(
     mysql_runtime: &MysqlRuntime,
     mongo_runtime: &MongoRuntime,
@@ -791,6 +897,29 @@ async fn pull_and_stage_database_config_once(
     let mut verify = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     verify.update(format!("proxima-node-config-bundle-v1\n{bundle_bytes}").as_bytes());
     verify.verify_slice(&hex::decode(bundle_signature)?)?;
+
+    let workload_bindings = bundle
+        .get("workload_identity_bindings")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!([]));
+    let workload_path = workload_identity::default_registry_path();
+    workload_identity::store_registry(&workload_bindings, &workload_path).map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid signed workload identity registry: {error}"),
+        )
+    })?;
+    if let Err(error) = attest_pending_aws_workload_bindings(
+        &workload_bindings,
+        &node_id,
+        &organization_id,
+        &signing_key,
+        &heartbeat_url,
+    )
+    .await
+    {
+        warn!(%error, "pending AWS workload identity remains disabled; STS attestation will be retried on a later configuration pull");
+    }
 
     let mut derive = hmac::Hmac::<Sha256>::new_from_slice(&signing_key)?;
     derive.update(format!("proxima-node-config-envelope-key-v1\n{node_id}").as_bytes());
@@ -1051,7 +1180,10 @@ async fn pull_and_stage_database_config_once(
             .create_new(true)
             .mode(0o600)
             .open(&temporary)?;
-        std::io::Write::write_all(&mut file, serde_json::to_string_pretty(&document)?.as_bytes())?;
+        std::io::Write::write_all(
+            &mut file,
+            serde_json::to_string_pretty(&document)?.as_bytes(),
+        )?;
         file.sync_all()?;
     }
     #[cfg(not(unix))]
@@ -1806,7 +1938,10 @@ fn write_gateway_secret_manifest(
             .create_new(true)
             .mode(0o600)
             .open(&temporary)?;
-        std::io::Write::write_all(&mut file, serde_json::to_string_pretty(&document)?.as_bytes())?;
+        std::io::Write::write_all(
+            &mut file,
+            serde_json::to_string_pretty(&document)?.as_bytes(),
+        )?;
         file.sync_all()?;
     }
     #[cfg(not(unix))]
@@ -2287,237 +2422,293 @@ async fn main() -> io::Result<()> {
     let connection_limit = Arc::new(Semaphore::new(config.max_connections));
 
     let session_registry = SessionRegistry::default();
-        session_registry.configure_snapshot_lease(std::time::Duration::from_secs(20)).await;
-        let freshness_registry = session_registry.clone();
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
-            loop {
-                interval.tick().await;
-                let snapshot_age = freshness_registry.snapshot_age().await;
-                let snapshot_fresh = freshness_registry.snapshot_is_fresh().await;
-                metrics::global().set_revocation_snapshot_freshness(
-                    snapshot_age.map(|age| age.as_secs()),
-                    snapshot_fresh,
-                );
-                if freshness_registry.enforce_snapshot_freshness().await {
-                    metrics::global().revocation_snapshot_stale();
-                    error!("tenant revocation snapshot lease expired; new sessions blocked and active tenant sessions terminated");
-                }
+    session_registry
+        .configure_snapshot_lease(std::time::Duration::from_secs(20))
+        .await;
+    let freshness_registry = session_registry.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+        loop {
+            interval.tick().await;
+            let snapshot_age = freshness_registry.snapshot_age().await;
+            let snapshot_fresh = freshness_registry.snapshot_is_fresh().await;
+            metrics::global().set_revocation_snapshot_freshness(
+                snapshot_age.map(|age| age.as_secs()),
+                snapshot_fresh,
+            );
+            if freshness_registry.enforce_snapshot_freshness().await {
+                metrics::global().revocation_snapshot_stale();
+                error!("tenant revocation snapshot lease expired; new sessions blocked and active tenant sessions terminated");
             }
-        });
-        let revocation_url = std::env::var("PROXIMA_NODE_REVOCATION_PULL_URL")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .or_else(|| std::env::var("PROXIMA_NODE_ENROLLMENT_URL").ok()
-                .map(|value| value.replace("/api/v1/nodes/enroll", "/api/v1/nodes/tenant-revocations/pull")))
-            .or_else(|| std::env::var("PROXIMA_NODE_HEARTBEAT_URL").ok()
-                .map(|value| value.replace("/api/v1/nodes/heartbeat", "/api/v1/nodes/tenant-revocations/pull")))
-            .or_else(|| std::env::var("PROXIMA_ATTESTATION_INGEST_URL").ok()
-                .map(|value| value.replace("/api/v1/attestations", "/api/v1/nodes/tenant-revocations/pull")))
-            .filter(|url| attestation_ingest_url_allowed(url, allow_insecure_attestation_http));
-        let revocation_identity = (
-            std::env::var("PROXIMA_NODE_ID").ok(),
-            std::env::var("PROXIMA_ORGANIZATION_ID").ok(),
-            std::env::var("PROXIMA_NODE_SIGNING_KEY_HEX").ok(),
-        );
-        if let (Some(url), (Some(node_id), Some(organization_id), Some(key_hex))) =
-            (revocation_url, revocation_identity)
-        {
-            let signing_key = hex::decode(&key_hex).ok().filter(|key| key.len() == 32);
-            if let (Ok(node_id), Ok(organization_id), Some(signing_key)) =
-                (uuid::Uuid::parse_str(&node_id), uuid::Uuid::parse_str(&organization_id), signing_key)
+        }
+    });
+    let revocation_url = std::env::var("PROXIMA_NODE_REVOCATION_PULL_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            std::env::var("PROXIMA_NODE_ENROLLMENT_URL")
+                .ok()
+                .map(|value| {
+                    value.replace(
+                        "/api/v1/nodes/enroll",
+                        "/api/v1/nodes/tenant-revocations/pull",
+                    )
+                })
+        })
+        .or_else(|| {
+            std::env::var("PROXIMA_NODE_HEARTBEAT_URL")
+                .ok()
+                .map(|value| {
+                    value.replace(
+                        "/api/v1/nodes/heartbeat",
+                        "/api/v1/nodes/tenant-revocations/pull",
+                    )
+                })
+        })
+        .or_else(|| {
+            std::env::var("PROXIMA_ATTESTATION_INGEST_URL")
+                .ok()
+                .map(|value| {
+                    value.replace(
+                        "/api/v1/attestations",
+                        "/api/v1/nodes/tenant-revocations/pull",
+                    )
+                })
+        })
+        .filter(|url| attestation_ingest_url_allowed(url, allow_insecure_attestation_http));
+    let revocation_identity = (
+        std::env::var("PROXIMA_NODE_ID").ok(),
+        std::env::var("PROXIMA_ORGANIZATION_ID").ok(),
+        std::env::var("PROXIMA_NODE_SIGNING_KEY_HEX").ok(),
+    );
+    if let (Some(url), (Some(node_id), Some(organization_id), Some(key_hex))) =
+        (revocation_url, revocation_identity)
+    {
+        let signing_key = hex::decode(&key_hex).ok().filter(|key| key.len() == 32);
+        if let (Ok(node_id), Ok(organization_id), Some(signing_key)) = (
+            uuid::Uuid::parse_str(&node_id),
+            uuid::Uuid::parse_str(&organization_id),
+            signing_key,
+        ) {
+            session_registry.require_verified_snapshot().await;
+            let registry = session_registry.clone();
+            let ack_url = std::env::var("PROXIMA_NODE_REVOCATION_ACK_URL")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| {
+                    url.replace(
+                        "/api/v1/nodes/tenant-revocations/pull",
+                        "/api/v1/nodes/tenant-revocations/ack",
+                    )
+                });
+            if ack_url == url
+                || !attestation_ingest_url_allowed(&ack_url, allow_insecure_attestation_http)
             {
-                session_registry.require_verified_snapshot().await;
-                let registry = session_registry.clone();
-                let ack_url = std::env::var("PROXIMA_NODE_REVOCATION_ACK_URL")
-                    .ok()
-                    .filter(|value| !value.trim().is_empty())
-                    .unwrap_or_else(|| url.replace("/api/v1/nodes/tenant-revocations/pull", "/api/v1/nodes/tenant-revocations/ack"));
-                if ack_url == url || !attestation_ingest_url_allowed(&ack_url, allow_insecure_attestation_http) {
-                    return Err(io::Error::new(
+                return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
                         "tenant revocation acknowledgement URL is missing, invalid, or resolves to the snapshot pull endpoint",
                     ));
-                }
-                tokio::spawn(async move {
-                    let client = match reqwest::Client::builder()
-                        .redirect(reqwest::redirect::Policy::none())
-                        .timeout(std::time::Duration::from_secs(8))
-                        .build()
+            }
+            tokio::spawn(async move {
+                let client = match reqwest::Client::builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(std::time::Duration::from_secs(8))
+                    .build()
+                {
+                    Ok(client) => client,
+                    Err(error) => {
+                        error!(%error, "tenant revocation poller could not create HTTPS client");
+                        return;
+                    }
+                };
+                let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+                let mut pending_ack: Option<(i64, String, i64)> = None;
+                loop {
+                    interval.tick().await;
+                    if let Some((snapshot_timestamp, snapshot_digest, revoked_token_count)) =
+                        pending_ack.clone()
                     {
-                        Ok(client) => client,
-                        Err(error) => {
-                            error!(%error, "tenant revocation poller could not create HTTPS client");
-                            return;
-                        }
-                    };
-                    let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
-                    let mut pending_ack: Option<(i64, String, i64)> = None;
-                    loop {
-                        interval.tick().await;
-                        if let Some((snapshot_timestamp, snapshot_digest, revoked_token_count)) = pending_ack.clone() {
-                            let ack_timestamp = std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .map(|value| value.as_secs() as i64)
-                                .unwrap_or_default();
-                            let ack_nonce = uuid::Uuid::new_v4();
-                            let ack_canonical = format!(
-                                "proxima-node-tenant-revocation-ack-v1\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
-                                node_id, organization_id, ack_timestamp, ack_nonce,
-                                snapshot_timestamp, snapshot_digest, revoked_token_count
-                            );
-                            let mut ack_mac = match hmac::Hmac::<Sha256>::new_from_slice(&signing_key) {
-                                Ok(mac) => mac,
-                                Err(_) => {
-                                    error!("tenant revocation acknowledgement signer initialization failed");
-                                    continue;
-                                }
-                            };
-                            ack_mac.update(ack_canonical.as_bytes());
-                            let ack_payload = serde_json::json!({
-                                "node_id": node_id.to_string(),
-                                "timestamp": ack_timestamp,
-                                "nonce": ack_nonce.to_string(),
-                                "snapshot_timestamp": snapshot_timestamp,
-                                "snapshot_digest": snapshot_digest,
-                                "revoked_token_count": revoked_token_count,
-                                "signature": hex::encode(ack_mac.finalize().into_bytes())
-                            });
-                            match client.post(&ack_url).json(&ack_payload).send().await {
-                                Ok(response) if response.status().is_success() => {
-                                    pending_ack = None;
-                                    metrics::global().revocation_snapshot_acknowledged();
-                                    info!(snapshot_timestamp, "tenant revocation snapshot acknowledgement persisted by Control Plane");
-                                }
-                                Ok(response) => {
-                                    error!(status=%response.status(), "tenant revocation acknowledgement rejected; it will be retried");
-                                }
-                                Err(error) => {
-                                    error!(%error, "tenant revocation acknowledgement unavailable; it will be retried");
-                                }
-                            }
-                        }
-                        let pull_started = Instant::now();
-                        let timestamp = std::time::SystemTime::now()
+                        let ack_timestamp = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .map(|value| value.as_secs() as i64)
                             .unwrap_or_default();
-                        let nonce = uuid::Uuid::new_v4();
-                        let canonical = format!(
-                            "proxima-node-config-pull-v1\n{}\n{}\n{}\n{}",
-                            node_id, organization_id, timestamp, nonce
+                        let ack_nonce = uuid::Uuid::new_v4();
+                        let ack_canonical = format!(
+                            "proxima-node-tenant-revocation-ack-v1\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                            node_id,
+                            organization_id,
+                            ack_timestamp,
+                            ack_nonce,
+                            snapshot_timestamp,
+                            snapshot_digest,
+                            revoked_token_count
                         );
-                        let mut request_mac = match hmac::Hmac::<Sha256>::new_from_slice(&signing_key) {
+                        let mut ack_mac = match hmac::Hmac::<Sha256>::new_from_slice(&signing_key) {
                             Ok(mac) => mac,
                             Err(_) => {
-                                error!("tenant revocation request signer initialization failed");
+                                error!("tenant revocation acknowledgement signer initialization failed");
                                 continue;
                             }
                         };
-                        request_mac.update(canonical.as_bytes());
-                        let payload = serde_json::json!({
+                        ack_mac.update(ack_canonical.as_bytes());
+                        let ack_payload = serde_json::json!({
                             "node_id": node_id.to_string(),
-                            "timestamp": timestamp,
-                            "nonce": nonce.to_string(),
-                            "signature": hex::encode(request_mac.finalize().into_bytes())
+                            "timestamp": ack_timestamp,
+                            "nonce": ack_nonce.to_string(),
+                            "snapshot_timestamp": snapshot_timestamp,
+                            "snapshot_digest": snapshot_digest,
+                            "revoked_token_count": revoked_token_count,
+                            "signature": hex::encode(ack_mac.finalize().into_bytes())
                         });
-                        let response = match client.post(&url).json(&payload).send().await {
-                            Ok(response) if response.status().is_success() => response,
+                        match client.post(&ack_url).json(&ack_payload).send().await {
+                            Ok(response) if response.status().is_success() => {
+                                pending_ack = None;
+                                metrics::global().revocation_snapshot_acknowledged();
+                                info!(snapshot_timestamp, "tenant revocation snapshot acknowledgement persisted by Control Plane");
+                            }
                             Ok(response) => {
-                                error!(status=%response.status(), "tenant revocation snapshot request rejected; the snapshot lease will expire and tenant sessions will fail closed");
-                                continue;
+                                error!(status=%response.status(), "tenant revocation acknowledgement rejected; it will be retried");
                             }
                             Err(error) => {
-                                error!(%error, "tenant revocation snapshot unavailable; the snapshot lease will expire and tenant sessions will fail closed");
-                                continue;
+                                error!(%error, "tenant revocation acknowledgement unavailable; it will be retried");
                             }
-                        };
-                        let snapshot = match response.json::<serde_json::Value>().await {
-                            Ok(value) => value,
-                            Err(error) => {
-                                error!(%error, "tenant revocation snapshot response was invalid JSON");
-                                continue;
-                            }
-                        };
-                        let node_id_text = node_id.to_string();
-                        let organization_id_text = organization_id.to_string();
-                        let nonce_text = nonce.to_string();
-                        if snapshot["node_id"].as_str() != Some(node_id_text.as_str())
-                            || snapshot["organization_id"].as_str() != Some(organization_id_text.as_str())
-                            || snapshot["timestamp"].as_i64() != Some(timestamp)
-                            || snapshot["nonce"].as_str() != Some(nonce_text.as_str())
-                        {
-                            error!("tenant revocation snapshot identity or freshness binding mismatch");
-                            continue;
-                        }
-                        let hashes = match snapshot["revoked_token_hashes"].as_array() {
-                            Some(values) => values.iter().map(|value| value.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>(),
-                            None => None,
-                        };
-                        let Some(hashes) = hashes else {
-                            error!("tenant revocation snapshot omitted its token fingerprint list");
-                            continue;
-                        };
-                        if hashes.iter().any(|hash| hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())) {
-                            error!("tenant revocation snapshot contained an invalid token fingerprint");
-                            continue;
-                        }
-                        let canonical_response = format!(
-                            "proxima-tenant-revocation-snapshot-v1\n{}\n{}\n{}\n{}\n{}",
-                            node_id, organization_id, timestamp, nonce, hashes.join("\n")
-                        );
-                        let signature = match snapshot["signature"].as_str().and_then(|value| hex::decode(value).ok()) {
-                            Some(value) if value.len() == 32 => value,
-                            _ => {
-                                error!("tenant revocation snapshot signature is malformed");
-                                continue;
-                            }
-                        };
-                        let mut response_mac = match hmac::Hmac::<Sha256>::new_from_slice(&signing_key) {
-                            Ok(mac) => mac,
-                            Err(_) => continue,
-                        };
-                        response_mac.update(canonical_response.as_bytes());
-                        if response_mac.verify_slice(&signature).is_err() {
-                            error!("tenant revocation snapshot signature verification failed");
-                            continue;
-                        }
-                        let snapshot_digest = hex::encode(Sha256::digest(canonical_response.as_bytes()));
-                        if snapshot["snapshot_digest"].as_str() != Some(snapshot_digest.as_str()) {
-                            error!("tenant revocation snapshot digest did not match the signed canonical response");
-                            continue;
-                        }
-                        let snapshot_age = pull_started.elapsed();
-                        if snapshot_age > std::time::Duration::from_secs(20) {
-                            error!(age_seconds=snapshot_age.as_secs(), "tenant revocation snapshot arrived after its authorization lease and was discarded");
-                            continue;
-                        }
-                        let revoked_token_count = hashes.len() as i64;
-                        let notified = registry
-                            .apply_revocation_snapshot_with_age(hashes, snapshot_age)
-                            .await;
-                        metrics::global().revocation_snapshot_applied_at(timestamp.max(0) as u64);
-                        pending_ack = Some((timestamp, snapshot_digest, revoked_token_count));
-                        if notified > 0 {
-                            info!(notified_sessions=notified, "tenant revocation snapshot applied; active PostgreSQL sessions terminated");
                         }
                     }
-                });
-                info!("signed tenant-token revocation polling enabled; interval=5s");
-            } else {
-                return Err(io::Error::new(
+                    let pull_started = Instant::now();
+                    let timestamp = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|value| value.as_secs() as i64)
+                        .unwrap_or_default();
+                    let nonce = uuid::Uuid::new_v4();
+                    let canonical = format!(
+                        "proxima-node-config-pull-v1\n{}\n{}\n{}\n{}",
+                        node_id, organization_id, timestamp, nonce
+                    );
+                    let mut request_mac = match hmac::Hmac::<Sha256>::new_from_slice(&signing_key) {
+                        Ok(mac) => mac,
+                        Err(_) => {
+                            error!("tenant revocation request signer initialization failed");
+                            continue;
+                        }
+                    };
+                    request_mac.update(canonical.as_bytes());
+                    let payload = serde_json::json!({
+                        "node_id": node_id.to_string(),
+                        "timestamp": timestamp,
+                        "nonce": nonce.to_string(),
+                        "signature": hex::encode(request_mac.finalize().into_bytes())
+                    });
+                    let response = match client.post(&url).json(&payload).send().await {
+                        Ok(response) if response.status().is_success() => response,
+                        Ok(response) => {
+                            error!(status=%response.status(), "tenant revocation snapshot request rejected; the snapshot lease will expire and tenant sessions will fail closed");
+                            continue;
+                        }
+                        Err(error) => {
+                            error!(%error, "tenant revocation snapshot unavailable; the snapshot lease will expire and tenant sessions will fail closed");
+                            continue;
+                        }
+                    };
+                    let snapshot = match response.json::<serde_json::Value>().await {
+                        Ok(value) => value,
+                        Err(error) => {
+                            error!(%error, "tenant revocation snapshot response was invalid JSON");
+                            continue;
+                        }
+                    };
+                    let node_id_text = node_id.to_string();
+                    let organization_id_text = organization_id.to_string();
+                    let nonce_text = nonce.to_string();
+                    if snapshot["node_id"].as_str() != Some(node_id_text.as_str())
+                        || snapshot["organization_id"].as_str()
+                            != Some(organization_id_text.as_str())
+                        || snapshot["timestamp"].as_i64() != Some(timestamp)
+                        || snapshot["nonce"].as_str() != Some(nonce_text.as_str())
+                    {
+                        error!("tenant revocation snapshot identity or freshness binding mismatch");
+                        continue;
+                    }
+                    let hashes = match snapshot["revoked_token_hashes"].as_array() {
+                        Some(values) => values
+                            .iter()
+                            .map(|value| value.as_str().map(str::to_owned))
+                            .collect::<Option<Vec<_>>>(),
+                        None => None,
+                    };
+                    let Some(hashes) = hashes else {
+                        error!("tenant revocation snapshot omitted its token fingerprint list");
+                        continue;
+                    };
+                    if hashes.iter().any(|hash| {
+                        hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    }) {
+                        error!("tenant revocation snapshot contained an invalid token fingerprint");
+                        continue;
+                    }
+                    let canonical_response = format!(
+                        "proxima-tenant-revocation-snapshot-v1\n{}\n{}\n{}\n{}\n{}",
+                        node_id,
+                        organization_id,
+                        timestamp,
+                        nonce,
+                        hashes.join("\n")
+                    );
+                    let signature = match snapshot["signature"]
+                        .as_str()
+                        .and_then(|value| hex::decode(value).ok())
+                    {
+                        Some(value) if value.len() == 32 => value,
+                        _ => {
+                            error!("tenant revocation snapshot signature is malformed");
+                            continue;
+                        }
+                    };
+                    let mut response_mac = match hmac::Hmac::<Sha256>::new_from_slice(&signing_key)
+                    {
+                        Ok(mac) => mac,
+                        Err(_) => continue,
+                    };
+                    response_mac.update(canonical_response.as_bytes());
+                    if response_mac.verify_slice(&signature).is_err() {
+                        error!("tenant revocation snapshot signature verification failed");
+                        continue;
+                    }
+                    let snapshot_digest =
+                        hex::encode(Sha256::digest(canonical_response.as_bytes()));
+                    if snapshot["snapshot_digest"].as_str() != Some(snapshot_digest.as_str()) {
+                        error!("tenant revocation snapshot digest did not match the signed canonical response");
+                        continue;
+                    }
+                    let snapshot_age = pull_started.elapsed();
+                    if snapshot_age > std::time::Duration::from_secs(20) {
+                        error!(age_seconds=snapshot_age.as_secs(), "tenant revocation snapshot arrived after its authorization lease and was discarded");
+                        continue;
+                    }
+                    let revoked_token_count = hashes.len() as i64;
+                    let notified = registry
+                        .apply_revocation_snapshot_with_age(hashes, snapshot_age)
+                        .await;
+                    metrics::global().revocation_snapshot_applied_at(timestamp.max(0) as u64);
+                    pending_ack = Some((timestamp, snapshot_digest, revoked_token_count));
+                    if notified > 0 {
+                        info!(notified_sessions=notified, "tenant revocation snapshot applied; active PostgreSQL sessions terminated");
+                    }
+                }
+            });
+            info!("signed tenant-token revocation polling enabled; interval=5s");
+        } else {
+            return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "enrolled node identity is invalid; refusing to start without tenant revocation enforcement",
                 ));
-            }
-        } else if std::env::var("PROXIMA_NODE_ID").is_ok() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "enrolled node is missing its tenant revocation pull URL or signing identity",
-            ));
         }
-    
-    
+    } else if std::env::var("PROXIMA_NODE_ID").is_ok() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "enrolled node is missing its tenant revocation pull URL or signing identity",
+        ));
+    }
+
     if matches!(
         std::env::var("PROXIMA_TENANT_CANARY_ENABLED").as_deref(),
         Ok("true" | "1" | "yes")
@@ -2816,7 +3007,11 @@ async fn handle_connection(
         }
     }
     let mut session_lease = if let Some(context) = session.tenant_context.as_ref() {
-        Some(session_registry.register(context.revocation_id.clone()).await?)
+        Some(
+            session_registry
+                .register(context.revocation_id.clone())
+                .await?,
+        )
     } else {
         None
     };
@@ -3097,11 +3292,13 @@ mod tenant_database_binding_validation_tests {
     #[test]
     fn accepts_more_than_ten_thousand_tenant_bindings() {
         let bindings = (0..10_001)
-            .map(|index| serde_json::json!({
-                "tenant_id": format!("tenant-{index}"),
-                "namespace": format!("tenant_{index}"),
-                "status": "active"
-            }))
+            .map(|index| {
+                serde_json::json!({
+                    "tenant_id": format!("tenant-{index}"),
+                    "namespace": format!("tenant_{index}"),
+                    "status": "active"
+                })
+            })
             .collect::<Vec<_>>();
         let record = serde_json::json!({"tenant_bindings": bindings});
         assert!(validate_tenant_bindings(&record).is_ok());
@@ -3266,5 +3463,31 @@ mod node_heartbeat_signature_tests {
                 .unwrap();
         assert_ne!(baseline, other_node);
         assert_ne!(baseline, other_time);
+    }
+}
+
+#[cfg(test)]
+mod workload_identity_arn_tests {
+    use super::normalize_sts_assumed_role_arn;
+    #[test]
+    fn normalizes_sts_assumed_role_arn_to_exact_iam_role() {
+        assert_eq!(
+            normalize_sts_assumed_role_arn(
+                "arn:aws:sts::123456789012:assumed-role/proxima-runtime/session-1"
+            )
+            .as_deref(),
+            Some("arn:aws:iam::123456789012:role/proxima-runtime")
+        );
+        assert_eq!(
+            normalize_sts_assumed_role_arn(
+                "arn:aws-us-gov:sts::123456789012:assumed-role/proxima-runtime/session-1"
+            )
+            .as_deref(),
+            Some("arn:aws-us-gov:iam::123456789012:role/proxima-runtime")
+        );
+        assert!(
+            normalize_sts_assumed_role_arn("arn:aws:sts::123456789012:assumed-role/*/session")
+                .is_none()
+        );
     }
 }

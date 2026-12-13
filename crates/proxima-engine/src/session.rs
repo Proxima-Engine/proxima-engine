@@ -9,10 +9,12 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub trait PgStream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T> PgStream for T where T: AsyncRead + AsyncWrite + Unpin + Send {}
 pub type BoxedPgStream = Box<dyn PgStream>;
-use tracing::debug;
+use sha2::{Digest, Sha256};
+use tracing::{debug, warn};
 
 const MAX_STARTUP_PACKET: usize = 16 * 1024 * 1024;
 const TENANT_TOKEN_PARAMETER: &str = "proxima_tenant_token";
+const WORKLOAD_IDENTITY_TOKEN_PARAMETER: &str = "proxima_workload_identity_token";
 const POSTGRES_IDENTIFIER_MAX_BYTES: usize = 63;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,10 +35,13 @@ pub async fn establish(
             protocol_version,
             parameters,
         } => {
+            let workload_token = extract_workload_identity_token(&parameters)?;
             let (startup, tenant_context) =
                 prepare_startup(protocol_version, parameters, verifier, tenant_role_prefix)?;
+            verify_workload_identity(tenant_context.as_ref(), workload_token.as_deref()).await?;
             debug!(
                 tenant_bound = tenant_context.is_some(),
+                workload_identity_present = workload_token.is_some(),
                 "PostgreSQL startup packet received"
             );
             forward_startup(&mut upstream, &startup).await?;
@@ -73,12 +78,15 @@ pub async fn establish(
                     protocol_version,
                     parameters,
                 } => {
+                    let workload_token = extract_workload_identity_token(&parameters)?;
                     let (startup, tenant_context) = prepare_startup(
                         protocol_version,
                         parameters,
                         verifier,
                         tenant_role_prefix,
                     )?;
+                    verify_workload_identity(tenant_context.as_ref(), workload_token.as_deref())
+                        .await?;
                     forward_startup(&mut upstream, &startup).await?;
                     broker_startup_authentication(&mut client, &mut upstream).await?;
                     Ok((client, upstream, EstablishedSession { tenant_context }))
@@ -116,6 +124,73 @@ pub async fn establish(
     }
 }
 
+async fn verify_workload_identity(
+    tenant_context: Option<&TenantContext>,
+    token: Option<&str>,
+) -> io::Result<()> {
+    match (tenant_context, token) {
+        (Some(context), token) => {
+            if let Err(error) =
+                crate::workload_identity::verify_for_tenant(&context.tenant_id, token).await
+            {
+                let fingerprint = token
+                    .map(|value| hex::encode(Sha256::digest(value.as_bytes())))
+                    .unwrap_or_else(|| context.revocation_id.clone());
+                let now = std::time::Instant::now();
+                if let Some(alert) = crate::threat_detection::global_detector().observe(
+                    crate::threat_detection::SecuritySignal {
+                        tenant_id: context.tenant_id.clone(),
+                        principal_fingerprint: fingerprint,
+                        kind: crate::threat_detection::SignalKind::WorkloadIdentityMismatch,
+                        observed_at_epoch: std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_secs(),
+                    },
+                    now,
+                ) {
+                    warn!(tenant_id=%alert.tenant_id, severity=?alert.severity, occurrences=alert.occurrences, action=alert.action, "workload identity anomaly detected; database session denied");
+                }
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("workload identity verification failed: {error}"),
+                ));
+            }
+            Ok(())
+        }
+        (None, Some(_)) => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "workload identity token requires a verified Proxima tenant context",
+        )),
+        (None, None) => Ok(()),
+    }
+}
+
+fn extract_workload_identity_token(parameters: &[(String, String)]) -> io::Result<Option<String>> {
+    let mut token = None;
+    for (key, value) in parameters {
+        if key == WORKLOAD_IDENTITY_TOKEN_PARAMETER {
+            if value.is_empty() || token.replace(value.clone()).is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "missing or duplicate Proxima workload identity token",
+                ));
+            }
+        } else if key == "options" {
+            let (_, _, option_token) = extract_startup_tokens_from_options(value)?;
+            if let Some(value) = option_token {
+                if token.replace(value).is_some() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "duplicate Proxima workload identity token",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(token)
+}
+
 fn prepare_startup(
     protocol_version: i32,
     parameters: Vec<(String, String)>,
@@ -126,7 +201,14 @@ fn prepare_startup(
     let mut forwarded = Vec::with_capacity(parameters.len());
 
     for (key, value) in parameters {
-        if key == TENANT_TOKEN_PARAMETER {
+        if key == WORKLOAD_IDENTITY_TOKEN_PARAMETER {
+            if value.is_empty() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Proxima workload identity token is empty",
+                ));
+            }
+        } else if key == TENANT_TOKEN_PARAMETER {
             if tenant_token.replace(value).is_some() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -134,7 +216,7 @@ fn prepare_startup(
                 ));
             }
         } else if key == "options" {
-            let (clean_options, option_token) = extract_tenant_token_from_options(&value)?;
+            let (clean_options, option_token, _) = extract_startup_tokens_from_options(&value)?;
             if let Some(option_token) = option_token {
                 if tenant_token.replace(option_token).is_some() {
                     return Err(io::Error::new(
@@ -193,51 +275,52 @@ fn prepare_startup(
 }
 
 fn extract_tenant_token_from_options(value: &str) -> io::Result<(String, Option<String>)> {
+    let (clean, tenant, _) = extract_startup_tokens_from_options(value)?;
+    Ok((clean, tenant))
+}
+
+fn extract_startup_tokens_from_options(
+    value: &str,
+) -> io::Result<(String, Option<String>, Option<String>)> {
     let mut tokens = value.split_whitespace().peekable();
     let mut output = Vec::new();
     let mut tenant_token = None;
-
+    let mut workload_token = None;
     while let Some(token) = tokens.next() {
-        if token == "-c" {
-            let assignment = tokens.next().ok_or_else(|| {
+        let assignment = if token == "-c" {
+            Some(tokens.next().ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidData, "options contains incomplete -c")
-            })?;
-            if let Some(token_value) = assignment.strip_prefix("proxima_tenant_token=") {
-                if token_value.is_empty() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "Proxima tenant token in options is empty",
-                    ));
-                }
-                if tenant_token.replace(token_value.to_owned()).is_some() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "duplicate Proxima tenant token",
-                    ));
-                }
-                continue;
+            })?)
+        } else {
+            None
+        };
+        let value = assignment.as_deref().unwrap_or(token);
+        if let Some(token_value) = value.strip_prefix("proxima_tenant_token=") {
+            if token_value.is_empty() || tenant_token.replace(token_value.to_owned()).is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "missing or duplicate Proxima tenant token",
+                ));
             }
+            continue;
+        }
+        if let Some(token_value) = value.strip_prefix("proxima_workload_identity_token=") {
+            if token_value.is_empty() || workload_token.replace(token_value.to_owned()).is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "missing or duplicate Proxima workload identity token",
+                ));
+            }
+            continue;
+        }
+        if let Some(assignment) = assignment {
             output.push("-c".to_owned());
-            output.push(assignment.to_owned());
-        } else if let Some(token_value) = token.strip_prefix("proxima_tenant_token=") {
-            if token_value.is_empty() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "Proxima tenant token in options is empty",
-                ));
-            }
-            if tenant_token.replace(token_value.to_owned()).is_some() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "duplicate Proxima tenant token",
-                ));
-            }
+            output.push(assignment.to_string());
         } else {
             output.push(token.to_owned());
         }
     }
-
-    Ok((output.join(" "), tenant_token))
+    Ok((output.join(" "), tenant_token, workload_token))
 }
 
 async fn broker_startup_authentication(
@@ -447,6 +530,51 @@ mod tests {
                 parameters: vec![("user".into(), "proxima_tenant_tenant_a".into())],
             }
         );
+    }
+
+    #[test]
+    fn extracts_and_removes_workload_identity_token_from_startup_parameters() {
+        let token = "provider.jwt.token".to_owned();
+        let (startup, _) = prepare_startup(
+            crate::protocol::PROTOCOL_3_0,
+            vec![
+                ("user".into(), "proxima".into()),
+                (WORKLOAD_IDENTITY_TOKEN_PARAMETER.into(), token.clone()),
+            ],
+            None,
+            "proxima_tenant_",
+        )
+        .unwrap();
+        assert_eq!(
+            startup,
+            StartupPacket::Startup {
+                protocol_version: crate::protocol::PROTOCOL_3_0,
+                parameters: vec![("user".into(), "proxima".into())]
+            }
+        );
+        assert_eq!(
+            extract_workload_identity_token(&vec![(
+                WORKLOAD_IDENTITY_TOKEN_PARAMETER.into(),
+                token
+            )])
+            .unwrap()
+            .as_deref(),
+            Some("provider.jwt.token")
+        );
+    }
+
+    #[test]
+    fn extracts_workload_identity_token_from_options_and_rejects_duplicates() {
+        let options =
+            "-c statement_timeout=1000 -c proxima_workload_identity_token=provider.jwt.token";
+        let (clean, tenant, workload) = extract_startup_tokens_from_options(options).unwrap();
+        assert_eq!(clean, "-c statement_timeout=1000");
+        assert!(tenant.is_none());
+        assert_eq!(workload.as_deref(), Some("provider.jwt.token"));
+        assert!(extract_startup_tokens_from_options(
+            "proxima_workload_identity_token=a proxima_workload_identity_token=b"
+        )
+        .is_err());
     }
 
     #[test]
