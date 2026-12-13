@@ -1,134 +1,121 @@
 # Tenant-Isolation Security Model
 
-## Overview
+## Purpose
 
-The Proxima Engine security model defines how authenticated identity, organization membership, tenant assignment and physical database sessions are related. These are separate authorization facts: a valid identity alone does not authorize access to every tenant, and changing tenant identity must not transfer authorization to an already-open physical database session.
+This document defines the authorization boundaries between an authenticated principal, organization membership, tenant assignment and the physical database session established by Proxima Engine.
 
-The model is implemented through signed tenant-context validation, trusted tenant-binding configuration, provider-specific authorization and session lifecycle enforcement.
+Authentication identifies a principal. Organization membership determines the organization within which the principal may act. Tenant assignment maps that organization to an authorized tenant and database target. Session binding ensures that a provider connection remains associated with the tenant context under which it was established.
 
-## Security properties
+A valid identity alone does not authorize access to every tenant. A tenant identifier supplied by a client is not an authorization decision.
 
-| Property | Enforcement rule |
-|---|---|
-| Organization membership | The authenticated principal must be associated with the organization that owns the requested tenant. |
-| Tenant ownership | The requested tenant must be present in the Engine's trusted tenant configuration. |
-| Session binding | An accepted database session is bound to its verified tenant identity and upstream authorization context. |
-| Identity freshness | Expired, revoked or cleared identity cannot continue authorizing a stale session. |
-| Tenant switching | A physical database session must not be reused under a different tenant identity. |
-| Reauthentication | A new identity requires a new tenant-bound session; it cannot silently inherit an earlier session. |
-| Fail-closed behavior | Missing, malformed, expired, revoked or conflicting context is rejected. |
+## Authorization model
 
-## Bounded provider-aware reference model
+| Boundary | Required condition | Enforcement point |
+|---|---|---|
+| Principal authentication | Identity is validated by the configured authentication mechanism. | Authentication and token validation |
+| Organization membership | Principal belongs to the organization that owns the requested tenant. | Cloud authorization and trusted Engine configuration |
+| Tenant assignment | Tenant exists in the signed, current binding configuration delivered to the enrolled Engine node. | Engine configuration and binding validation |
+| Provider authorization | Tenant maps to the configured provider principal, database/schema/file/namespace and permitted operations. | Provider adapter or protocol gateway |
+| Physical session | Client session remains bound to the verified tenant and upstream provider authorization context. | Engine connection/session lifecycle |
+| Authorization freshness | Expired, revoked, cleared or superseded state cannot authorize new work. | Token validation, revision checks and revocation state |
+| Tenant transition | A connection authenticated for one tenant cannot be reassigned to another tenant. | Session disposal and new-session admission |
+| Failure handling | Missing, malformed, expired, revoked, stale or conflicting authorization state is denied. | Admission and provider error handling |
 
-The Engine repository includes an executable finite-state reference model at
-`crates/proxima-engine/tests/formal_isolation_model.rs`. It explores the common
-identity, tenant-binding, physical-session and revocation invariants against all
-twelve supported database families: PostgreSQL, MySQL, MariaDB, CockroachDB,
-MongoDB, Redis, Microsoft SQL Server, SQLite, Oracle Database, Amazon DynamoDB,
-Apache Cassandra and Elasticsearch/OpenSearch.
+## Session-binding invariants
 
-The model checks organization membership, tenant ownership, provider binding,
-tenant switching, stale physical sessions, identity expiry and clearing,
-monotonic binding revisions, revocation application, and revision-bound
-acknowledgements. A revocation request makes the modeled binding
-non-authorizing before provider acknowledgement; a stale acknowledgement
-cannot complete a newer revision.
+1. Every admitted request resolves to one authenticated principal, organization and tenant.
+2. Tenant ownership is checked against trusted organization and binding state.
+3. A physical provider session is bound to the verified tenant and provider identity with which it was established.
+4. A tenant switch requires a new tenant-bound upstream session. Existing physical sessions are never relabeled.
+5. Expired or revoked authorization cannot be reused for a new session.
+6. A stale revision cannot overwrite a newer tenant-binding or revocation revision.
+7. A node acknowledgement is valid only for the exact configuration revision applied by that node.
+8. A provider control that cannot be safely established is rejected rather than silently weakened.
 
-This is a bounded reference model, not a proof of the Rust runtime, a database
-server, or every possible production execution. Provider-specific acceptance
-suites remain mandatory and establish only the tested provider version and
-configuration. The model deliberately does not pretend that all databases
-terminate pre-existing sessions with identical timing or semantics.
+## Provider-aware reference model
 
-Run it directly:
+The Engine repository includes a bounded finite-state reference model at `crates/proxima-engine/tests/formal_isolation_model.rs`. It explores organization membership, tenant ownership, provider binding, physical-session assignment, tenant switching, identity expiry and clearing, monotonic binding revisions, revocation application and revision-bound acknowledgements across the twelve supported database families.
+
+The reference model is an executable specification of selected state transitions. It is not a mathematical proof of the Rust runtime, a database server or every possible production execution. Provider-backed acceptance tests remain necessary and must identify the exact product version and configuration they exercise.
+
+Run the model:
 
 ```bash
 bash scripts/verify-formal-isolation-model.sh
 ```
 
-The unified tenant-security acceptance runner also executes it as the
-`formal_model` case and records its result in the run report.
+## PostgreSQL enforcement profile
 
-## PostgreSQL enforcement
+For PostgreSQL, Proxima Engine validates signed tenant context, resolves the verified tenant to its configured PostgreSQL role and creates a tenant-bound upstream session.
 
-For PostgreSQL, the Engine validates the signed tenant context, maps the verified tenant to its configured PostgreSQL role and establishes a tenant-bound upstream session.
+PostgreSQL grants and Row-Level Security (RLS) enforce the role's database permissions. Tenant roles must not be superusers and must not have `BYPASSRLS`. Apply `FORCE ROW LEVEL SECURITY` where the schema requires table owners to remain subject to row policies.
 
-PostgreSQL grants and Row-Level Security (RLS) enforce the database permissions for that role. Tenant roles should be non-superuser and must not have `BYPASSRLS`. Apply `FORCE ROW LEVEL SECURITY` where the schema requires it.
+Each accepted client connection remains bound to its own upstream session. When PgBouncer transaction pooling is used, the tenant-specific PostgreSQL role forms part of the pool identity so sessions for different tenant roles are not mixed.
 
-The Engine keeps each accepted client connection bound to its own upstream session. When PgBouncer transaction pooling is used, the tenant-specific PostgreSQL role is part of the pool identity, keeping different tenant roles in separate pools.
+PostgreSQL is the reference implementation for the signed tenant-token session protocol described in [Tenant Credential Revocation and Session Enforcement](TENANT_CREDENTIAL_REVOCATION.md). This protocol does not replace provider-native authorization on the other database integrations.
 
-See [Security architecture](SECURITY.md) and [Tenant isolation walkthrough](TENANT_ISOLATION.md) for setup and SQL examples.
+See [PostgreSQL deployment](POSTGRESQL.md), [Tenant isolation walkthrough](TENANT_ISOLATION.md) and [Security architecture](SECURITY.md) for configuration and SQL examples.
 
-## Session authorization and revocation
+## Session authorization and token revocation
 
-For enrolled nodes using the Cloud-managed PostgreSQL tenant-token protocol, the Engine registers active sessions by the SHA-256 fingerprint of the exact verified token.
+For enrolled nodes using the Cloud-managed PostgreSQL tenant-token path, Engine registers active sessions against the SHA-256 fingerprint of the exact verified token.
 
-The runtime session registry enforces these invariants:
+The runtime session registry enforces these properties:
 
-- An initial verified revocation snapshot is required before tenant-session admission.
-- A token fingerprint present in the current revocation set cannot open a new session.
-- Revoking a fingerprint cancels matching active sessions without cancelling sessions belonging to other fingerprints.
-- Reapplying an unchanged snapshot is idempotent.
-- An expired snapshot lease blocks new sessions and cancels active registered sessions.
-- A late snapshot cannot reopen an authorization lease that has already expired.
-- Unregistering a session removes it from the active-session inventory.
+- A verified initial revocation snapshot is required before admission.
+- A revoked token fingerprint cannot open a new session.
+- Revoking a fingerprint cancels matching active sessions without cancelling sessions associated with other fingerprints.
+- Applying an unchanged snapshot is idempotent.
+- An expired snapshot authorization lease blocks new sessions and cancels registered active sessions.
+- A late snapshot cannot reopen a lease that has already expired.
+- Session removal updates the active-session inventory.
 
-The implementation and focused unit tests are in `crates/proxima-engine/src/session_registry.rs`.
+Implementation and focused tests: `crates/proxima-engine/src/session_registry.rs`.
 
-## Run the verification
-
-Run the focused session-registry tests from the repository root:
+Run focused tests:
 
 ```bash
 cargo test -p proxima-engine session_registry::tests
 ```
 
-Run the broader tenant security acceptance workflow:
+Run the provider security verification suite:
 
 ```bash
 bash scripts/verify-tenant-security.sh
 ```
 
-The acceptance workflow runs the available provider-specific suites, records unavailable prerequisites as SKIP and produces consolidated Markdown and JSON evidence. A skipped provider suite is not a passing result.
+The suite reports each provider result as PASS, FAIL, SKIP, NOT_IMPLEMENTED or REVIEW. A check that cannot execute because its service, credentials or permissions are unavailable remains unverified; it is not counted as a successful provider result.
 
-For PostgreSQL pooling, run:
+For PostgreSQL transaction-pooling validation:
 
 ```bash
 bash scripts/test-pgbouncer-pooling.sh
 ```
 
-Run the repository checks before release:
+## Provider-specific enforcement
 
-```bash
-cargo fmt --all -- --check
-cargo check --workspace --all-targets
-cargo test --workspace --all-targets
-```
+Each integration retains its native authorization model. The PostgreSQL signed tenant-token protocol is not a universal mechanism for revoking native database credentials.
 
-Use disposable databases and synthetic tenant records for integration testing. See [Tenant Security Acceptance](TENANT_SECURITY_ACCEPTANCE.md) for provider prerequisites, individual provider commands, cleanup and report details.
+| Provider | Tenant boundary |
+|---|---|
+| PostgreSQL | Tenant roles, grants, signed tenant context and Row-Level Security |
+| MySQL / MariaDB | Tenant-specific upstream identities and database grants |
+| CockroachDB | Native tenant roles, grants and version-supported row policies |
+| MongoDB | Database/collection-scoped identities and native authorization |
+| Redis | Tenant ACL identities, key namespaces and command restrictions |
+| Microsoft SQL Server | Tenant login and database assignment with native permissions |
+| SQLite | Protected database file, process and filesystem boundary |
+| Oracle Database | Dedicated schema owner and least-privilege grants; optional VPD |
+| Amazon DynamoDB | IAM resource scope and tenant partition-key conditions |
+| Apache Cassandra | Keyspace-scoped roles and permissions |
+| Elasticsearch / OpenSearch | Provider-native roles and tenant index authorization |
 
-## Provider enforcement
+Revocation and existing-session behavior differ by provider. The exact action, acknowledgement condition and residual session behavior are defined in [Tenant Credential Revocation and Session Enforcement](TENANT_CREDENTIAL_REVOCATION.md).
 
-Each database integration retains its provider-specific authorization model. The PostgreSQL signed tenant-token revocation protocol is not a claim that Cloud token revocation automatically revokes native credentials inside every supported database.
+## Release evidence
 
-For provider setup, configuration and verification, use the guides in the [documentation index](README.md):
+A technical release record should identify the tested source commit, Engine version, Rust toolchain, database product/version, provider profile, configuration, executed test suite, result, evidence digest and known exclusions.
 
-- PostgreSQL: roles, grants and RLS.
-- MySQL and MariaDB: tenant-specific upstream identities and database grants.
-- CockroachDB: native tenant roles, grants and RLS.
-- MongoDB: database-scoped identities and native authorization.
-- Redis: tenant-bound sessions, key namespaces and ACL identities.
-- Microsoft SQL Server: dedicated logins and database assignment.
-- SQLite: protected database file per tenant.
-- Oracle: dedicated schema owners and least-privilege grants.
-- DynamoDB: IAM conditions tied to tenant partition keys.
-- Cassandra: keyspace-scoped roles and grants.
-- Elasticsearch and OpenSearch: native role and index authorization.
+Protect tenant-signing keys, node identity material, database credentials and replay state. Restrict database, Engine status and metrics listeners to their intended callers. Use verified TLS for deployed environments and test restarts, upstream outages, token expiry, credential rotation and recovery.
 
-## Operational review
-
-For a release review, retain the tested commit SHA, Rust toolchain version, provider acceptance reports, deployment configuration and Engine/container artifact digests.
-
-Protect tenant signing keys, node identity material, database credentials and replay state. Restrict database, Engine status and metrics listeners to their intended callers. Use verified TLS for deployed environments and test restarts, upstream outages, token expiry, credential rotation and recovery.
-
-The security model defines the identity and session invariants. Provider acceptance tests verify the corresponding implementation against the tested database version and configuration. CI results apply to the code and test scenarios executed by that run; they do not independently verify a customer's production deployment.
+The security model defines authorization and session invariants. Provider-backed tests establish behavior only for the provider versions, configurations and scenarios actually executed. Automated test and build results apply to the source revision and scenarios executed; they do not independently validate a customer's production deployment.
