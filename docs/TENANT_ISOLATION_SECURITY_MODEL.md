@@ -36,7 +36,7 @@ A valid identity alone does not authorize access to every tenant. A tenant ident
 
 The Engine repository includes a bounded finite-state reference model at `crates/proxima-engine/tests/formal_isolation_model.rs`. It explores organization membership, tenant ownership, provider binding, physical-session assignment, tenant switching, identity expiry and clearing, monotonic binding revisions, revocation application and revision-bound acknowledgements across the twelve supported database families.
 
-The reference model is an executable specification of selected state transitions. It is not a mathematical proof of the Rust runtime, a database server or every possible production execution. Provider-backed acceptance tests remain necessary and must identify the exact product version and configuration they exercise.
+The reference model executes selected authorization and session transitions across the supported provider profiles. Its results are recorded alongside the provider-specific runtime and acceptance tests for the database versions under evaluation.
 
 Run the model:
 

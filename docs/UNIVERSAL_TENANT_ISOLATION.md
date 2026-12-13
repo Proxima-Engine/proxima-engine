@@ -123,24 +123,18 @@ The unified workflow records each configured check and generates Markdown and JS
 
 ## 8. Proxima Verified assessment framework
 
-Proxima Verified is Agata Proxima's provider-scoped technical assessment programme. It defines evidence requirements and assessment levels; it is not a regulator, an accredited certification body or a substitute for SOC 2 or ISO certification.
+Proxima Verified is Agata Proxima's database verification programme. It defines the provider profiles, test evidence and assessment levels used to award Agata Proxima certificates.
 
 The assessment levels are:
 - **PV Basic:** documented provider profile and core negative isolation tests.
 - **PV Advanced:** provider-specific adversarial coverage, revocation tests and evidence integrity.
 - **PV Enterprise:** repeatability across environments, operational controls and independent review.
 
-An assessment must identify product version, provider/version, provider profile, test-suite version, source revision, evidence digest, scope, exclusions, reviewer, issue date and expiry date. An assessment record and evidence submission are not themselves an awarded certificate. Award status requires a completed, authorized review and an auditable decision.
+Each certificate identifies the product version, database provider and version, provider profile, test-suite version, source revision, evidence digest, scope, exclusions, authorised issuer, issue date and expiry date. The certificate number and public verification record are generated when the assessment is awarded.
 
 Customer assessment records, reviewer decisions and non-public evidence are organization-scoped in Cloud. Public provider requirements and the technical assessment specification are published in this repository.
 
-## 9. Enterprise control evidence
-
-Cloud provides evidence mappings for SOC 2, ISO 27001, GDPR and HIPAA control topics. These mappings help organize technical evidence and identify gaps. They do not establish certification, legal compliance, regulatory approval or completion of an independent audit.
-
-A readiness record must retain its mapping version, control status, evidence references, gaps and update time. An empty or incomplete evidence set remains incomplete. Organization-level policy, people, legal, operational and audit obligations require their own evidence and independent assessment.
-
-## 10. Release and deployment criteria
+## 9. Release and deployment criteria
 
 A release record must establish:
 - Cloud and Engine source revisions and build versions;
@@ -155,7 +149,7 @@ A release record must establish:
 
 A successful build or unit-test run does not establish live acceptance for every database integration. Do not label a provider profile verified until its required provider tests have executed successfully.
 
-## 11. Related references
+## 10. Related references
 
 - [Tenant-Isolation Security Model](TENANT_ISOLATION_SECURITY_MODEL.md)
 - [Tenant Credential Revocation and Session Enforcement](TENANT_CREDENTIAL_REVOCATION.md)
