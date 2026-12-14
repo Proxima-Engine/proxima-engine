@@ -29,6 +29,7 @@ trap cleanup EXIT
 chmod 700 "$TMP"
 printf 'user = "%s:%s"\n' "$ELASTICSEARCH_ADMIN_USER" "$ELASTICSEARCH_ADMIN_PASSWORD" > "$NETRC"
 chmod 600 "$NETRC"
+if [[ "${ELASTICSEARCH_INSECURE_TLS:-0}" == "1" ]]; then printf "insecure\n" >> "$NETRC"; fi
 
 request() {
   curl --silent --show-error --config "$NETRC" "$@"
