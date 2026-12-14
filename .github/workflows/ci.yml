@@ -69,6 +69,33 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 30
+      elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
+        env:
+          discovery.type: single-node
+          xpack.security.enabled: "true"
+          ELASTIC_PASSWORD: proxima-elastic-ci
+          ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd "curl -fsS -u elastic:proxima-elastic-ci https://localhost:9200/_cluster/health --insecure"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 40
+      opensearch:
+        image: opensearchproject/opensearch:2.18.0
+        env:
+          discovery.type: single-node
+          OPENSEARCH_INITIAL_ADMIN_PASSWORD: "ProximaOpenSearchCI!2026"
+          OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+        ports:
+          - 9201:9200
+        options: >-
+          --health-cmd "curl -kfsS -u admin:ProximaOpenSearchCI!2026 https://localhost:9200/_cluster/health"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 40
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -157,6 +184,8 @@ jobs:
         run: bash scripts/test-mysql-gateways-ci.sh
       - name: Verify two-tenant isolation against PostgreSQL
         run: bash scripts/test-two-tenants.sh
+      - name: Verify PostgreSQL proxy integration against disposable database
+        run: bash scripts/test-postgres-integration.sh
       - name: Verify two-tenant isolation against CockroachDB 25.2
         run: bash scripts/test-cockroachdb-tenant-isolation-ci.sh
       - name: Verify SQL Server native tenant database isolation
@@ -171,6 +200,22 @@ jobs:
         run: bash scripts/test-oracle-tenant-isolation-ci.sh
       - name: Verify Cassandra keyspace-per-tenant isolation
         run: bash scripts/test-cassandra-tenant-isolation-ci.sh
+      - name: Verify SQLite tenant-file isolation
+        run: cargo test -p proxima-engine sqlite_tenant::tests -- --nocapture
+      - name: Verify Elasticsearch tenant isolation
+        env:
+          ELASTICSEARCH_URL: https://127.0.0.1:9200
+          ELASTICSEARCH_ADMIN_USER: elastic
+          ELASTICSEARCH_ADMIN_PASSWORD: proxima-elastic-ci
+          ELASTICSEARCH_INSECURE_TLS: "1"
+        run: bash scripts/test-elasticsearch-tenant-isolation.sh
+      - name: Verify OpenSearch tenant isolation
+        env:
+          OPENSEARCH_URL: https://127.0.0.1:9201
+          OPENSEARCH_ADMIN_USER: admin
+          OPENSEARCH_ADMIN_PASSWORD: "ProximaOpenSearchCI!2026"
+          OPENSEARCH_INSECURE_TLS: "1"
+        run: bash scripts/test-opensearch-tenant-isolation.sh
       - name: Verify MongoDB tenant database isolation
         env:
           PROXIMA_MONGODB_TEST_URI: mongodb://root:proxima-mongo-ci@127.0.0.1:27017/admin?authSource=admin&directConnection=true
