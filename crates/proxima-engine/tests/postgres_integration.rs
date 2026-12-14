@@ -35,15 +35,19 @@ fn token(tenant_id: &str) -> String {
     format!("{payload}.{signature}")
 }
 
+fn test_database_config() -> tokio_postgres::Config {
+    let mut config = tokio_postgres::Config::new();
+    config
+        .host(&std::env::var("PROXIMA_TEST_PG_HOST").unwrap_or_else(|_| "127.0.0.1".into()))
+        .port(std::env::var("PROXIMA_TEST_PG_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(5432))
+        .user(&std::env::var("PROXIMA_TEST_PG_USER").unwrap_or_else(|_| "proxima".into()))
+        .password(&std::env::var("PROXIMA_TEST_PG_PASSWORD").unwrap_or_else(|_| "proxima-dev-only".into()))
+        .dbname(&std::env::var("PROXIMA_TEST_PG_DATABASE").unwrap_or_else(|_| "proxima_dev".into()));
+    config
+}
+
 async fn setup_database() -> Result<(), Box<dyn Error>> {
-    let (client, connection) = tokio_postgres::Config::new()
-        .host("127.0.0.1")
-        .port(5432)
-        .user("proxima")
-        .password("proxima-dev-only")
-        .dbname("proxima_dev")
-        .connect(NoTls)
-        .await?;
+    let (client, connection) = test_database_config().connect(NoTls).await?;
 
     tokio::spawn(async move {
         let _ = connection.await;
@@ -117,7 +121,7 @@ async fn connect_tenant(
         .port(port)
         .user("proxima")
         .password(password)
-        .dbname("proxima_dev")
+        .dbname(&std::env::var("PROXIMA_TEST_PG_DATABASE").unwrap_or_else(|_| "proxima_dev".into()))
         .ssl_mode(SslMode::Disable)
         .options(format!("-c proxima_tenant_token={}", token(tenant_id)));
 
@@ -135,7 +139,7 @@ fn start_proxima(port: u16) -> Result<Child, Box<dyn Error>> {
         .env("PROXIMA_LISTEN_ADDR", format!("127.0.0.1:{port}"))
         .env("PROXIMA_METRICS_LISTEN_ADDR", "127.0.0.1:0")
         .env("PROXIMA_DASHBOARD_ENABLED", "false")
-        .env("PROXIMA_UPSTREAM_ADDR", "127.0.0.1:5432")
+        .env("PROXIMA_UPSTREAM_ADDR", format!("{}:{}", std::env::var("PROXIMA_TEST_PG_HOST").unwrap_or_else(|_| "127.0.0.1".into()), std::env::var("PROXIMA_TEST_PG_PORT").unwrap_or_else(|_| "5432".into())))
         .env("PROXIMA_TENANT_SIGNING_KEY", std::str::from_utf8(SECRET)?)
         .env("RUST_LOG", "proxima_engine=warn")
         .spawn()?;
@@ -179,8 +183,12 @@ async fn start_proxima_ready() -> Result<(Child, u16), Box<dyn Error>> {
     Err(format!("Proxima failed to bind after 8 fresh-port attempts: {last_error}").into())
 }
 
+#[ignore = "destructive; run scripts/test-postgres-integration.sh against an explicitly disposable PostgreSQL database"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn real_postgres_session_enforces_tenant_isolation() -> Result<(), Box<dyn Error>> {
+    if std::env::var("PROXIMA_TEST_DATABASE_ALLOW_DESTRUCTIVE").as_deref() != Ok("YES") {
+        return Err("set PROXIMA_TEST_DATABASE_ALLOW_DESTRUCTIVE=YES only for a disposable test database".into());
+    }
     setup_database().await?;
 
     let (mut proxima, proxima_port) = start_proxima_ready().await?;
