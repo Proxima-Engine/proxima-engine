@@ -1,0 +1,59 @@
+name: DynamoDB live tenant isolation acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_dynamodb_acceptance:
+        description: "Run destructive canary writes against the configured disposable DynamoDB table"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  dynamodb:
+    if: inputs.confirm_dynamodb_acceptance == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.PROXIMA_DYNAMODB_AWS_REGION }}
+      AWS_PROFILE_TENANT_A: proxima-tenant-a
+      AWS_PROFILE_TENANT_B: proxima-tenant-b
+      DYNAMODB_TEST_TABLE: ${{ vars.PROXIMA_DYNAMODB_TEST_TABLE }}
+      DYNAMODB_SORT_KEY: ${{ vars.PROXIMA_DYNAMODB_SORT_KEY }}
+      DYNAMODB_PARTITION_KEY: tenant_id
+      PROXIMA_DYNAMODB_TENANT_A_ROLE_ARN: ${{ vars.PROXIMA_DYNAMODB_TENANT_A_ROLE_ARN }}
+      PROXIMA_DYNAMODB_TENANT_B_ROLE_ARN: ${{ vars.PROXIMA_DYNAMODB_TENANT_B_ROLE_ARN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate isolated AWS acceptance configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          for key in AWS_REGION DYNAMODB_TEST_TABLE DYNAMODB_SORT_KEY PROXIMA_DYNAMODB_TENANT_A_ROLE_ARN PROXIMA_DYNAMODB_TENANT_B_ROLE_ARN; do
+            if [[ -z "${!key}" ]]; then echo "::error::Missing repository variable $key"; exit 1; fi
+          done
+          [[ "$PROXIMA_DYNAMODB_TENANT_A_ROLE_ARN" != "$PROXIMA_DYNAMODB_TENANT_B_ROLE_ARN" ]] || { echo "::error::Tenant roles must be distinct"; exit 1; }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PROXIMA_DYNAMODB_ACCEPTANCE_BASE_ROLE_ARN }}
+          aws-region: ${{ vars.PROXIMA_DYNAMODB_AWS_REGION }}
+      - name: Configure separate least-privilege tenant role profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          aws configure set role_arn "$PROXIMA_DYNAMODB_TENANT_A_ROLE_ARN" --profile "$AWS_PROFILE_TENANT_A"
+          aws configure set credential_source Environment --profile "$AWS_PROFILE_TENANT_A"
+          aws configure set role_session_name proxima-tenant-a-acceptance --profile "$AWS_PROFILE_TENANT_A"
+          aws configure set region "$AWS_REGION" --profile "$AWS_PROFILE_TENANT_A"
+          aws configure set role_arn "$PROXIMA_DYNAMODB_TENANT_B_ROLE_ARN" --profile "$AWS_PROFILE_TENANT_B"
+          aws configure set credential_source Environment --profile "$AWS_PROFILE_TENANT_B"
+          aws configure set role_session_name proxima-tenant-b-acceptance --profile "$AWS_PROFILE_TENANT_B"
+          aws configure set region "$AWS_REGION" --profile "$AWS_PROFILE_TENANT_B"
+      - name: Run IAM LeadingKeys tenant-isolation acceptance
+        run: bash scripts/test-dynamodb-leading-keys-aws.sh
