@@ -29,6 +29,9 @@ printf 'user = "%s:%s"\n' "$OPENSEARCH_ADMIN_USER" "$OPENSEARCH_ADMIN_PASSWORD" 
 printf 'user = "%s:%s"\n' "$USER_A" "$PASS_A" > "$A_AUTH"
 printf 'user = "%s:%s"\n' "$USER_B" "$PASS_B" > "$B_AUTH"
 chmod 600 "$ADMIN" "$A_AUTH" "$B_AUTH"
+if [[ "${OPENSEARCH_INSECURE_TLS:-0}" == "1" ]]; then
+  for config in "$ADMIN" "$A_AUTH" "$B_AUTH"; do printf "insecure\n" >> "$config"; done
+fi
 
 admin() { curl --silent --show-error --config "$ADMIN" "$@"; }
 tenant_a() { curl --silent --show-error --config "$A_AUTH" "$@"; }
