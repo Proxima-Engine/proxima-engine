@@ -1,3 +1,5 @@
+# Proxima Engine
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/Proxima-Engine/proxima-engine/main/assets/agata-proxima-orbit.svg" alt="Agata Proxima" width="112" />
 </p>
@@ -98,13 +100,13 @@ Run a provider's dedicated integration script against a disposable instance of t
 
 ### 4. Run locally
 
-For the PostgreSQL reference profile, use the repository's quickstart and customer Compose definition:
+For a local PostgreSQL provider walkthrough, use the PostgreSQL-specific quickstart and customer Compose definition. This is one provider example, not the platform's normative security or architecture model:
 
 ```bash
 docker compose -f compose.customer.yaml up -d
 ```
 
-Follow [PostgreSQL quickstart](docs/QUICKSTART.md) for the required services, environment variables, tenant setup and connection examples. For optional gateways, enable the corresponding Compose profile and provide its identity registry and TLS secrets.
+Follow [PostgreSQL quickstart](docs/QUICKSTART.md) for that provider's required services, environment variables, tenant setup and connection examples. For other providers, use the matching provider guide and quickstart in the provider catalogue below.
 
 ### 5. Connect your application
 
@@ -161,6 +163,10 @@ The Engine repository includes a local operator CLI for node bootstrap and diagn
 ## Tenant security model and revocation lifecycle
 
 The Engine binds authenticated identity, organization membership, tenant assignment and physical database sessions as separate authorization boundaries. The [Tenant-Isolation Security Model](docs/TENANT_ISOLATION_SECURITY_MODEL.md) defines the invariants and provider enforcement model. [Tenant Credential Revocation and Session Enforcement](docs/TENANT_CREDENTIAL_REVOCATION.md) specifies signed PostgreSQL tenant-token revocation, the 20-second authorization lease, Cloud-coordinated binding revocation, per-node configuration acknowledgement, provider-specific session behavior and Prometheus metrics. See the [Tenant isolation walkthrough](docs/TENANT_ISOLATION.md) for reproducible PostgreSQL setup examples and the [Security architecture](docs/SECURITY.md) for deployment controls.
+
+## Provider-neutral security contract
+
+The [Provider-Neutral Security Contract](docs/PROVIDER_NEUTRAL_SECURITY_CONTRACT.md) defines the common tenant-security invariants, adapter responsibilities, capability states, policy lifecycle, revocation semantics and evidence requirements for every supported provider. No database is the normative reference implementation. Provider-specific guides document the mechanisms and guarantees available for each database.
 
 ## Universal tenant isolation architecture
 
