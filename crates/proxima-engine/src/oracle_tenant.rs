@@ -10,6 +10,7 @@ pub enum OracleTenantError {
     InvalidTenantId,
     WeakPassword,
     Provider(String),
+    WorkloadIdentity(String),
 }
 impl std::fmt::Display for OracleTenantError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -20,6 +21,7 @@ impl std::fmt::Display for OracleTenantError {
                 "Oracle tenant password must contain at least 24 printable ASCII characters"
             ),
             Self::Provider(e) => write!(f, "Oracle operation failed: {e}"),
+            Self::WorkloadIdentity(e) => write!(f, "Oracle workload identity denied: {e}"),
         }
     }
 }
@@ -42,6 +44,19 @@ impl OracleTenant {
             password: password.to_owned(),
         })
     }
+    /// Constructs an Oracle tenant principal only after OIDC verification for
+    /// this tenant. The Oracle schema owner remains the provider-native principal.
+    pub async fn new_with_workload_identity(
+        id: &str,
+        password: &str,
+        token: &str,
+    ) -> Result<Self, OracleTenantError> {
+        crate::workload_identity::verify_for_provider("oracle", id, Some(token))
+            .await
+            .map_err(OracleTenantError::WorkloadIdentity)?;
+        Self::new(id, password)
+    }
+
     pub fn tenant_id(&self) -> &str {
         &self.tenant_id
     }
