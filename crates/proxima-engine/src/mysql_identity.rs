@@ -14,6 +14,7 @@ pub struct TenantPrincipal {
     pub(crate) auth_plugin: &'static str,
     pub(crate) password_sha1: Option<[u8; 20]>,
     pub(crate) password_sha256: Option<[u8; 32]>,
+    pub workload_identity: bool,
 }
 
 #[derive(Debug)]
@@ -100,20 +101,33 @@ impl MysqlIdentityRegistry {
                 .and_then(serde_json::Value::as_str)
                 .map(str::trim)
                 .filter(|v| !v.is_empty());
-            if password_sha1_hex.is_some() == password_sha256_hex.is_some() {
-                return Err(IdentityError::InvalidRegistry(format!(
-                    "users[{index}] must contain exactly one of password_sha1 or password_sha256"
-                )));
-            }
+            let workload_identity = user
+                .get("workload_identity")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
             let auth_plugin = user
                 .get("auth_plugin")
                 .and_then(serde_json::Value::as_str)
-                .unwrap_or(if password_sha256_hex.is_some() {
+                .unwrap_or(if workload_identity {
+                    "mysql_clear_password"
+                } else if password_sha256_hex.is_some() {
                     "caching_sha2_password"
                 } else {
                     "mysql_native_password"
                 });
-            let (password_sha1, password_sha256, expected_plugin) =
+            let (password_sha1, password_sha256, expected_plugin) = if workload_identity {
+                if password_sha1_hex.is_some() || password_sha256_hex.is_some() {
+                    return Err(IdentityError::InvalidRegistry(format!(
+                        "users[{index}] must not contain static password hashes when workload_identity is enabled"
+                    )));
+                }
+                (None, None, "mysql_clear_password")
+            } else {
+                if password_sha1_hex.is_some() == password_sha256_hex.is_some() {
+                    return Err(IdentityError::InvalidRegistry(format!(
+                        "users[{index}] must contain exactly one of password_sha1 or password_sha256"
+                    )));
+                }
                 if let Some(hash) = password_sha1_hex {
                     let decoded = hex::decode(hash).map_err(|_| {
                         IdentityError::InvalidRegistry(format!(
@@ -138,10 +152,11 @@ impl MysqlIdentityRegistry {
                         ))
                     })?;
                     (None, Some(hash), "caching_sha2_password")
-                };
+                }
+            };
             if auth_plugin != expected_plugin {
                 return Err(IdentityError::InvalidRegistry(format!(
-                    "users[{index}].auth_plugin does not match its verifier format"
+                    "users[{index}].auth_plugin does not match its authentication mode"
                 )));
             }
 
@@ -200,6 +215,7 @@ impl MysqlIdentityRegistry {
                 auth_plugin: expected_plugin,
                 password_sha1,
                 password_sha256,
+                workload_identity,
             };
 
             if principals.insert(username.clone(), principal).is_some() {
@@ -226,7 +242,7 @@ impl MysqlIdentityRegistry {
         }
         let username = std::str::from_utf8(username).ok()?;
         let principal = self.principals.get(username)?;
-        if auth_plugin != principal.auth_plugin {
+        if principal.workload_identity || auth_plugin != principal.auth_plugin {
             return None;
         }
         let valid = match (
@@ -251,6 +267,14 @@ impl MysqlIdentityRegistry {
             .and_then(|name| self.principals.get(name))
             .map(|principal| principal.auth_plugin)
             .unwrap_or("caching_sha2_password")
+    }
+
+    /// Returns a tenant principal only when its registry entry explicitly opts
+    /// into OIDC workload authentication. The token itself is never persisted.
+    pub fn workload_identity_principal(&self, username: &[u8]) -> Option<TenantPrincipal> {
+        let username = std::str::from_utf8(username).ok()?;
+        let principal = self.principals.get(username)?;
+        principal.workload_identity.then(|| principal.clone())
     }
 
     pub fn principal_count(&self) -> usize {
