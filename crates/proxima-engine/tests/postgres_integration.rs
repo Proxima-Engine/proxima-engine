@@ -142,9 +142,6 @@ fn start_proxima(port: u16) -> Result<Child, Box<dyn Error>> {
         .env("PROXIMA_METRICS_LISTEN_ADDR", "127.0.0.1:0")
         .env("PROXIMA_DASHBOARD_ENABLED", "false")
         .env("PROXIMA_UPSTREAM_ADDR", format!("{}:{}", std::env::var("PROXIMA_TEST_PG_HOST").unwrap_or_else(|_| "127.0.0.1".into()), std::env::var("PROXIMA_TEST_PG_PORT").unwrap_or_else(|_| "5432".into())))
-        .env("PROXIMA_UPSTREAM_USER", std::env::var("PROXIMA_TEST_PG_USER").unwrap_or_else(|_| "proxima".into()))
-        .env("PROXIMA_UPSTREAM_PASSWORD", std::env::var("PROXIMA_TEST_PG_PASSWORD").unwrap_or_else(|_| "proxima-dev-only".into()))
-        .env("PROXIMA_UPSTREAM_DATABASE", std::env::var("PROXIMA_TEST_PG_DATABASE").unwrap_or_else(|_| "proxima_dev".into()))
         .env("PROXIMA_TENANT_SIGNING_KEY", std::str::from_utf8(SECRET)?)
         .env("RUST_LOG", "proxima_engine=warn")
         .spawn()?;
