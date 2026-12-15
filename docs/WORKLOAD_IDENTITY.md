@@ -30,7 +30,7 @@ identity after verification.
 | MariaDB | Uses the MySQL gateway authentication path | Same gateway boundary; provider version acceptance remains separate |
 | Redis | Implemented as the password value in AUTH username token over mandatory gateway TLS for registry entries marked workload_identity | Token is verified before the configured tenant ACL identity is authenticated upstream |
 | MongoDB | Implemented as a Proxima pre-auth command before SCRAM for principals marked workload_identity_required | Google/Entra token is verified for the claimed tenant; the MongoDB SCRAM principal must resolve to that same tenant |
-| Microsoft SQL Server | Not integrated | TDS LOGIN7 currently has no independent Proxima OIDC assertion field |
+| Microsoft SQL Server | Implemented through a Proxima private LOGIN7 extension for configured principals | TLS-protected token is verified for the mapped tenant and stripped before forwarding LOGIN7 upstream |
 | SQLite | Not integrated | Requires a process-bound identity assertion API and filesystem enforcement |
 | Oracle Database | Not integrated | Native provisioning path has no Proxima OIDC assertion carrier |
 | Amazon DynamoDB | Not integrated as Google identity | Requires explicit Google-to-AWS federation and scoped AssumeRoleWithWebIdentity trust; AWS node attestation is not application identity |
@@ -41,6 +41,18 @@ identity after verification.
 A provider must not be marked workload-identity complete merely because it can store a
 binding or because a different provider runtime verifies the same token. Native provider
 acceptance is required for each runtime/version profile.
+
+## SQL Server TDS gateway extension
+
+A SQL Server tenant binding can set workload_identity_required to true. A Proxima-aware
+TDS client places the token in the LOGIN7 FeatureExt payload as the ASCII bytes
+PROXIMA-OIDC:<JWT>, with the LOGIN7 extension length and offset fields set accordingly.
+The client-to-gateway connection is already TLS-protected. The gateway verifies the
+token against the mapped tenant before opening the upstream SQL Server connection,
+then removes the private extension and updates the LOGIN7 packet length before
+forwarding the login. SQL Server therefore receives only its normal database login
+credentials. This is a Proxima-specific TDS client extension; ordinary TDS drivers do
+not emit it unless their connection adapter is extended.
 
 ## MongoDB gateway pre-authentication
 
