@@ -27,14 +27,20 @@ impl std::error::Error for DynamoTenantError {}
 pub struct DynamoTenant {
     tenant_id: String,
     table_arn: String,
+    application_role_arn: Option<String>,
 }
 impl DynamoTenant {
     pub fn new(tenant_id: &str, table_arn: &str) -> Result<Self, DynamoTenantError> {
         validate_tenant_id(tenant_id)?;
         validate_table_arn(table_arn)?;
+        if std::env::var("PROXIMA_DYNAMODB_WORKLOAD_IDENTITY_REQUIRED")
+            .map(|value| value.eq_ignore_ascii_case("true")).unwrap_or(false) {
+            return Err(provider("DynamoDB workload identity is required; use new_with_workload_identity"));
+        }
         Ok(Self {
             tenant_id: tenant_id.to_owned(),
             table_arn: table_arn.to_owned(),
+            application_role_arn: None,
         })
     }
     /// Validates the application workload identity before creating a
@@ -51,12 +57,59 @@ impl DynamoTenant {
         Self::new(tenant_id, table_arn)
     }
 
+    pub async fn new_with_workload_identity(
+        tenant_id: &str,
+        table_arn: &str,
+        workload_token: &str,
+    ) -> Result<Self, DynamoTenantError> {
+        crate::workload_identity::verify_for_provider("dynamodb", tenant_id, Some(workload_token))
+            .await.map_err(provider)?;
+        let application_role_arn = crate::workload_identity::aws_application_role_for_tenant(
+            tenant_id, workload_token
+        ).await.map_err(provider)?;
+        validate_tenant_id(tenant_id)?;
+        validate_table_arn(table_arn)?;
+        Ok(Self {
+            tenant_id: tenant_id.to_owned(),
+            table_arn: table_arn.to_owned(),
+            application_role_arn: Some(application_role_arn),
+        })
+    }
+    pub fn application_role_arn(&self) -> Option<&str> {
+        self.application_role_arn.as_deref()
+    }
     pub fn tenant_id(&self) -> &str {
         &self.tenant_id
     }
     pub fn table_arn(&self) -> &str {
         &self.table_arn
     }
+    fn validate_application_trust(&self, trust_policy: &Value) -> Result<(), DynamoTenantError> {
+        let Some(expected_role) = self.application_role_arn.as_deref() else { return Ok(()); };
+        let statements = trust_policy.get("Statement").and_then(Value::as_array)
+            .ok_or_else(|| provider("AWS tenant role trust policy has no Statement array"))?;
+        let allowed = statements.iter().any(|statement| {
+            if statement.get("Effect").and_then(Value::as_str) != Some("Allow") { return false; }
+            let action = statement.get("Action");
+            let allows_assume = match action {
+                Some(Value::String(value)) => value == "sts:AssumeRole",
+                Some(Value::Array(values)) => values.iter().any(|value| value.as_str()==Some("sts:AssumeRole")),
+                _ => false,
+            };
+            let principal = statement.get("Principal").and_then(|value| value.get("AWS"));
+            let matches_role = match principal {
+                Some(Value::String(value)) => value == expected_role,
+                Some(Value::Array(values)) => values.iter().any(|value| value.as_str()==Some(expected_role)),
+                _ => false,
+            };
+            allows_assume && matches_role
+        });
+        if !allowed {
+            return Err(provider("AWS tenant role trust policy must explicitly trust the verified tenant application role ARN"));
+        }
+        Ok(())
+    }
+
     pub fn role_name(&self) -> String {
         use sha2::{Digest, Sha256};
         let digest = Sha256::digest(self.tenant_id.as_bytes());
@@ -76,6 +129,7 @@ impl DynamoTenant {
         trust_policy: Value,
     ) -> Result<String, DynamoTenantError> {
         validate_trust_policy(&trust_policy)?;
+        self.validate_application_trust(&trust_policy)?;
         let role = self.role_name();
         admin
             .create_or_update_role(&role, trust_policy, 3600)
@@ -112,6 +166,7 @@ impl DynamoTenant {
         new_trust_policy: Value,
     ) -> Result<(), DynamoTenantError> {
         validate_trust_policy(&new_trust_policy)?;
+        self.validate_application_trust(&new_trust_policy)?;
         let role = self.role_name();
         admin
             .create_or_update_role(&role, new_trust_policy, 3600)
