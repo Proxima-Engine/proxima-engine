@@ -315,6 +315,25 @@ async fn verify_oidc_binding(binding: &Value, token: &str, now: u64) -> Result<(
     Ok(())
 }
 
+/// Provider-neutral entry point used by each database adapter. Provider keys are
+/// checked independently so an unknown or misspelled runtime can never silently
+/// inherit another adapter's workload-identity status.
+pub async fn verify_for_provider(
+    provider_key: &str,
+    tenant_id: &str,
+    token: Option<&str>,
+) -> Result<(), String> {
+    const PROVIDERS: &[&str] = &[
+        "postgresql", "mysql", "mariadb", "cockroachdb", "mongodb", "redis",
+        "sqlserver", "sqlite", "oracle", "dynamodb", "cassandra",
+        "elasticsearch", "opensearch",
+    ];
+    if !PROVIDERS.contains(&provider_key) {
+        return Err(format!("unsupported workload identity runtime: {provider_key}"));
+    }
+    verify_for_tenant(tenant_id, token).await
+}
+
 /// Enforce OIDC workload identity for a tenant when a verified binding exists.
 /// AWS IAM bindings are node-attested through STS and therefore do not require a client JWT.
 fn missing_registry_requires_denial(token_present: bool, enforcement_configured: bool) -> bool {
