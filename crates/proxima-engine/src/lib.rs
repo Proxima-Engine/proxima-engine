@@ -17,6 +17,7 @@ pub mod threat_detection;
 pub mod tls;
 pub mod universal_policy;
 pub mod workload_identity;
+pub mod secret_manager;
 
 pub mod mysql_policy;
 
