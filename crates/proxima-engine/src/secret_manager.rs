@@ -1,11 +1,9 @@
 //! Tenant-bound retrieval for AWS Secrets Manager, Google Secret Manager,
 //! Azure Key Vault and HashiCorp Vault. Secret bytes are never persisted here.
-use aws_credential_types::Credentials;
-use aws_smithy_runtime_api::client::identity::Identity;
-use aws_sigv4::http_request::{sign, SignableBody, SignableRequest, SigningSettings};
-use aws_sigv4::sign::v4;
+use hmac::{Hmac, Mac};
+use sha2::{Digest, Sha256};
 use base64::Engine as _;
-use reqwest::header::{HeaderName, HeaderValue, CONTENT_TYPE, HOST};
+use reqwest::header::{HeaderName, HeaderValue};
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc, time::{Duration, Instant, SystemTime}};
 use tokio::sync::RwLock;
@@ -110,49 +108,62 @@ impl SecretResolver {
             .or_else(|| std::env::var("AWS_DEFAULT_REGION").ok())
             .ok_or("AWS Secrets Manager region is missing")?;
         let config = aws_config::defaults(aws_config::BehaviorVersion::latest())
-            .region(region.as_str())
+            .region(aws_config::Region::new(region.clone()))
             .load()
             .await;
         let token = workload_token.ok_or("AWS Secrets Manager requires a workload identity token")?;
         let role_arn = std::env::var("AWS_SECRETS_MANAGER_ROLE_ARN")
             .map_err(|_| "AWS_SECRETS_MANAGER_ROLE_ARN is required for workload federation")?;
-        let response = aws_sdk_sts::Client::new(&config)
+        let assumed = aws_sdk_sts::Client::new(&config)
             .assume_role_with_web_identity()
             .role_arn(role_arn)
             .role_session_name("agata-proxima-secret-read")
             .web_identity_token(token)
-            .send().await.map_err(|_| "AWS web-identity role exchange failed")?;
-        let c = response.credentials().ok_or("AWS role exchange returned no credentials")?;
-        let credentials = Credentials::new(c.access_key_id(), c.secret_access_key(),
-            Some(c.session_token().to_owned()), None, "proxima-web-identity");
-        let identity: Identity = credentials.into();
+            .send()
+            .await
+            .map_err(|_| "AWS web-identity role exchange failed")?;
+        let credentials = assumed.credentials().ok_or("AWS role exchange returned no credentials")?;
         let host = format!("secretsmanager.{region}.amazonaws.com");
         let endpoint = format!("https://{host}/");
         let body = serde_json::to_vec(&json!({"SecretId":reference}))
             .map_err(|_| "could not encode AWS Secrets Manager request")?;
-        let mut request = reqwest::Request::new(reqwest::Method::POST,
-            reqwest::Url::parse(&endpoint).map_err(|_| "invalid AWS Secrets Manager endpoint")?);
-        request.headers_mut().insert(HOST, HeaderValue::from_str(&host).map_err(|_| "invalid AWS host")?);
-        request.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/x-amz-json-1.1"));
-        request.headers_mut().insert(HeaderName::from_static("x-amz-target"),
-            HeaderValue::from_static("secretsmanager.GetSecretValue"));
-        *request.body_mut() = Some(body.clone().into());
-        let headers: Vec<(&str, &str)> = request.headers().iter()
-            .map(|(name, value)| (name.as_str(), value.to_str().unwrap_or(""))).collect();
-        let signable = SignableRequest::new("POST", endpoint.as_str(), headers.into_iter(), SignableBody::Bytes(&body))
-            .map_err(|_| "could not prepare AWS request signature")?;
-        let params = v4::SigningParams::builder().identity(&identity).region(&region)
-            .name("secretsmanager").time(SystemTime::now()).settings(SigningSettings::default())
-            .build().map_err(|_| "could not prepare AWS SigV4 parameters")?.into();
-        let (instructions, _) = sign(signable, &params)
-            .map_err(|_| "AWS Secrets Manager request signing failed")?.into_parts();
-        for (name, value) in instructions.headers() {
-            request.headers_mut().insert(
-                HeaderName::from_bytes(name.as_bytes()).map_err(|_| "AWS signer returned invalid header name")?,
-                HeaderValue::from_str(value).map_err(|_| "AWS signer returned invalid header value")?,
-            );
-        }
-        let response = self.client.execute(request).await.map_err(|_| "AWS Secrets Manager request failed")?;
+        let (amz_date, date) = aws_timestamp();
+        let payload_hash = hex::encode(Sha256::digest(&body));
+        let canonical_headers = format!(
+            "content-type:application/x-amz-json-1.1\\nhost:{host}\\nx-amz-date:{amz_date}\\nx-amz-security-token:{}\\nx-amz-target:secretsmanager.GetSecretValue\\n",
+            credentials.session_token()
+        );
+        let signed_headers = "content-type;host;x-amz-date;x-amz-security-token;x-amz-target";
+        let canonical_request = format!(
+            "POST\\n/\\n\\n{canonical_headers}{signed_headers}\\n{payload_hash}"
+        );
+        let scope = format!("{date}/{region}/secretsmanager/aws4_request");
+        let string_to_sign = format!(
+            "AWS4-HMAC-SHA256\\n{amz_date}\\n{scope}\\n{}",
+            hex::encode(Sha256::digest(canonical_request.as_bytes()))
+        );
+        let mut initial_key = b"AWS4".to_vec();
+        initial_key.extend_from_slice(credentials.secret_access_key().as_bytes());
+        let date_key = hmac_sha256(&initial_key, date.as_bytes());
+        let region_key = hmac_sha256(&date_key, region.as_bytes());
+        let service_key = hmac_sha256(&region_key, b"secretsmanager");
+        let signing_key = hmac_sha256(&service_key, b"aws4_request");
+        let signature = hex::encode(hmac_sha256(&signing_key, string_to_sign.as_bytes()));
+        let authorization = format!(
+            "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
+            credentials.access_key_id()
+        );
+        let request = self.client.post(&endpoint)
+            .header("content-type", "application/x-amz-json-1.1")
+            .header("x-amz-date", amz_date)
+            .header("x-amz-security-token", credentials.session_token())
+            .header("x-amz-target", "secretsmanager.GetSecretValue")
+            .header("authorization", authorization)
+            .body(body)
+            .send()
+            .await
+            .map_err(|_| "AWS Secrets Manager request failed")?;
+        let response = request;
         let status = response.status();
         let bytes = bounded_body(response).await?;
         if !status.is_success() { return Err("AWS Secrets Manager denied the secret request".into()); }
@@ -269,6 +280,34 @@ impl SecretResolver {
             .map(|v| v.to_string()).unwrap_or_else(|| "unknown".into());
         Ok((secret.as_bytes().to_vec(), version))
     }
+}
+
+fn hmac_sha256(key: &[u8], value: &[u8]) -> Vec<u8> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts arbitrary key lengths");
+    mac.update(value);
+    mac.finalize().into_bytes().to_vec()
+}
+
+fn aws_timestamp() -> (String, String) {
+    let seconds = SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default().as_secs();
+    let days = (seconds / 86_400) as i64;
+    let day_seconds = seconds % 86_400;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = mp + if mp < 10 { 3 } else { -9 };
+    year += if month <= 2 { 1 } else { 0 };
+    let hour = day_seconds / 3_600;
+    let minute = (day_seconds % 3_600) / 60;
+    let second = day_seconds % 60;
+    let date = format!("{year:04}{month:02}{day:02}");
+    (format!("{date}T{hour:02}{minute:02}{second:02}Z"), date)
 }
 
 async fn bounded_body(response: reqwest::Response) -> Result<Vec<u8>, String> {
