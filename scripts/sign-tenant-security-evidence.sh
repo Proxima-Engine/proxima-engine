@@ -48,7 +48,8 @@ PAYLOAD="$(jq -cnS \
   --arg results_digest "$RESULTS_DIGEST" \
   --arg started_at "$STARTED_AT" \
   --arg finished_at "$FINISHED_AT" \
-  '{schema_version:1,run_id:$run_id,engine_id:$engine_id,engine_commit:$engine_commit,provider_key:$provider_key,provider_version:$provider_version,test_suite_version:$test_suite_version,outcome:$outcome,results_digest:$results_digest,started_at:$started_at,finished_at:$finished_at}')"
+  --argjson provider_result "$RESULT_ROW" \
+  '{schema_version:1,run_id:$run_id,engine_id:$engine_id,engine_commit:$engine_commit,provider_key:$provider_key,provider_version:$provider_version,test_suite_version:$test_suite_version,outcome:$outcome,results_digest:$results_digest,started_at:$started_at,finished_at:$finished_at,provider_result:$provider_result}')"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 printf '%s' "$PROXIMA_EVIDENCE_SIGNING_KEY_PKCS8_BASE64" | base64 -d > "$TMP/key.der"
