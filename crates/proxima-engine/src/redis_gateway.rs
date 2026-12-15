@@ -32,6 +32,7 @@ struct Principal {
     client_hash: [u8; 32],
     upstream_user: String,
     upstream_password: String,
+    workload_identity: bool,
 }
 pub struct RedisIdentityRegistry {
     users: HashMap<String, Principal>,
@@ -61,12 +62,25 @@ impl RedisIdentityRegistry {
             };
             let username = field("username")?;
             let tenant_id = field("tenant_id")?;
-            let hash = hex::decode(field("client_password_sha256")?).map_err(invalid)?;
-            let client_hash: [u8; 32] = hash.try_into().map_err(|_| {
-                invalid(format!(
-                    "users[{i}].client_password_sha256 must be 32 bytes"
-                ))
-            })?;
+            let workload_identity = r
+                .get("workload_identity")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let client_hash: [u8; 32] = if workload_identity {
+                if r.get("client_password_sha256").and_then(|v| v.as_str()).is_some() {
+                    return Err(invalid(format!(
+                        "users[{i}] must not contain client_password_sha256 when workload_identity is enabled"
+                    )));
+                }
+                [0u8; 32]
+            } else {
+                let hash = hex::decode(field("client_password_sha256")?).map_err(invalid)?;
+                hash.try_into().map_err(|_| {
+                    invalid(format!(
+                        "users[{i}].client_password_sha256 must be 32 bytes"
+                    ))
+                })?
+            };
             let upstream_user = field("upstream_username")?;
             let upstream_password = field("upstream_password")?;
             if username.len() > 128
@@ -105,6 +119,7 @@ impl RedisIdentityRegistry {
                     client_hash,
                     upstream_user,
                     upstream_password,
+                    workload_identity,
                 },
             );
         }
@@ -112,6 +127,9 @@ impl RedisIdentityRegistry {
     }
     fn authenticate(&self, user: &str, password: &[u8]) -> Option<Principal> {
         let p = self.users.get(user)?;
+        if p.workload_identity {
+            return None;
+        }
         let got = Sha256::digest(password);
         let mut diff = 0u8;
         for (a, b) in got.iter().zip(p.client_hash.iter()) {
@@ -122,6 +140,11 @@ impl RedisIdentityRegistry {
         } else {
             None
         }
+    }
+
+    fn workload_identity_principal(&self, user: &str) -> Option<Principal> {
+        let principal = self.users.get(user)?;
+        principal.workload_identity.then(|| principal.clone())
     }
     pub fn principal_count(&self) -> usize {
         self.users.len()
@@ -248,8 +271,28 @@ async fn session(
                 continue;
             }
         };
-        if let Some(p) = registry.authenticate(user, password) {
-            break p;
+        if let Some(principal) = registry.workload_identity_principal(user) {
+            let token = match std::str::from_utf8(password) {
+                Ok(value) if !value.is_empty() => value,
+                _ => {
+                    write_error(&mut *client, "invalid workload identity token").await?;
+                    continue;
+                }
+            };
+            if crate::workload_identity::verify_for_tenant(
+                &principal.tenant_id,
+                Some(token),
+            )
+            .await
+            .is_ok()
+            {
+                break principal;
+            }
+            write_error(&mut *client, "workload identity verification failed").await?;
+            continue;
+        }
+        if let Some(principal) = registry.authenticate(user, password) {
+            break principal;
         }
         write_error(&mut *client, "invalid credentials").await?;
     };
