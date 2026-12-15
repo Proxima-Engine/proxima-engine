@@ -87,9 +87,9 @@ impl SecretResolver {
     ) -> Result<Arc<ResolvedSecret>, String> {
         let (bytes, version) = match manager {
             "aws-secrets-manager" => self.fetch_aws(tenant_id, reference, workload_token).await?,
-            "google-secret-manager" => self.fetch_google(reference).await?,
-            "azure-key-vault" => self.fetch_azure(reference, workload_token).await?,
-            "hashicorp-vault" => self.fetch_vault(reference, workload_token).await?,
+            "google-secret-manager" => self.fetch_google(tenant_id, reference, workload_token).await?,
+            "azure-key-vault" => self.fetch_azure(tenant_id, reference, workload_token).await?,
+            "hashicorp-vault" => self.fetch_vault(tenant_id, reference, workload_token).await?,
             _ => return Err(format!("unsupported secret manager: {manager}")),
         };
         if bytes.is_empty() || bytes.len() > MAX_SECRET_BYTES {
@@ -177,9 +177,13 @@ impl SecretResolver {
         } else { Err("AWS Secrets Manager response contained no secret value".into()) }
     }
 
-    async fn fetch_google(&self, reference: &str) -> Result<(Vec<u8>, String), String> {
+    async fn fetch_google(
+        &self, tenant_id: &str, reference: &str, workload_token: Option<&str>,
+    ) -> Result<(Vec<u8>, String), String> {
         let resource = normalize_google_reference(reference)?;
-        let token = match std::env::var("GOOGLE_SECRET_MANAGER_ACCESS_TOKEN") {
+        let workload_token = workload_token.ok_or("Google Secret Manager requires a verified workload token")?;
+        let identity = crate::workload_identity::secret_manager_identity_for_tenant(tenant_id, workload_token).await?;
+        let node_token = match std::env::var("GOOGLE_SECRET_MANAGER_ACCESS_TOKEN") {
             Ok(value) => value,
             Err(_) => {
                 let response = self.client.get("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token")
@@ -193,8 +197,25 @@ impl SecretResolver {
                     .ok_or("Google metadata response contained no access token")?.to_owned()
             }
         };
+        let access_token = if let Some(service_account) = identity.get("google_service_account_email").and_then(Value::as_str) {
+            if !service_account.ends_with(".iam.gserviceaccount.com") || service_account.contains(char::is_whitespace) {
+                return Err("tenant Google service-account identity is invalid".into());
+            }
+            let url = format!("https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{service_account}:generateAccessToken");
+            let response = self.client.post(url).bearer_auth(&node_token)
+                .json(&json!({"scope":["https://www.googleapis.com/auth/cloud-platform"],"lifetime":"900s"}))
+                .send().await.map_err(|_| "Google service-account impersonation request failed")?;
+            let status = response.status();
+            let bytes = bounded_body(response).await?;
+            if !status.is_success() { return Err("Google service-account impersonation was denied".into()); }
+            serde_json::from_slice::<Value>(&bytes).map_err(|_| "Google IAM Credentials response is invalid")?
+                .get("accessToken").and_then(Value::as_str)
+                .ok_or("Google IAM Credentials response contained no access token")?.to_owned()
+        } else {
+            node_token
+        };
         let response = self.client.get(format!("https://secretmanager.googleapis.com/v1/{resource}:access"))
-            .bearer_auth(token).send().await.map_err(|_| "Google Secret Manager request failed")?;
+            .bearer_auth(access_token).send().await.map_err(|_| "Google Secret Manager request failed")?;
         let status = response.status();
         let bytes = bounded_body(response).await?;
         if !status.is_success() { return Err("Google Secret Manager denied the secret request".into()); }
@@ -207,15 +228,24 @@ impl SecretResolver {
         Ok((secret, version))
     }
 
-    async fn fetch_azure(&self, reference: &str, workload_token: Option<&str>) -> Result<(Vec<u8>, String), String> {
+    async fn fetch_azure(
+        &self, tenant_id: &str, reference: &str, workload_token: Option<&str>,
+    ) -> Result<(Vec<u8>, String), String> {
         let url = normalize_azure_reference(reference)?;
+        let workload_token = workload_token.ok_or("Azure Key Vault requires a verified workload token")?;
+        let identity = crate::workload_identity::secret_manager_identity_for_tenant(tenant_id, workload_token).await?;
         let token = match std::env::var("AZURE_KEY_VAULT_ACCESS_TOKEN") {
             Ok(value) => value,
             Err(_) if std::env::var("AZURE_KEY_VAULT_USE_WORKLOAD_TOKEN")
                 .map(|v| v.eq_ignore_ascii_case("true")).unwrap_or(false) =>
-                workload_token.ok_or("Azure Key Vault workload token is missing")?.to_owned(),
+                workload_token.to_owned(),
             Err(_) => {
-                let response = self.client.get("http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net")
+                let mut metadata_url = reqwest::Url::parse("http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net")
+                    .map_err(|_| "Azure managed identity URL is invalid")?;
+                if let Some(client_id) = identity.get("azure_managed_identity_client_id").and_then(Value::as_str) {
+                    metadata_url.query_pairs_mut().append_pair("client_id", client_id);
+                }
+                let response = self.client.get(metadata_url)
                     .header("Metadata", "true").send().await
                     .map_err(|_| "Azure managed identity endpoint is unavailable")?;
                 let status = response.status();
@@ -238,32 +268,30 @@ impl SecretResolver {
         Ok((secret.as_bytes().to_vec(), version))
     }
 
-    async fn fetch_vault(&self, reference: &str, workload_token: Option<&str>) -> Result<(Vec<u8>, String), String> {
+    async fn fetch_vault(
+        &self, tenant_id: &str, reference: &str, workload_token: Option<&str>,
+    ) -> Result<(Vec<u8>, String), String> {
         let parsed = parse_vault_reference(reference)?;
+        let workload_token = workload_token.ok_or("Vault requires a verified workload token")?;
+        let identity = crate::workload_identity::secret_manager_identity_for_tenant(tenant_id, workload_token).await?;
         let address = std::env::var("VAULT_ADDR").map_err(|_| "VAULT_ADDR is not configured")?;
         let base = reqwest::Url::parse(&address).map_err(|_| "VAULT_ADDR is invalid")?;
         if base.scheme() != "https" && !matches!(base.host_str(), Some("localhost" | "127.0.0.1" | "::1")) {
             return Err("Vault must use HTTPS outside loopback".into());
         }
-        let token = match std::env::var("VAULT_TOKEN") {
-            Ok(value) => value,
-            Err(_) => {
-                let jwt = match workload_token {
-                    Some(value) => value.to_owned(),
-                    None => std::env::var("VAULT_JWT").map_err(|_| "Vault token or workload JWT is required")?,
-                };
-                let role = std::env::var("VAULT_JWT_ROLE").map_err(|_| "VAULT_JWT_ROLE is not configured")?;
-                let login_url = base.join("/v1/auth/jwt/login").map_err(|_| "Vault login URL is invalid")?;
-                let login = self.client.post(login_url).json(&json!({"role":role,"jwt":jwt}))
-                    .send().await.map_err(|_| "Vault JWT login request failed")?;
-                let status = login.status();
-                let bytes = bounded_body(login).await?;
-                if !status.is_success() { return Err("Vault rejected the workload JWT".into()); }
-                serde_json::from_slice::<Value>(&bytes).map_err(|_| "Vault JWT login response is invalid")?
-                    .pointer("/auth/client_token").and_then(Value::as_str)
-                    .ok_or("Vault JWT login returned no client token")?.to_owned()
-            }
-        };
+        let role = identity.get("vault_jwt_role").and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| std::env::var("VAULT_JWT_ROLE").ok())
+            .ok_or("tenant vault_jwt_role or VAULT_JWT_ROLE is required")?;
+        let login_url = base.join("/v1/auth/jwt/login").map_err(|_| "Vault login URL is invalid")?;
+        let login = self.client.post(login_url).json(&json!({"role":role,"jwt":workload_token}))
+            .send().await.map_err(|_| "Vault JWT login request failed")?;
+        let status = login.status();
+        let bytes = bounded_body(login).await?;
+        if !status.is_success() { return Err("Vault rejected the workload JWT".into()); }
+        let token = serde_json::from_slice::<Value>(&bytes).map_err(|_| "Vault JWT login response is invalid")?
+            .pointer("/auth/client_token").and_then(Value::as_str)
+            .ok_or("Vault JWT login returned no client token")?.to_owned();
         let path = format!("/v1/{}/data/{}", parsed.mount, parsed.path);
         let mut url = base.join(&path).map_err(|_| "Vault secret URL is invalid")?;
         if let Some(version) = parsed.version.as_deref() { url.query_pairs_mut().append_pair("version", version); }
@@ -280,34 +308,7 @@ impl SecretResolver {
             .map(|v| v.to_string()).unwrap_or_else(|| "unknown".into());
         Ok((secret.as_bytes().to_vec(), version))
     }
-}
 
-fn hmac_sha256(key: &[u8], value: &[u8]) -> Vec<u8> {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts arbitrary key lengths");
-    mac.update(value);
-    mac.finalize().into_bytes().to_vec()
-}
-
-fn aws_timestamp() -> (String, String) {
-    let seconds = SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default().as_secs();
-    let days = (seconds / 86_400) as i64;
-    let day_seconds = seconds % 86_400;
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let mut year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = mp + if mp < 10 { 3 } else { -9 };
-    year += if month <= 2 { 1 } else { 0 };
-    let hour = day_seconds / 3_600;
-    let minute = (day_seconds % 3_600) / 60;
-    let second = day_seconds % 60;
-    let date = format!("{year:04}{month:02}{day:02}");
-    (format!("{date}T{hour:02}{minute:02}{second:02}Z"), date)
 }
 
 async fn bounded_body(response: reqwest::Response) -> Result<Vec<u8>, String> {
