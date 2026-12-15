@@ -71,7 +71,7 @@ impl SecretResolver {
         crate::workload_identity::verify_for_provider(provider_key, tenant_id, Some(token)).await?;
         let key = format!("{tenant_id}\0{manager}\0{reference}");
         self.cache.write().await.remove(&key);
-        self.fetch_and_cache(key, manager, reference, workload_token).await
+        self.fetch_and_cache(key, tenant_id, manager, reference, workload_token).await
     }
 
     pub async fn invalidate(&self, tenant_id: &str, manager: &str, reference: &str) {
@@ -83,7 +83,7 @@ impl SecretResolver {
     }
 
     async fn fetch_and_cache(
-        &self, key: String, manager: &str, reference: &str, workload_token: Option<&str>,
+        &self, key: String, tenant_id: &str, manager: &str, reference: &str, workload_token: Option<&str>,
     ) -> Result<Arc<ResolvedSecret>, String> {
         let (bytes, version) = match manager {
             "aws-secrets-manager" => self.fetch_aws(tenant_id, reference, workload_token).await?,
