@@ -130,16 +130,16 @@ impl SecretResolver {
         let (amz_date, date) = aws_timestamp();
         let payload_hash = hex::encode(Sha256::digest(&body));
         let canonical_headers = format!(
-            "content-type:application/x-amz-json-1.1\\nhost:{host}\\nx-amz-date:{amz_date}\\nx-amz-security-token:{}\\nx-amz-target:secretsmanager.GetSecretValue\\n",
+            "content-type:application/x-amz-json-1.1\nhost:{host}\nx-amz-date:{amz_date}\nx-amz-security-token:{}\nx-amz-target:secretsmanager.GetSecretValue\n",
             credentials.session_token()
         );
         let signed_headers = "content-type;host;x-amz-date;x-amz-security-token;x-amz-target";
         let canonical_request = format!(
-            "POST\\n/\\n\\n{canonical_headers}{signed_headers}\\n{payload_hash}"
+            "POST\n/\n\n{canonical_headers}{signed_headers}\n{payload_hash}"
         );
         let scope = format!("{date}/{region}/secretsmanager/aws4_request");
         let string_to_sign = format!(
-            "AWS4-HMAC-SHA256\\n{amz_date}\\n{scope}\\n{}",
+            "AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}",
             hex::encode(Sha256::digest(canonical_request.as_bytes()))
         );
         let mut initial_key = b"AWS4".to_vec();
