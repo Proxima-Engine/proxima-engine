@@ -116,7 +116,7 @@ impl MysqlIdentityRegistry {
                     "mysql_native_password"
                 });
             let (password_sha1, password_sha256, expected_plugin) = if workload_identity {
-                if password_sha1_hex.is_some() || password_sha256_hex.is_some() {
+                if user.get("password_sha1").is_some() || user.get("password_sha256").is_some() {
                     return Err(IdentityError::InvalidRegistry(format!(
                         "users[{index}] must not contain static password hashes when workload_identity is enabled"
                     )));
