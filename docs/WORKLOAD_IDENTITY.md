@@ -31,12 +31,12 @@ identity after verification.
 | Redis | Implemented as the password value in AUTH username token over mandatory gateway TLS for registry entries marked workload_identity | Token is verified before the configured tenant ACL identity is authenticated upstream |
 | MongoDB | Implemented as a Proxima pre-auth command before SCRAM for principals marked workload_identity_required | Google/Entra token is verified for the claimed tenant; the MongoDB SCRAM principal must resolve to that same tenant |
 | Microsoft SQL Server | Implemented through a Proxima private LOGIN7 extension for configured principals | TLS-protected token is verified for the mapped tenant and stripped before forwarding LOGIN7 upstream |
-| SQLite | Not integrated | Requires a process-bound identity assertion API and filesystem enforcement |
-| Oracle Database | Not integrated | Native provisioning path has no Proxima OIDC assertion carrier |
-| Amazon DynamoDB | Not integrated as Google identity | Requires explicit Google-to-AWS federation and scoped AssumeRoleWithWebIdentity trust; AWS node attestation is not application identity |
-| Apache Cassandra | Not integrated | Requires a supported JWT/OIDC authenticator or a Proxima gateway identity exchange |
-| Elasticsearch | Not integrated | Requires a configured OIDC realm or an identity-aware Proxima gateway path |
-| OpenSearch | Not integrated | Requires a configured JWT/OIDC authentication domain or an identity-aware Proxima gateway path |
+| SQLite | Implemented by open_with_workload_identity | OIDC is checked before the tenant file is opened; callers must use this constructor |
+| Oracle Database | Tenant-construction gate API available | new_with_workload_identity verifies the tenant before provisioning; every application session still needs to use the resulting tenant principal |
+| Amazon DynamoDB | Tenant-binding gate API available; Google-to-AWS federation remains conditional | new_with_workload_identity verifies the Google token before role binding; AWS trust must independently allow the Google OIDC subject and LeadingKeys must remain scoped |
+| Apache Cassandra | Tenant-construction gate API available | new_with_workload_identity verifies before provisioning; application sessions must use the tenant-bound role and must not bypass the gate |
+| Elasticsearch | OIDC authorization helper available; HTTP client/session integration remains outstanding | Cluster OIDC realm and backend-role mapping are still required |
+| OpenSearch | OIDC authorization helper available; HTTP client/session integration remains outstanding | Security-plugin JWT/OIDC domain and backend-role mapping are still required |
 
 A provider must not be marked workload-identity complete merely because it can store a
 binding or because a different provider runtime verifies the same token. Native provider
