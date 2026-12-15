@@ -89,12 +89,39 @@ and password. The upstream secret remains in the protected gateway registry.
 
 AWS Engine-node STS GetCallerIdentity attestation remains distinct from application
 identity. Application-to-tenant AWS identity requires a separate workload assertion and
-a tenant-scoped role trust policy. Microsoft Entra uses its directory tenant, issuer,
-audience and object ID as the identity tuple. HashiCorp Vault and the cloud secret
-managers are secret backends, not workload identity providers by themselves. Secret
-references are not considered resolved until the runtime has authenticated to the
-secret backend, retrieved a versioned value, applied rotation/revocation and recorded
-a safe audit event.
+a tenant-scoped role trust policy. The secret resolver uses STS AssumeRoleWithWebIdentity
+with the caller's verified OIDC token and AWS_SECRETS_MANAGER_ROLE_ARN; the AWS IAM OIDC
+provider and role trust policy must pin the expected issuer, audience and subject.
+
+Microsoft Entra uses its directory tenant, issuer, audience and object ID as the identity
+tuple. A Key Vault access token must have the vault audience. The resolver can use an
+explicit AZURE_KEY_VAULT_ACCESS_TOKEN, the node's managed identity endpoint, or the
+caller token only when AZURE_KEY_VAULT_USE_WORKLOAD_TOKEN=true and the token is valid for
+the vault audience.
+
+HashiCorp Vault is a secret backend, not a workload identity provider by itself. The
+resolver supports Vault KV v2 references using VAULT_ADDR and either VAULT_TOKEN or a
+JWT login role configured by VAULT_JWT_ROLE. The verified workload token is used for the
+JWT login when a static Vault token is not configured.
+
+The Engine exposes SecretResolver through the secret_manager module. resolve() requires
+a provider key, tenant ID, manager, reference and explicit workload token; it verifies
+the token for that tenant before retrieval. Supported managers are AWS Secrets Manager,
+Google Secret Manager, Azure Key Vault and HashiCorp Vault. Google Secret Manager uses
+GOOGLE_SECRET_MANAGER_ACCESS_TOKEN or the node's Google metadata identity. Azure uses
+the access-token or managed-identity paths described above. Secret references are
+versioned where the provider supports version pinning. Responses are capped at 1 MiB,
+cached per tenant/reference for at most 30 seconds by default, and can be force-refreshed
+or invalidated after a rotation event. Secret bytes are zeroized when the final in-memory
+reference is dropped and are never written to disk or logged.
+
+The resolver is now an Engine API, but the database-target configuration pipeline does
+not yet automatically replace every encrypted credential with a secret-manager
+reference. Each runtime integration must call resolve() before constructing its
+provider-specific connection configuration and call refresh()/invalidate() when
+credential rotation or revocation is acknowledged. Until that wiring and real provider
+acceptance are complete, secret-manager support must be described as available retrieval
+adapters, not automatic universal secret lifecycle management.
 
 ## Fail-closed behavior and acceptance
 
