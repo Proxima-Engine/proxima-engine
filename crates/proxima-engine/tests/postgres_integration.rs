@@ -47,7 +47,9 @@ fn test_database_config() -> tokio_postgres::Config {
 }
 
 async fn setup_database() -> Result<(), Box<dyn Error>> {
-    let (client, connection) = test_database_config().connect(NoTls).await?;
+    let admin_url = std::env::var("PROXIMA_TEST_PROXY_DATABASE_URL")
+        .map_err(|_| "PROXIMA_TEST_PROXY_DATABASE_URL must identify a disposable PostgreSQL database")?;
+    let (client, connection) = tokio_postgres::connect(&admin_url, NoTls).await?;
 
     tokio::spawn(async move {
         let _ = connection.await;
