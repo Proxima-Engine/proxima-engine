@@ -131,7 +131,14 @@ async fn verify_workload_identity(
     match (tenant_context, token) {
         (Some(context), token) => {
             if let Err(error) =
-                crate::workload_identity::verify_for_tenant(&context.tenant_id, token).await
+                let provider_key = std::env::var("PROXIMA_DATABASE_PROVIDER_KEY")
+                    .unwrap_or_else(|_| "postgresql".to_owned());
+                crate::workload_identity::verify_for_provider(
+                    &provider_key,
+                    &context.tenant_id,
+                    token,
+                )
+                .await
             {
                 let fingerprint = token
                     .map(|value| hex::encode(Sha256::digest(value.as_bytes())))
