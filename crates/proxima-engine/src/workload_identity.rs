@@ -317,6 +317,13 @@ async fn verify_oidc_binding(binding: &Value, token: &str, now: u64) -> Result<(
 
 /// Enforce OIDC workload identity for a tenant when a verified binding exists.
 /// AWS IAM bindings are node-attested through STS and therefore do not require a client JWT.
+fn missing_registry_requires_denial(token_present: bool, enforcement_configured: bool) -> bool {
+    // An explicit bearer token is an opt-in to workload identity. Never treat a
+    // missing registry as permission to bypass verification, even when global
+    // enforcement has not been enabled for legacy password-authenticated tenants.
+    token_present || enforcement_configured
+}
+
 pub async fn verify_for_tenant(tenant_id: &str, token: Option<&str>) -> Result<(), String> {
     let path = default_registry_path();
     if !path.exists() {
@@ -324,8 +331,8 @@ pub async fn verify_for_tenant(tenant_id: &str, token: Option<&str>) -> Result<(
             || std::env::var("PROXIMA_WORKLOAD_IDENTITY_ENFORCEMENT")
                 .map(|v| v.eq_ignore_ascii_case("true"))
                 .unwrap_or(false);
-        return if enforcement_configured {
-            Err("signed workload identity registry has not been loaded; new tenant sessions are blocked".into())
+        return if missing_registry_requires_denial(token.is_some(), enforcement_configured) {
+            Err("workload identity registry has not been loaded; identity-authenticated sessions are blocked".into())
         } else {
             Ok(())
         };
@@ -396,6 +403,14 @@ pub async fn verify_for_tenant(tenant_id: &str, token: Option<&str>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn an_explicit_workload_token_never_bypasses_a_missing_registry() {
+        assert!(missing_registry_requires_denial(true, false));
+        assert!(missing_registry_requires_denial(true, true));
+        assert!(missing_registry_requires_denial(false, true));
+        assert!(!missing_registry_requires_denial(false, false));
+    }
+
     #[test]
     fn rejects_unknown_or_pending_provider_binding() {
         let dir = tempfile::tempdir().unwrap();
