@@ -2,6 +2,16 @@
 //! clusters, provision credentials, or implement an Elasticsearch/OpenSearch proxy.
 use serde_json::{json, Value};
 
+/// Verify the caller's OIDC identity before using this tenant's
+/// Elasticsearch role descriptor or API credentials. Cluster-side OIDC realm
+/// configuration and role assignment remain separate provider requirements.
+pub async fn authorize_tenant_workload_identity(
+    tenant_id: &str,
+    token: &str,
+) -> Result<(), String> {
+    crate::workload_identity::verify_for_provider("elasticsearch", tenant_id, Some(token)).await
+}
+
 pub fn valid_tenant_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 48
