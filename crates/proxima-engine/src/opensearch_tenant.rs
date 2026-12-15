@@ -5,6 +5,16 @@
 //! create API keys, or connect to a cluster.
 use serde_json::{json, Value};
 
+/// Verify the caller's OIDC identity before using this tenant's
+/// OpenSearch Security role descriptor or API credentials. The cluster still
+/// needs its own OIDC/JWT authentication domain and backend-role mapping.
+pub async fn authorize_tenant_workload_identity(
+    tenant_id: &str,
+    token: &str,
+) -> Result<(), String> {
+    crate::workload_identity::verify_for_provider("opensearch", tenant_id, Some(token)).await
+}
+
 pub fn valid_tenant_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 48
