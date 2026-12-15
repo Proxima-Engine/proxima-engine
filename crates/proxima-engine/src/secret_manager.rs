@@ -109,7 +109,10 @@ impl SecretResolver {
             .or_else(|| std::env::var("AWS_REGION").ok())
             .or_else(|| std::env::var("AWS_DEFAULT_REGION").ok())
             .ok_or("AWS Secrets Manager region is missing")?;
-        let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+        let config = aws_config::defaults(aws_config::BehaviorVersion::latest())
+            .region(region.as_str())
+            .load()
+            .await;
         let token = workload_token.ok_or("AWS Secrets Manager requires a workload identity token")?;
         let role_arn = std::env::var("AWS_SECRETS_MANAGER_ROLE_ARN")
             .map_err(|_| "AWS_SECRETS_MANAGER_ROLE_ARN is required for workload federation")?;
