@@ -59,7 +59,7 @@ impl SecretResolver {
         if let Some(entry) = self.cache.read().await.get(&key) {
             if entry.fetched_at.elapsed() < self.ttl { return Ok(Arc::clone(&entry.value)); }
         }
-        self.fetch_and_cache(key, manager, reference, workload_token).await
+        self.fetch_and_cache(key, tenant_id, manager, reference, workload_token).await
     }
 
     /// Force a fresh read after a rotation/revocation event.
@@ -86,7 +86,7 @@ impl SecretResolver {
         &self, key: String, manager: &str, reference: &str, workload_token: Option<&str>,
     ) -> Result<Arc<ResolvedSecret>, String> {
         let (bytes, version) = match manager {
-            "aws-secrets-manager" => self.fetch_aws(reference, workload_token).await?,
+            "aws-secrets-manager" => self.fetch_aws(tenant_id, reference, workload_token).await?,
             "google-secret-manager" => self.fetch_google(reference).await?,
             "azure-key-vault" => self.fetch_azure(reference, workload_token).await?,
             "hashicorp-vault" => self.fetch_vault(reference, workload_token).await?,
@@ -102,7 +102,7 @@ impl SecretResolver {
         Ok(value)
     }
 
-    async fn fetch_aws(&self, reference: &str, workload_token: Option<&str>) -> Result<(Vec<u8>, String), String> {
+    async fn fetch_aws(&self, tenant_id: &str, reference: &str, workload_token: Option<&str>) -> Result<(Vec<u8>, String), String> {
         let region = aws_region_from_reference(reference)
             .or_else(|| std::env::var("AWS_REGION").ok())
             .or_else(|| std::env::var("AWS_DEFAULT_REGION").ok())
@@ -112,8 +112,8 @@ impl SecretResolver {
             .load()
             .await;
         let token = workload_token.ok_or("AWS Secrets Manager requires a workload identity token")?;
-        let role_arn = std::env::var("AWS_SECRETS_MANAGER_ROLE_ARN")
-            .map_err(|_| "AWS_SECRETS_MANAGER_ROLE_ARN is required for workload federation")?;
+        let role_arn = crate::workload_identity::aws_application_role_for_tenant(tenant_id, token)
+            .await?;
         let assumed = aws_sdk_sts::Client::new(&config)
             .assume_role_with_web_identity()
             .role_arn(role_arn)
