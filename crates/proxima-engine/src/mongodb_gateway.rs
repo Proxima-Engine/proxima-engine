@@ -1252,6 +1252,26 @@ mod tests {
     }
 
     #[test]
+    fn workload_identity_requirement_is_loaded_per_mongodb_principal() {
+        let path = std::env::temp_dir().join(format!(
+            "proxima-mongo-oidc-registry-{}.json",
+            std::process::id()
+        ));
+        let json = r#"{"users":[{
+            "username":"app_google",
+            "tenant_id":"tenant-google",
+            "database":"tenant_google_db",
+            "workload_identity_required":true
+        }]}"#;
+        std::fs::write(&path, json).unwrap();
+        let registry = MongoIdentityRegistry::load(&path).unwrap();
+        let principal = registry.get("app_google").unwrap();
+        assert!(principal.workload_identity_required);
+        assert_eq!(principal.tenant_id, "tenant-google");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
     fn scram_username_is_decoded_from_client_first_message() {
         let command = doc! {
             "saslStart": 1,
