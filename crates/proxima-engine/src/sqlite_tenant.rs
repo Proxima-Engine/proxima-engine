@@ -13,6 +13,7 @@ pub enum SqliteTenantError {
     Sqlite(rusqlite::Error),
     UnsafePath,
     Revoked,
+    WorkloadIdentity(String),
 }
 impl std::fmt::Display for SqliteTenantError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -25,6 +26,7 @@ impl std::fmt::Display for SqliteTenantError {
                 "SQLite tenant storage path is not a safe regular directory or file"
             ),
             Self::Revoked => write!(f, "SQLite tenant identity has been revoked"),
+            Self::WorkloadIdentity(e) => write!(f, "SQLite workload identity denied: {e}"),
         }
     }
 }
@@ -108,6 +110,19 @@ impl SqliteTenantDatabase {
             connection,
         })
     }
+    /// Opens a tenant database only after the caller's Google/Entra OIDC token
+    /// matches an enabled Cloud binding for this exact tenant.
+    pub async fn open_with_workload_identity(
+        root: impl AsRef<Path>,
+        tenant_id: &str,
+        token: &str,
+    ) -> Result<Self, SqliteTenantError> {
+        crate::workload_identity::verify_for_provider("sqlite", tenant_id, Some(token))
+            .await
+            .map_err(SqliteTenantError::WorkloadIdentity)?;
+        Self::open(root, tenant_id)
+    }
+
     pub fn tenant_id(&self) -> &str {
         &self.tenant_id
     }
