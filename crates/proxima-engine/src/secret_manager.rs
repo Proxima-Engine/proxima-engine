@@ -1,6 +1,6 @@
 //! Tenant-bound retrieval for AWS Secrets Manager, Google Secret Manager,
 //! Azure Key Vault and HashiCorp Vault. Secret bytes are never persisted here.
-use aws_credential_types::{provider::ProvideCredentials, Credentials};
+use aws_credential_types::Credentials;
 use aws_smithy_runtime_api::client::identity::Identity;
 use aws_sigv4::http_request::{sign, SignableBody, SignableRequest, SigningSettings};
 use aws_sigv4::sign::v4;
@@ -55,7 +55,8 @@ impl SecretResolver {
         &self, provider_key: &str, tenant_id: &str, manager: &str,
         reference: &str, workload_token: Option<&str>,
     ) -> Result<Arc<ResolvedSecret>, String> {
-        crate::workload_identity::verify_for_provider(provider_key, tenant_id, workload_token).await?;
+        let token = workload_token.ok_or("secret retrieval requires an explicit workload identity token")?;
+        crate::workload_identity::verify_for_provider(provider_key, tenant_id, Some(token)).await?;
         let key = format!("{tenant_id}\0{manager}\0{reference}");
         if let Some(entry) = self.cache.read().await.get(&key) {
             if entry.fetched_at.elapsed() < self.ttl { return Ok(Arc::clone(&entry.value)); }
@@ -68,7 +69,8 @@ impl SecretResolver {
         &self, provider_key: &str, tenant_id: &str, manager: &str,
         reference: &str, workload_token: Option<&str>,
     ) -> Result<Arc<ResolvedSecret>, String> {
-        crate::workload_identity::verify_for_provider(provider_key, tenant_id, workload_token).await?;
+        let token = workload_token.ok_or("secret refresh requires an explicit workload identity token")?;
+        crate::workload_identity::verify_for_provider(provider_key, tenant_id, Some(token)).await?;
         let key = format!("{tenant_id}\0{manager}\0{reference}");
         self.cache.write().await.remove(&key);
         self.fetch_and_cache(key, manager, reference, workload_token).await
@@ -108,23 +110,18 @@ impl SecretResolver {
             .or_else(|| std::env::var("AWS_DEFAULT_REGION").ok())
             .ok_or("AWS Secrets Manager region is missing")?;
         let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-        let credentials = if let (Some(token), Ok(role_arn)) =
-            (workload_token, std::env::var("AWS_SECRETS_MANAGER_ROLE_ARN"))
-        {
-            let response = aws_sdk_sts::Client::new(&config)
-                .assume_role_with_web_identity()
-                .role_arn(role_arn)
-                .role_session_name("agata-proxima-secret-read")
-                .web_identity_token(token)
-                .send().await.map_err(|_| "AWS web-identity role exchange failed")?;
-            let c = response.credentials().ok_or("AWS role exchange returned no credentials")?;
-            Credentials::new(c.access_key_id(), c.secret_access_key(),
-                Some(c.session_token().to_owned()), None, "proxima-web-identity")
-        } else {
-            config.credentials_provider().ok_or("AWS default credential chain has no provider")?
-                .provide_credentials().await
-                .map_err(|_| "AWS default credential chain could not provide credentials")?
-        };
+        let token = workload_token.ok_or("AWS Secrets Manager requires a workload identity token")?;
+        let role_arn = std::env::var("AWS_SECRETS_MANAGER_ROLE_ARN")
+            .map_err(|_| "AWS_SECRETS_MANAGER_ROLE_ARN is required for workload federation")?;
+        let response = aws_sdk_sts::Client::new(&config)
+            .assume_role_with_web_identity()
+            .role_arn(role_arn)
+            .role_session_name("agata-proxima-secret-read")
+            .web_identity_token(token)
+            .send().await.map_err(|_| "AWS web-identity role exchange failed")?;
+        let c = response.credentials().ok_or("AWS role exchange returned no credentials")?;
+        let credentials = Credentials::new(c.access_key_id(), c.secret_access_key(),
+            Some(c.session_token().to_owned()), None, "proxima-web-identity");
         let identity: Identity = credentials.into();
         let host = format!("secretsmanager.{region}.amazonaws.com");
         let endpoint = format!("https://{host}/");
