@@ -279,7 +279,8 @@ async fn session(
                     continue;
                 }
             };
-            if crate::workload_identity::verify_for_tenant(
+            if crate::workload_identity::verify_for_provider(
+                "redis",
                 &principal.tenant_id,
                 Some(token),
             )
