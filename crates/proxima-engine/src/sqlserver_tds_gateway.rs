@@ -671,9 +671,9 @@ fn parse_login7_workload_identity(p: &[u8]) -> io::Result<Option<String>> {
         .filter(|end| *end <= p.len())
         .ok_or_else(|| invalid("LOGIN7 workload identity extension is outside packet"))?;
     let extension = &p[offset..end];
-    let token = extension
-        .strip_prefix(PROXIMA_LOGIN7_OIDC_PREFIX)
-        .ok_or_else(|| invalid("unknown LOGIN7 extension; expected Proxima OIDC extension"))?;
+    let Some(token) = extension.strip_prefix(PROXIMA_LOGIN7_OIDC_PREFIX) else {
+        return Ok(None);
+    };
     if token.is_empty() || token.len() > 32 * 1024 || !token.is_ascii() {
         return Err(invalid("LOGIN7 workload identity token is invalid or too large"));
     }
