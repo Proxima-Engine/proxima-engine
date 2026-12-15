@@ -30,7 +30,7 @@ impl std::error::Error for OracleTenantError {}
 /// authenticated administrative connection with narrowly scoped privileges.
 impl OracleTenant {
     pub fn new(id: &str, password: &str) -> Result<Self, OracleTenantError> {
-        if std::env::var("PROXIMA_ORACLE_WORKLOAD_IDENTITY_REQUIRED").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(false) { return Err(OracleTenantError::WorkloadIdentity("Oracle workload identity is required; use new_with_workload_identity".into())); }
+        if crate::workload_identity::enforcement_enabled("oracle") { return Err(OracleTenantError::WorkloadIdentity("Oracle workload identity is required; use new_with_workload_identity".into())); }
         Self::new_internal(id, password)
     }
     fn new_internal(id: &str, password: &str) -> Result<Self, OracleTenantError> {
