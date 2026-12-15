@@ -61,6 +61,8 @@ pub struct TdsTenantBinding {
     pub tenant_id: String,
     pub username: String,
     pub database: String,
+    #[serde(default)]
+    pub workload_identity_required: bool,
 }
 #[derive(Clone)]
 struct Gateway {
@@ -68,7 +70,7 @@ struct Gateway {
     upstream_name: String,
     connector: TlsConnector,
     acceptor: TlsAcceptor,
-    users: std::sync::Arc<HashMap<String, (String, String)>>,
+    users: std::sync::Arc<HashMap<String, (String, String, bool)>>,
     connection_slots: Arc<tokio::sync::Semaphore>,
 }
 
@@ -178,7 +180,7 @@ pub async fn run(config: SqlServerTdsConfig) -> io::Result<()> {
     for t in &config.tenants {
         users.insert(
             t.username.to_ascii_lowercase(),
-            (t.tenant_id.clone(), t.database.clone()),
+            (t.tenant_id.clone(), t.database.clone(), t.workload_identity_required),
         );
     }
     let max_connections = max_connections_from_env()?;
@@ -257,7 +259,8 @@ impl Gateway {
             return Err(invalid("expected TDS LOGIN7 packet after TLS negotiation"));
         }
         let (username, database) = parse_login7_identity(&login)?;
-        let Some((_tenant, expected_database)) = self.users.get(&username.to_ascii_lowercase())
+        let Some((tenant_id, expected_database, workload_identity_required)) =
+            self.users.get(&username.to_ascii_lowercase())
         else {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -269,6 +272,22 @@ impl Gateway {
                 io::ErrorKind::PermissionDenied,
                 "LOGIN7 requested a database outside its tenant assignment",
             ));
+        }
+        let workload_token = parse_login7_workload_identity(&login)?;
+        if *workload_identity_required && workload_token.is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "this SQL Server tenant requires a Proxima workload identity assertion",
+            ));
+        }
+        if let Some(token) = workload_token.as_deref() {
+            crate::workload_identity::verify_for_provider("sqlserver", tenant_id, Some(token))
+                .await
+                .map_err(|error| io::Error::new(io::ErrorKind::PermissionDenied, error))?;
+        }
+        let mut upstream_login = login.clone();
+        if workload_token.is_some() {
+            strip_login7_workload_identity(&mut upstream_login)?;
         }
         let mut upstream = tokio::time::timeout(
             std::time::Duration::from_secs(UPSTREAM_CONNECT_TIMEOUT_SECS),
@@ -316,7 +335,7 @@ impl Gateway {
         })?
         .map_err(invalid)?;
         upstream_tls_mode.mark_established();
-        write_tds_message(&mut upstream_tls, TDS_LOGIN7, &login).await?;
+        write_tds_message(&mut upstream_tls, TDS_LOGIN7, &upstream_login).await?;
         // LOGIN7 is forwarded only after the tenant principal and requested database
         // have been checked. SQL Server authenticates the password and enforces the
         // tenant login's database permissions. All subsequent TDS packets stay TLS.
@@ -634,6 +653,56 @@ fn build_prelogin(encryption: u8) -> Vec<u8> {
     p.extend_from_slice(&mars);
     p
 }
+const PROXIMA_LOGIN7_OIDC_PREFIX: &[u8] = b"PROXIMA-OIDC:";
+
+/// Proxima's private LOGIN7 extension carries a short-lived OIDC token inside
+/// the already TLS-protected LOGIN7 packet. It is removed before forwarding.
+fn parse_login7_workload_identity(p: &[u8]) -> io::Result<Option<String>> {
+    if p.len() < 94 {
+        return Err(invalid("truncated TDS LOGIN7 payload"));
+    }
+    let len = u16::from_le_bytes([p[56], p[57]]) as usize;
+    let offset = u16::from_le_bytes([p[58], p[59]]) as usize;
+    if len == 0 {
+        return Ok(None);
+    }
+    let end = offset
+        .checked_add(len)
+        .filter(|end| *end <= p.len())
+        .ok_or_else(|| invalid("LOGIN7 workload identity extension is outside packet"))?;
+    let extension = &p[offset..end];
+    let token = extension
+        .strip_prefix(PROXIMA_LOGIN7_OIDC_PREFIX)
+        .ok_or_else(|| invalid("unknown LOGIN7 extension; expected Proxima OIDC extension"))?;
+    if token.is_empty() || token.len() > 32 * 1024 || !token.is_ascii() {
+        return Err(invalid("LOGIN7 workload identity token is invalid or too large"));
+    }
+    let token = std::str::from_utf8(token).map_err(invalid)?.to_owned();
+    Ok(Some(token))
+}
+
+fn strip_login7_workload_identity(p: &mut Vec<u8>) -> io::Result<()> {
+    if p.len() < 94 {
+        return Err(invalid("truncated TDS LOGIN7 payload"));
+    }
+    let len = u16::from_le_bytes([p[56], p[57]]) as usize;
+    let offset = u16::from_le_bytes([p[58], p[59]]) as usize;
+    if len == 0 {
+        return Ok(());
+    }
+    let end = offset
+        .checked_add(len)
+        .filter(|end| *end <= p.len())
+        .ok_or_else(|| invalid("LOGIN7 workload identity extension is outside packet"))?;
+    if end == p.len() {
+        p.truncate(offset);
+        let total = u32::try_from(p.len()).map_err(invalid)?;
+        p[..4].copy_from_slice(&total.to_le_bytes());
+    }
+    p[56..60].fill(0);
+    Ok(())
+}
+
 fn parse_login7_identity(p: &[u8]) -> io::Result<(String, String)> {
     if p.len() < 94 {
         return Err(invalid("truncated TDS LOGIN7 payload"));
@@ -710,6 +779,24 @@ mod tests {
         let p = build_prelogin(1);
         assert_eq!(prelogin_encryption(&p).unwrap(), 1);
     }
+    #[test]
+    fn login7_oidc_extension_is_parsed_and_removed_before_upstream() {
+        let token = "eyJhbGciOiJSUzI1NiJ9.payload.signature";
+        let extension = [PROXIMA_LOGIN7_OIDC_PREFIX, token.as_bytes()].concat();
+        let mut login = vec![0u8; 94];
+        let offset = login.len();
+        login.extend_from_slice(&extension);
+        login[0..4].copy_from_slice(&(login.len() as u32).to_le_bytes());
+        login[56..58].copy_from_slice(&(extension.len() as u16).to_le_bytes());
+        login[58..60].copy_from_slice(&(offset as u16).to_le_bytes());
+
+        assert_eq!(parse_login7_workload_identity(&login).unwrap().as_deref(), Some(token));
+        strip_login7_workload_identity(&mut login).unwrap();
+        assert_eq!(u16::from_le_bytes([login[56], login[57]]), 0);
+        assert_eq!(u16::from_le_bytes([login[58], login[59]]), 0);
+        assert_eq!(u32::from_le_bytes(login[0..4].try_into().unwrap()) as usize, login.len());
+    }
+
     #[test]
     fn login7_identity_is_read_from_utf16_fields() {
         let u = "agata_acme_app".encode_utf16().collect::<Vec<_>>();
