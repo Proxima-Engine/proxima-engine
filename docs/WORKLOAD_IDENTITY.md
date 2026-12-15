@@ -29,7 +29,7 @@ identity after verification.
 | MySQL 8 | Implemented using the mysql_clear_password authentication plugin over mandatory gateway TLS | Token is verified before the tenant's configured upstream connection is opened |
 | MariaDB | Uses the MySQL gateway authentication path | Same gateway boundary; provider version acceptance remains separate |
 | Redis | Implemented as the password value in AUTH username token over mandatory gateway TLS for registry entries marked workload_identity | Token is verified before the configured tenant ACL identity is authenticated upstream |
-| MongoDB | Not integrated | Existing SCRAM pass-through does not carry a Proxima OIDC assertion |
+| MongoDB | Implemented as a Proxima pre-auth command before SCRAM for principals marked workload_identity_required | Google/Entra token is verified for the claimed tenant; the MongoDB SCRAM principal must resolve to that same tenant |
 | Microsoft SQL Server | Not integrated | TDS LOGIN7 currently has no independent Proxima OIDC assertion field |
 | SQLite | Not integrated | Requires a process-bound identity assertion API and filesystem enforcement |
 | Oracle Database | Not integrated | Native provisioning path has no Proxima OIDC assertion carrier |
@@ -41,6 +41,20 @@ identity after verification.
 A provider must not be marked workload-identity complete merely because it can store a
 binding or because a different provider runtime verifies the same token. Native provider
 acceptance is required for each runtime/version profile.
+
+## MongoDB gateway pre-authentication
+
+For a registry user marked workload_identity_required, the client must send a
+Proxima-specific command before saslStart:
+
+    { proximaAuthenticate: 1, tenant_id: "<tenant-id>", token: "<OIDC ID token>", $db: "admin" }
+
+The command is accepted only once, before database authentication. The Engine verifies
+the token against the exact tenant binding and retains only the tenant ID for the
+connection. The subsequent MongoDB SCRAM-SHA-256 username must map to that same tenant.
+The bearer token is not forwarded to MongoDB. This is a Proxima gateway extension; a
+MongoDB driver integration must send the command before its normal SCRAM handshake.
+MongoDB native OIDC authentication and SCRAM pass-through are not conflated.
 
 ## MySQL and MariaDB gateway registry
 
