@@ -377,31 +377,30 @@ pub async fn verify_for_tenant(tenant_id: &str, token: Option<&str>) -> Result<(
     let rows = bindings
         .as_array()
         .ok_or("workload identity registry must be an array")?;
-    let matching: Vec<&Value> = rows
-        .iter()
-        .filter(|b| {
-            b.get("tenant_id").and_then(Value::as_str) == Some(tenant_id)
-                && b.get("verification_status").and_then(Value::as_str) == Some("verified")
-        })
-        .collect();
-    let oidc: Vec<&Value> = matching
-        .into_iter()
-        .filter(|b| {
-            matches!(
-                b.get("provider_key").and_then(Value::as_str),
+    let enforcement_configured = std::env::var("PROXIMA_NODE_HEARTBEAT_URL").is_ok()
+        || std::env::var("PROXIMA_WORKLOAD_IDENTITY_ENFORCEMENT")
+            .map(|v| v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+    let matching: Vec<&Value> = rows.iter().filter(|binding| {
+        binding.get("tenant_id").and_then(Value::as_str) == Some(tenant_id)
+            && binding.get("enabled").and_then(Value::as_bool) != Some(false)
+            && matches!(
+                binding.get("provider_key").and_then(Value::as_str),
                 Some("google-cloud" | "microsoft-entra")
             )
-        })
-        .collect();
-    if oidc.is_empty() {
-        return if token.is_some() {
-            Err(
-                "workload identity token supplied but no OIDC binding exists for this tenant"
-                    .into(),
-            )
+    }).collect();
+    if matching.is_empty() {
+        return if token.is_some() || enforcement_configured {
+            Err("no registered Google Cloud or Microsoft Entra application identity exists for this tenant".into())
         } else {
             Ok(())
         };
+    }
+    let oidc: Vec<&Value> = matching.iter().copied().filter(|binding| {
+        binding.get("verification_status").and_then(Value::as_str) == Some("verified")
+    }).collect();
+    if oidc.is_empty() {
+        return Err("tenant workload identity is registered but not verified; admission is blocked".into());
     }
     let token = token
         .ok_or("registered OIDC workload identity requires proxima_workload_identity_token")?;
