@@ -373,6 +373,49 @@ pub async fn aws_application_role_for_tenant(
     Ok(role)
 }
 
+
+/// Return secret-manager identity settings from the exact signed binding whose
+/// OIDC token was just verified. No caller-supplied role/client ID is trusted.
+pub async fn secret_manager_identity_for_tenant(
+    tenant_id: &str,
+    token: &str,
+) -> Result<Value, String> {
+    let path = default_registry_path();
+    if !path.exists() { return Err("signed workload identity registry is not loaded".into()); }
+    let metadata = std::fs::metadata(&path).map_err(|e|e.to_string())?;
+    if metadata.len()>MAX_REGISTRY_BYTES { return Err("workload identity registry exceeds 1 MiB".into()); }
+    let max_age=std::env::var("PROXIMA_WORKLOAD_IDENTITY_REGISTRY_MAX_AGE_SECONDS")
+        .ok().and_then(|value|value.parse::<u64>().ok()).filter(|value|*value>0).unwrap_or(90);
+    if metadata.modified().map_err(|e|e.to_string())?.elapsed().map_err(|e|e.to_string())?>Duration::from_secs(max_age) {
+        return Err("signed workload identity registry is stale".into());
+    }
+    let bytes=std::fs::read(&path).map_err(|e|e.to_string())?;
+    let registry:Value=serde_json::from_slice(&bytes).map_err(|_|"workload identity registry is invalid")?;
+    let rows=registry.as_array().ok_or("workload identity registry must be an array")?;
+    let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e|e.to_string())?.as_secs();
+    let mut identities=Vec::<Value>::new();
+    for binding in rows {
+        if binding.get("tenant_id").and_then(Value::as_str)!=Some(tenant_id)
+            || binding.get("verification_status").and_then(Value::as_str)!=Some("verified")
+            || binding.get("enabled").and_then(Value::as_bool)==Some(false)
+            || !matches!(binding.get("provider_key").and_then(Value::as_str),Some("google-cloud"|"microsoft-entra")) {
+            continue;
+        }
+        if verify_oidc_binding(binding,token,now).await.is_ok() {
+            let identity=binding.get("secret_manager_identity").cloned().unwrap_or_else(||json!({}));
+            if !identity.is_object() { return Err("signed secret-manager identity settings are invalid".into()); }
+            identities.push(identity);
+        }
+    }
+    if identities.is_empty() { return Ok(json!({})); }
+    let first=identities.remove(0);
+    if identities.iter().any(|value|value!=&first) {
+        return Err("multiple verified workload bindings specify conflicting secret-manager identities".into());
+    }
+    Ok(first)
+}
+
 pub fn enforcement_enabled(provider_key: &str) -> bool {
     let global = std::env::var("PROXIMA_WORKLOAD_IDENTITY_ENFORCEMENT")
         .map(|value| value.eq_ignore_ascii_case("true")).unwrap_or(false);
