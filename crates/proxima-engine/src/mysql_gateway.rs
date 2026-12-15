@@ -399,9 +399,12 @@ where
             let Ok(token) = std::str::from_utf8(token) else {
                 return false;
             };
-            if token.is_empty()
+            let runtime_provider = std::env::var("PROXIMA_MYSQL_GATEWAY_PROVIDER")
+                .unwrap_or_else(|_| "mysql".to_owned());
+            if !matches!(runtime_provider.as_str(), "mysql" | "mariadb")
+                || token.is_empty()
                 || crate::workload_identity::verify_for_provider(
-                    "mysql",
+                    &runtime_provider,
                     &principal.tenant_id,
                     Some(token),
                 )
