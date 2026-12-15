@@ -7,6 +7,7 @@ pub enum CassandraTenantError {
     InvalidReplicationFactor,
     InvalidDatacenter,
     Provider(String),
+    WorkloadIdentity(String),
 }
 impl std::fmt::Display for CassandraTenantError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -21,6 +22,7 @@ impl std::fmt::Display for CassandraTenantError {
             }
             Self::InvalidDatacenter => write!(f, "invalid Cassandra datacenter identifier"),
             Self::Provider(e) => write!(f, "Cassandra operation failed: {e}"),
+            Self::WorkloadIdentity(e) => write!(f, "Cassandra workload identity denied: {e}"),
         }
     }
 }
@@ -52,6 +54,19 @@ impl CassandraTenant {
             password: password.to_owned(),
         })
     }
+    /// Validates the application OIDC identity before constructing the
+    /// provider-native Cassandra role/keyspace binding.
+    pub async fn new_with_workload_identity(
+        tenant_id: &str,
+        password: &str,
+        token: &str,
+    ) -> Result<Self, CassandraTenantError> {
+        crate::workload_identity::verify_for_provider("cassandra", tenant_id, Some(token))
+            .await
+            .map_err(CassandraTenantError::WorkloadIdentity)?;
+        Self::new(tenant_id, password)
+    }
+
     pub fn tenant_id(&self) -> &str {
         &self.tenant_id
     }
