@@ -33,8 +33,7 @@ impl DynamoTenant {
     pub fn new(tenant_id: &str, table_arn: &str) -> Result<Self, DynamoTenantError> {
         validate_tenant_id(tenant_id)?;
         validate_table_arn(table_arn)?;
-        if std::env::var("PROXIMA_DYNAMODB_WORKLOAD_IDENTITY_REQUIRED")
-            .map(|value| value.eq_ignore_ascii_case("true")).unwrap_or(false) {
+        if crate::workload_identity::enforcement_enabled("dynamodb") {
             return Err(provider("DynamoDB workload identity is required; use new_with_workload_identity"));
         }
         Ok(Self {
