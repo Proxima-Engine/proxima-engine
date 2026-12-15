@@ -400,7 +400,8 @@ where
                 return false;
             };
             if token.is_empty()
-                || crate::workload_identity::verify_for_tenant(
+                || crate::workload_identity::verify_for_provider(
+                    "mysql",
                     &principal.tenant_id,
                     Some(token),
                 )
