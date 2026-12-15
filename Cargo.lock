@@ -3070,6 +3070,10 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "aws-config",
+ "zeroize",
+ "aws-smithy-runtime-api",
+ "aws-sigv4",
+ "aws-credential-types",
  "aws-sdk-iam",
  "aws-sdk-sts",
  "base64 0.22.1",
