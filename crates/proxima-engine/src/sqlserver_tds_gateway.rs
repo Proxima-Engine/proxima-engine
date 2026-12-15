@@ -786,7 +786,8 @@ mod tests {
         let mut login = vec![0u8; 94];
         let offset = login.len();
         login.extend_from_slice(&extension);
-        login[0..4].copy_from_slice(&(login.len() as u32).to_le_bytes());
+        let total_length = login.len() as u32;
+        login[0..4].copy_from_slice(&total_length.to_le_bytes());
         login[56..58].copy_from_slice(&(extension.len() as u16).to_le_bytes());
         login[58..60].copy_from_slice(&(offset as u16).to_le_bytes());
 
@@ -825,6 +826,7 @@ mod tests {
                 tenant_id: format!("tenant-{index}"),
                 username: format!("agata_tenant_{index}"),
                 database: format!("AGATA_{index}"),
+                workload_identity_required: false,
             })
             .collect();
         let config = SqlServerTdsConfig {
@@ -860,6 +862,7 @@ mod tests {
                 tenant_id: "a".into(),
                 username: "agata_a".into(),
                 database: "AGATA_A".into(),
+                workload_identity_required: false,
             }],
         };
         assert!(c.validate().is_ok());
