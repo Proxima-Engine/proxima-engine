@@ -283,7 +283,7 @@ impl Gateway {
         if let Some(token) = workload_token.as_deref() {
             crate::workload_identity::verify_for_provider("sqlserver", tenant_id, Some(token))
                 .await
-                .map_err(|error| io::Error::new(io::ErrorKind::PermissionDenied, error))?;
+                .map_err(|error| io::Error::new(io::ErrorKind::PermissionDenied, format!("workload identity verification failed: {error}")))?;
         }
         let mut upstream_login = login.clone();
         if workload_token.is_some() {
