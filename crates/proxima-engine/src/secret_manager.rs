@@ -183,6 +183,11 @@ impl SecretResolver {
         let resource = normalize_google_reference(reference)?;
         let workload_token = workload_token.ok_or("Google Secret Manager requires a verified workload token")?;
         let identity = crate::workload_identity::secret_manager_identity_for_tenant(tenant_id, workload_token).await?;
+        let service_account = identity.get("google_service_account_email").and_then(Value::as_str)
+            .ok_or("tenant-specific google_service_account_email is required for Google Secret Manager")?;
+        if !service_account.ends_with(".iam.gserviceaccount.com") || service_account.contains(char::is_whitespace) {
+            return Err("tenant Google service-account identity is invalid".into());
+        }
         let node_token = match std::env::var("GOOGLE_SECRET_MANAGER_ACCESS_TOKEN") {
             Ok(value) => value,
             Err(_) => {
@@ -197,23 +202,16 @@ impl SecretResolver {
                     .ok_or("Google metadata response contained no access token")?.to_owned()
             }
         };
-        let access_token = if let Some(service_account) = identity.get("google_service_account_email").and_then(Value::as_str) {
-            if !service_account.ends_with(".iam.gserviceaccount.com") || service_account.contains(char::is_whitespace) {
-                return Err("tenant Google service-account identity is invalid".into());
-            }
-            let url = format!("https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{service_account}:generateAccessToken");
-            let response = self.client.post(url).bearer_auth(&node_token)
-                .json(&json!({"scope":["https://www.googleapis.com/auth/cloud-platform"],"lifetime":"900s"}))
-                .send().await.map_err(|_| "Google service-account impersonation request failed")?;
-            let status = response.status();
-            let bytes = bounded_body(response).await?;
-            if !status.is_success() { return Err("Google service-account impersonation was denied".into()); }
-            serde_json::from_slice::<Value>(&bytes).map_err(|_| "Google IAM Credentials response is invalid")?
-                .get("accessToken").and_then(Value::as_str)
-                .ok_or("Google IAM Credentials response contained no access token")?.to_owned()
-        } else {
-            node_token
-        };
+        let url = format!("https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{service_account}:generateAccessToken");
+        let response = self.client.post(url).bearer_auth(&node_token)
+            .json(&json!({"scope":["https://www.googleapis.com/auth/cloud-platform"],"lifetime":"900s"}))
+            .send().await.map_err(|_| "Google service-account impersonation request failed")?;
+        let status = response.status();
+        let bytes = bounded_body(response).await?;
+        if !status.is_success() { return Err("Google service-account impersonation was denied".into()); }
+        let access_token = serde_json::from_slice::<Value>(&bytes).map_err(|_| "Google IAM Credentials response is invalid")?
+            .get("accessToken").and_then(Value::as_str)
+            .ok_or("Google IAM Credentials response contained no access token")?.to_owned();
         let response = self.client.get(format!("https://secretmanager.googleapis.com/v1/{resource}:access"))
             .bearer_auth(access_token).send().await.map_err(|_| "Google Secret Manager request failed")?;
         let status = response.status();
@@ -234,27 +232,24 @@ impl SecretResolver {
         let url = normalize_azure_reference(reference)?;
         let workload_token = workload_token.ok_or("Azure Key Vault requires a verified workload token")?;
         let identity = crate::workload_identity::secret_manager_identity_for_tenant(tenant_id, workload_token).await?;
-        let token = match std::env::var("AZURE_KEY_VAULT_ACCESS_TOKEN") {
-            Ok(value) => value,
-            Err(_) if std::env::var("AZURE_KEY_VAULT_USE_WORKLOAD_TOKEN")
-                .map(|v| v.eq_ignore_ascii_case("true")).unwrap_or(false) =>
-                workload_token.to_owned(),
-            Err(_) => {
-                let mut metadata_url = reqwest::Url::parse("http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net")
-                    .map_err(|_| "Azure managed identity URL is invalid")?;
-                if let Some(client_id) = identity.get("azure_managed_identity_client_id").and_then(Value::as_str) {
-                    metadata_url.query_pairs_mut().append_pair("client_id", client_id);
-                }
-                let response = self.client.get(metadata_url)
-                    .header("Metadata", "true").send().await
-                    .map_err(|_| "Azure managed identity endpoint is unavailable")?;
-                let status = response.status();
-                let bytes = bounded_body(response).await?;
-                if !status.is_success() { return Err("Azure managed identity request was denied".into()); }
-                serde_json::from_slice::<Value>(&bytes).map_err(|_| "Azure managed identity response is invalid")?
-                    .get("access_token").and_then(Value::as_str)
-                    .ok_or("Azure managed identity response contained no access token")?.to_owned()
-            }
+        let token = if std::env::var("AZURE_KEY_VAULT_USE_WORKLOAD_TOKEN")
+            .map(|v| v.eq_ignore_ascii_case("true")).unwrap_or(false) {
+            workload_token.to_owned()
+        } else {
+            let client_id = identity.get("azure_managed_identity_client_id").and_then(Value::as_str)
+                .ok_or("tenant-specific azure_managed_identity_client_id is required for Azure Key Vault")?;
+            let mut metadata_url = reqwest::Url::parse("http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net")
+                .map_err(|_| "Azure managed identity URL is invalid")?;
+            metadata_url.query_pairs_mut().append_pair("client_id", client_id);
+            let response = self.client.get(metadata_url)
+                .header("Metadata", "true").send().await
+                .map_err(|_| "Azure managed identity endpoint is unavailable")?;
+            let status = response.status();
+            let bytes = bounded_body(response).await?;
+            if !status.is_success() { return Err("Azure managed identity request was denied".into()); }
+            serde_json::from_slice::<Value>(&bytes).map_err(|_| "Azure managed identity response is invalid")?
+                .get("access_token").and_then(Value::as_str)
+                .ok_or("Azure managed identity response contained no access token")?.to_owned()
         };
         let response = self.client.get(url).bearer_auth(token).send().await
             .map_err(|_| "Azure Key Vault request failed")?;
@@ -280,9 +275,8 @@ impl SecretResolver {
             return Err("Vault must use HTTPS outside loopback".into());
         }
         let role = identity.get("vault_jwt_role").and_then(Value::as_str)
-            .map(str::to_owned)
-            .or_else(|| std::env::var("VAULT_JWT_ROLE").ok())
-            .ok_or("tenant vault_jwt_role or VAULT_JWT_ROLE is required")?;
+            .filter(|value| !value.trim().is_empty())
+            .ok_or("tenant-specific vault_jwt_role is required")?;
         let login_url = base.join("/v1/auth/jwt/login").map_err(|_| "Vault login URL is invalid")?;
         let login = self.client.post(login_url).json(&json!({"role":role,"jwt":workload_token}))
             .send().await.map_err(|_| "Vault JWT login request failed")?;
