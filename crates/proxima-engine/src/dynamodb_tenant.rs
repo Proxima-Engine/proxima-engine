@@ -7,6 +7,7 @@ pub enum DynamoTenantError {
     InvalidTenantId,
     InvalidTableArn,
     Provider(String),
+    WorkloadIdentity(String),
 }
 impl std::fmt::Display for DynamoTenantError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -14,6 +15,7 @@ impl std::fmt::Display for DynamoTenantError {
             Self::InvalidTenantId => write!(f, "invalid DynamoDB tenant partition key"),
             Self::InvalidTableArn => write!(f, "invalid DynamoDB table ARN"),
             Self::Provider(e) => write!(f, "DynamoDB IAM operation failed: {e}"),
+            Self::WorkloadIdentity(e) => write!(f, "DynamoDB workload identity denied: {e}"),
         }
     }
 }
@@ -35,6 +37,20 @@ impl DynamoTenant {
             table_arn: table_arn.to_owned(),
         })
     }
+    /// Validates the application workload identity before creating a
+    /// tenant-scoped DynamoDB IAM binding. Google-to-AWS role federation must
+    /// still be configured in the supplied AWS trust policy separately.
+    pub async fn new_with_workload_identity(
+        tenant_id: &str,
+        table_arn: &str,
+        token: &str,
+    ) -> Result<Self, DynamoTenantError> {
+        crate::workload_identity::verify_for_provider("dynamodb", tenant_id, Some(token))
+            .await
+            .map_err(DynamoTenantError::WorkloadIdentity)?;
+        Self::new(tenant_id, table_arn)
+    }
+
     pub fn tenant_id(&self) -> &str {
         &self.tenant_id
     }
