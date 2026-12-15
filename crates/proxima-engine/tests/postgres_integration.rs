@@ -119,7 +119,7 @@ async fn connect_tenant(
     config
         .host("127.0.0.1")
         .port(port)
-        .user("proxima")
+        .user(&format!("proxima_tenant_{tenant_id}"))
         .password(password)
         .dbname(&std::env::var("PROXIMA_TEST_PG_DATABASE").unwrap_or_else(|_| "proxima_dev".into()))
         .ssl_mode(SslMode::Disable)
