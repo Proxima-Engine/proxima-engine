@@ -373,6 +373,14 @@ pub async fn aws_application_role_for_tenant(
     Ok(role)
 }
 
+pub fn enforcement_enabled(provider_key: &str) -> bool {
+    let global = std::env::var("PROXIMA_WORKLOAD_IDENTITY_ENFORCEMENT")
+        .map(|value| value.eq_ignore_ascii_case("true")).unwrap_or(false);
+    let provider = provider_key.to_ascii_uppercase().replace('-', "_");
+    let variable = format!("PROXIMA_{provider}_WORKLOAD_IDENTITY_REQUIRED");
+    global || std::env::var(variable).map(|value| value.eq_ignore_ascii_case("true")).unwrap_or(false)
+}
+
 pub async fn verify_for_provider(
     provider_key: &str,
     tenant_id: &str,
