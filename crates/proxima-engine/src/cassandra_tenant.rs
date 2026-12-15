@@ -37,6 +37,10 @@ pub struct CassandraTenant {
 }
 impl CassandraTenant {
     pub fn new(tenant_id: &str, password: &str) -> Result<Self, CassandraTenantError> {
+        if std::env::var("PROXIMA_CASSANDRA_WORKLOAD_IDENTITY_REQUIRED").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(false) { return Err(CassandraTenantError::WorkloadIdentity("Cassandra workload identity is required; use new_with_workload_identity".into())); }
+        Self::new_internal(tenant_id, password)
+    }
+    fn new_internal(tenant_id: &str, password: &str) -> Result<Self, CassandraTenantError> {
         if tenant_id.is_empty()
             || tenant_id.len() > 32
             || !tenant_id
@@ -64,7 +68,7 @@ impl CassandraTenant {
         crate::workload_identity::verify_for_provider("cassandra", tenant_id, Some(token))
             .await
             .map_err(CassandraTenantError::WorkloadIdentity)?;
-        Self::new(tenant_id, password)
+        Self::new_internal(tenant_id, password)
     }
 
     pub fn tenant_id(&self) -> &str {
