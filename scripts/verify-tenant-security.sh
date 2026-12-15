@@ -13,10 +13,10 @@ RESULTS="$RUN_DIR/results.tsv"; : > "$RESULTS"
 OWNED_CONTAINERS=()
 cleanup_owned(){ for container in "${OWNED_CONTAINERS[@]}"; do docker rm -f "$container" >/dev/null 2>&1 || true; done; }
 trap cleanup_owned EXIT
-DATABASE=all; NO_BUILD=0
+DATABASE=all; NO_BUILD=0; ALLOW_SKIPS=0
 usage(){ cat <<'EOF'
 Proxima Engine tenant-security acceptance
-Usage: bash scripts/verify-tenant-security.sh [--database all|postgres|mysql|mariadb|cockroach|mongodb|redis|sqlserver|sqlite|oracle|dynamodb|cassandra|elasticsearch|opensearch] [--output-dir PATH] [--no-build]
+Usage: bash scripts/verify-tenant-security.sh [--database all|postgres|mysql|mariadb|cockroach|mongodb|redis|sqlserver|sqlite|oracle|dynamodb|cassandra|elasticsearch|opensearch] [--output-dir PATH] [--no-build] [--allow-skips]
 Examples:
   bash scripts/verify-tenant-security.sh
   bash scripts/verify-tenant-security.sh --database postgres
@@ -28,6 +28,7 @@ while (($#)); do
   --database) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; DATABASE="$2"; shift 2 ;;
   --output-dir) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; OUTPUT_DIR="$2"; RUN_DIR="$OUTPUT_DIR/tenant-security-$RUN_ID"; mkdir -p "$RUN_DIR"; chmod 700 "$RUN_DIR" 2>/dev/null || true; RESULTS="$RUN_DIR/results.tsv"; : > "$RESULTS"; shift 2 ;;
   --no-build) NO_BUILD=1; shift ;;
+  --allow-skips) ALLOW_SKIPS=1; shift ;;
   --help|-h) usage; exit 0 ;;
   *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
  esac
@@ -221,7 +222,7 @@ fi
 
 STARTED_AT="$(head -n 1 "$RUN_DIR/run-meta" 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)"
 FINISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-export RESULTS RUN_DIR RUN_ID DATABASE FINISHED_AT
+export RESULTS RUN_DIR RUN_ID DATABASE FINISHED_AT ALLOW_SKIPS
 python3 <<'PY'
 import csv,json,os,pathlib,platform,subprocess
 rows=[]
@@ -234,7 +235,8 @@ def ver(args):
  try:return subprocess.check_output(args,text=True,stderr=subprocess.STDOUT,timeout=5).strip().splitlines()[0]
  except Exception:return None
 summary={s:sum(x["status"]==s for x in rows) for s in ("PASS","FAIL","SKIP")}
-report={"schema_version":1,"run_id":os.environ["RUN_ID"],"database_selection":os.environ["DATABASE"],"finished_at_utc":os.environ["FINISHED_AT"],"repository_commit":commit,"platform":platform.platform(),"docker":ver(["docker","--version"]),"cargo":ver(["cargo","--version"]),"results":rows,"summary":summary}
+gate=("FAILED" if summary["FAIL"] else ("BLOCKED_BY_SKIPS" if summary["SKIP"] and os.environ.get("ALLOW_SKIPS") != "1" else ("EXPLORATORY_WITH_SKIPS" if summary["SKIP"] else ("PASS" if os.environ["DATABASE"] == "all" else "PASS_SELECTED_SCOPE"))))
+report={"schema_version":1,"run_id":os.environ["RUN_ID"],"database_selection":os.environ["DATABASE"],"finished_at_utc":os.environ["FINISHED_AT"],"repository_commit":commit,"platform":platform.platform(),"docker":ver(["docker","--version"]),"cargo":ver(["cargo","--version"]),"results":rows,"summary":summary,"acceptance_gate":gate}
 out=pathlib.Path(os.environ["RUN_DIR"])
 (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
 lines=["# Proxima Engine tenant-security acceptance report","",f"- Run: {report['run_id']}",f"- Selection: {report['database_selection']}",f"- Commit: {commit or 'unavailable'}",f"- Platform: {report['platform']}",f"- Docker: {report['docker'] or 'unavailable'}",f"- Cargo: {report['cargo'] or 'unavailable'}","",f"**Summary:** {summary['PASS']} PASS · {summary['FAIL']} FAIL · {summary['SKIP']} SKIP","","| Suite | Status | Duration | Detail |","|---|---|---:|---|"]
@@ -242,7 +244,7 @@ for x in rows:
  d=x["detail"].replace("|","\\|")
  if d.endswith(".log"): d=pathlib.Path(d).name
  lines.append(f"| {x['suite']} | **{x['status']}** | {x['duration_seconds'] if x['duration_seconds'] is not None else '—'} | {d} |")
-lines += ["","Provider rows retain their emitted status and log reference. Review the provider log and run manifest before publishing evidence; redact secrets and customer data.",""]
+lines += ["","**Acceptance gate:** " + report["acceptance_gate"],"","Provider rows retain their emitted status and log reference. Review the provider log and run manifest before publishing evidence; redact secrets and customer data.",""]
 (out/"report.md").write_text("\n".join(lines))
 print(f"Reports: {out/'report.md'} and {out/'report.json'}")
 PY
@@ -250,4 +252,9 @@ FAILS="$(awk -F '\t' '$2=="FAIL"{n++} END{print n+0}' "$RESULTS")"
 PASSES="$(awk -F '\t' '$2=="PASS"{n++} END{print n+0}' "$RESULTS")"
 SKIPS="$(awk -F '\t' '$2=="SKIP"{n++} END{print n+0}' "$RESULTS")"
 echo "Completed: $PASSES PASS, $FAILS FAIL, $SKIPS SKIP."
-(( FAILS == 0 ))
+if (( FAILS > 0 )); then exit 1; fi
+if (( SKIPS > 0 && ALLOW_SKIPS == 0 )); then
+  echo "BLOCKED: required provider suites were skipped. Re-run with prerequisites installed; --allow-skips is for exploratory diagnostics only." >&2
+  exit 2
+fi
+exit 0
