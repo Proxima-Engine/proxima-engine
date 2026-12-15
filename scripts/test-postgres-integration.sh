@@ -32,4 +32,5 @@ export PROXIMA_TEST_PG_USER=proxima
 export PROXIMA_TEST_PG_PASSWORD="$PASSWORD"
 export PROXIMA_TEST_PG_DATABASE=proxima_dev
 export PROXIMA_TEST_DATABASE_ALLOW_DESTRUCTIVE=YES
+export PROXIMA_TEST_PROXY_DATABASE_URL="postgres://proxima:${PASSWORD}@127.0.0.1:${PORT}/proxima_dev"
 cargo test -p proxima-engine --test postgres_integration -- --ignored --nocapture
