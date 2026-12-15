@@ -4,7 +4,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$"
+STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 OUTPUT_DIR="${PROXIMA_VERIFY_OUTPUT_DIR:-$ROOT/verification-results}"
 mkdir -p "$OUTPUT_DIR"; chmod 700 "$OUTPUT_DIR" 2>/dev/null || true
 RUN_DIR="$OUTPUT_DIR/tenant-security-$RUN_ID"
@@ -220,9 +221,8 @@ if selected opensearch; then
  else skip opensearch "Requires disposable HTTPS cluster and OPENSEARCH_URL, OPENSEARCH_ADMIN_USER, OPENSEARCH_ADMIN_PASSWORD, curl, jq and OpenSSL." "Use a cluster with the Security plugin enabled."; fi
 fi
 
-STARTED_AT="$(head -n 1 "$RUN_DIR/run-meta" 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)"
 FINISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-export RESULTS RUN_DIR RUN_ID DATABASE FINISHED_AT ALLOW_SKIPS
+export RESULTS RUN_DIR RUN_ID DATABASE STARTED_AT FINISHED_AT ALLOW_SKIPS
 python3 <<'PY'
 import csv,json,os,pathlib,platform,subprocess
 rows=[]
@@ -236,7 +236,7 @@ def ver(args):
  except Exception:return None
 summary={s:sum(x["status"]==s for x in rows) for s in ("PASS","FAIL","SKIP")}
 gate=("FAILED" if summary["FAIL"] else ("BLOCKED_BY_SKIPS" if summary["SKIP"] and os.environ.get("ALLOW_SKIPS") != "1" else ("EXPLORATORY_WITH_SKIPS" if summary["SKIP"] else ("PASS" if os.environ["DATABASE"] == "all" else "PASS_SELECTED_SCOPE"))))
-report={"schema_version":1,"run_id":os.environ["RUN_ID"],"database_selection":os.environ["DATABASE"],"finished_at_utc":os.environ["FINISHED_AT"],"repository_commit":commit,"platform":platform.platform(),"docker":ver(["docker","--version"]),"cargo":ver(["cargo","--version"]),"results":rows,"summary":summary,"acceptance_gate":gate}
+report={"schema_version":1,"run_id":os.environ["RUN_ID"],"database_selection":os.environ["DATABASE"],"started_at_utc":os.environ["STARTED_AT"],"finished_at_utc":os.environ["FINISHED_AT"],"repository_commit":commit,"platform":platform.platform(),"docker":ver(["docker","--version"]),"cargo":ver(["cargo","--version"]),"results":rows,"summary":summary,"acceptance_gate":gate}
 out=pathlib.Path(os.environ["RUN_DIR"])
 (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
 lines=["# Proxima Engine tenant-security acceptance report","",f"- Run: {report['run_id']}",f"- Selection: {report['database_selection']}",f"- Commit: {commit or 'unavailable'}",f"- Platform: {report['platform']}",f"- Docker: {report['docker'] or 'unavailable'}",f"- Cargo: {report['cargo'] or 'unavailable'}","",f"**Summary:** {summary['PASS']} PASS · {summary['FAIL']} FAIL · {summary['SKIP']} SKIP","","| Suite | Status | Duration | Detail |","|---|---|---:|---|"]
