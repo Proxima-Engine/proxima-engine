@@ -52,7 +52,7 @@ pub struct SqliteTenantDatabase {
 
 impl SqliteTenantDatabase {
     pub fn open(root: impl AsRef<Path>, tenant_id: &str) -> Result<Self, SqliteTenantError> {
-        if std::env::var("PROXIMA_SQLITE_WORKLOAD_IDENTITY_REQUIRED").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(false) { return Err(SqliteTenantError::WorkloadIdentity("SQLite workload identity is required; use open_with_workload_identity".into())); }
+        if crate::workload_identity::enforcement_enabled("sqlite") { return Err(SqliteTenantError::WorkloadIdentity("SQLite workload identity is required; use open_with_workload_identity".into())); }
         Self::open_internal(root, tenant_id)
     }
     fn open_internal(root: impl AsRef<Path>, tenant_id: &str) -> Result<Self, SqliteTenantError> {
