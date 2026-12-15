@@ -386,11 +386,38 @@ where
             return false;
         }
 
-        let Some(principal) = self
-            .registry
-            .authenticate(auth_plugin, username, salt, auth_data)
-        else {
-            return false;
+        let principal = if let Some(principal) =
+            self.registry.workload_identity_principal(username)
+        {
+            // mysql_clear_password is accepted only after the gateway's mandatory
+            // TLS negotiation. The bearer token is checked against the signed,
+            // tenant-scoped workload registry before any upstream DB connection.
+            if auth_plugin != "mysql_clear_password" {
+                return false;
+            }
+            let token = auth_data.strip_suffix(&[0]).unwrap_or(auth_data);
+            let Ok(token) = std::str::from_utf8(token) else {
+                return false;
+            };
+            if token.is_empty()
+                || crate::workload_identity::verify_for_tenant(
+                    &principal.tenant_id,
+                    Some(token),
+                )
+                .await
+                .is_err()
+            {
+                return false;
+            }
+            principal
+        } else {
+            let Some(principal) = self
+                .registry
+                .authenticate(auth_plugin, username, salt, auth_data)
+            else {
+                return false;
+            };
+            principal
         };
 
         // The registry entry selects the only upstream identity this
