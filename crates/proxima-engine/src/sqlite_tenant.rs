@@ -52,6 +52,10 @@ pub struct SqliteTenantDatabase {
 
 impl SqliteTenantDatabase {
     pub fn open(root: impl AsRef<Path>, tenant_id: &str) -> Result<Self, SqliteTenantError> {
+        if std::env::var("PROXIMA_SQLITE_WORKLOAD_IDENTITY_REQUIRED").map(|v|v.eq_ignore_ascii_case("true")).unwrap_or(false) { return Err(SqliteTenantError::WorkloadIdentity("SQLite workload identity is required; use open_with_workload_identity".into())); }
+        Self::open_internal(root, tenant_id)
+    }
+    fn open_internal(root: impl AsRef<Path>, tenant_id: &str) -> Result<Self, SqliteTenantError> {
         validate_tenant_id(tenant_id)?;
         fs::create_dir_all(root.as_ref())?;
         let root = fs::canonicalize(root.as_ref())?;
@@ -120,7 +124,7 @@ impl SqliteTenantDatabase {
         crate::workload_identity::verify_for_provider("sqlite", tenant_id, Some(token))
             .await
             .map_err(SqliteTenantError::WorkloadIdentity)?;
-        Self::open(root, tenant_id)
+        Self::open_internal(root, tenant_id)
     }
 
     pub fn tenant_id(&self) -> &str {
