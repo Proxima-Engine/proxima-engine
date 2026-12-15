@@ -318,6 +318,61 @@ async fn verify_oidc_binding(binding: &Value, token: &str, now: u64) -> Result<(
 /// Provider-neutral entry point used by each database adapter. Provider keys are
 /// checked independently so an unknown or misspelled runtime can never silently
 /// inherit another adapter's workload-identity status.
+
+/// Resolve a tenant-specific AWS application role only when the exact Google/Entra
+/// token matches the signed Cloud binding that contains that role. This is separate
+/// from the Engine node's own STS GetCallerIdentity attestation.
+pub async fn aws_application_role_for_tenant(
+    tenant_id: &str,
+    token: &str,
+) -> Result<String, String> {
+    let path = default_registry_path();
+    if !path.exists() {
+        return Err("signed workload identity registry is not loaded".into());
+    }
+    let metadata = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+    if metadata.len() > MAX_REGISTRY_BYTES {
+        return Err("workload identity registry exceeds 1 MiB".into());
+    }
+    let max_age = std::env::var("PROXIMA_WORKLOAD_IDENTITY_REGISTRY_MAX_AGE_SECONDS")
+        .ok().and_then(|value| value.parse::<u64>().ok()).filter(|value| *value > 0).unwrap_or(90);
+    if metadata.modified().map_err(|e|e.to_string())?.elapsed().map_err(|e|e.to_string())?
+        > Duration::from_secs(max_age) {
+        return Err("signed workload identity registry is stale".into());
+    }
+    let bytes = std::fs::read(&path).map_err(|e|e.to_string())?;
+    let registry: Value = serde_json::from_slice(&bytes).map_err(|_|"workload identity registry is invalid")?;
+    let rows = registry.as_array().ok_or("workload identity registry must be an array")?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e|e.to_string())?.as_secs();
+    let mut roles = std::collections::HashSet::<String>::new();
+    for binding in rows {
+        if binding.get("tenant_id").and_then(Value::as_str) != Some(tenant_id)
+            || binding.get("verification_status").and_then(Value::as_str) != Some("verified")
+            || binding.get("enabled").and_then(Value::as_bool) == Some(false)
+            || !matches!(binding.get("provider_key").and_then(Value::as_str),Some("google-cloud"|"microsoft-entra")) {
+            continue;
+        }
+        let Some(role_arn) = binding.get("aws_application_role_arn").and_then(Value::as_str) else {
+            continue;
+        };
+        if verify_oidc_binding(binding, token, now).await.is_ok() {
+            roles.insert(role_arn.to_owned());
+        }
+    }
+    if roles.len() != 1 {
+        return Err("the verified application identity must map to exactly one tenant-scoped AWS role".into());
+    }
+    let role = roles.into_iter().next().ok_or("tenant AWS application role is missing")?;
+    let parts = role.split(':').collect::<Vec<_>>();
+    if parts.len()!=6 || parts[0]!="arn" || !matches!(parts[1],"aws"|"aws-us-gov"|"aws-cn")
+        || parts[2]!="iam" || parts[4].len()!=12 || !parts[4].bytes().all(|b|b.is_ascii_digit())
+        || !parts[5].starts_with("role/") || parts[5].contains('*') || parts[5].len()<=5 {
+        return Err("tenant AWS application role ARN is invalid".into());
+    }
+    Ok(role)
+}
+
 pub async fn verify_for_provider(
     provider_key: &str,
     tenant_id: &str,
