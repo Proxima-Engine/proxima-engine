@@ -66,7 +66,7 @@ fn token(tenant_id: &str) -> String {
 }
 
 async fn setup_database() -> Result<(), Box<dyn Error>> {
-    if std::env::var("PROXIMA_TEST_DATABASE_ALLOW_DESTRUCTIVE").as_deref() != Ok("YES") {
+    if std::env::var("PROXIMA_TEST_DATABASE_ALLOW_DESTRUCTIVE").unwrap_or_default() != "YES" {
         return Err(
             "This integration test creates tenant roles and replaces the proxima_e2e schema. Set PROXIMA_TEST_DATABASE_ALLOW_DESTRUCTIVE=YES only for a disposable test database."
                 .into(),
@@ -217,6 +217,7 @@ async fn start_proxima_ready() -> Result<(Child, u16), Box<dyn Error>> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a disposable PostgreSQL instance; run scripts/test-postgres-integration.sh"]
 async fn real_postgres_session_enforces_tenant_isolation() -> Result<(), Box<dyn Error>> {
     setup_database().await?;
 

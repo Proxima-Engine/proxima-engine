@@ -38,4 +38,4 @@ export PROXIMA_UPSTREAM_USER=proxima
 export PROXIMA_UPSTREAM_PASSWORD="$PASSWORD"
 export PROXIMA_UPSTREAM_DATABASE=proxima_dev
 export PROXIMA_DATABASE_URL="postgres://proxima:${PASSWORD}@127.0.0.1:${PORT}/proxima_dev"
-cargo test -p proxima-engine --test postgres_integration -- --nocapture
+cargo test -p proxima-engine --test postgres_integration -- --ignored --nocapture
