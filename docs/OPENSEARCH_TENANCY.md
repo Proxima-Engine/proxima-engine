@@ -1,70 +1,69 @@
-# OpenSearch tenant isolation
+# OpenSearch Tenant Isolation
 
-## Integration model
+Proxima Engine integrates with OpenSearch through its HTTPS APIs and OpenSearch Security. Each tenant receives a dedicated identity and index namespace. Elasticsearch and OpenSearch are separate provider integrations, with independent provider keys, security APIs and acceptance scripts.
 
-Proxima Engine integrates with OpenSearch through its native HTTPS security interfaces. Each tenant is associated with a distinct identity and index namespace. The Engine manages the provider-specific role and index permissions; the OpenSearch Security plugin enforces the effective authorization rules.
+## Provider configuration
 
-OpenSearch is a separate provider key from Elasticsearch. It has its own security API, role descriptor and acceptance script. Do not configure an OpenSearch target using the Elasticsearch provider key.
+| Setting | Value |
+|---|---|
+| Provider key | `opensearch` |
+| Distribution | `opensearch` |
+| Default port | `9200` |
+| Protocol | HTTPS |
+| Tenant boundary | Tenant identity, role and index namespace |
+| Authorization | OpenSearch Security |
 
-## Security boundary
+Tenant application identities receive permissions for their assigned index namespace. Cluster and security administration remain with the provisioning identity.
 
-The tenant application identity must be restricted to its own index namespace. Cluster administration, security administration, snapshot/restore, index-template management and other cluster-wide operations remain outside tenant application identities.
-
-Document-level security (DLS) and field-level security (FLS) may be used where supported by the deployed OpenSearch version and plugin configuration. Index-level separation remains the primary tenant boundary. Validate the effective role mapping and permissions against the actual cluster.
-
-## Prerequisites
-
-- A supported OpenSearch deployment with HTTPS enabled.
-- A trusted CA certificate and certificate verification enabled.
-- An administrative identity for provisioning and verification, stored outside application code.
-- A disposable cluster for acceptance testing.
-- The Engine source checkout and the OpenSearch acceptance script.
-
-## Clone, build and verify
+## Clone and build
 
 ```bash
 git clone https://github.com/Proxima-Engine/proxima-engine.git
 cd proxima-engine
 cargo build --locked --release -p proxima-engine
+```
+
+## Run the acceptance test
+
+Use a disposable OpenSearch cluster with HTTPS enabled and a trusted CA:
+
+```bash
+OPENSEARCH_URL=https://127.0.0.1:9200 \
+OPENSEARCH_ADMIN_USER=admin \
+OPENSEARCH_ADMIN_PASSWORD='<test-password>' \
+OPENSEARCH_CA_CERT=/path/to/ca.pem \
 bash scripts/test-opensearch-tenant-isolation.sh
 ```
 
-The acceptance script exercises the OpenSearch Security API against the configured disposable HTTPS cluster. Set `OPENSEARCH_URL`, `OPENSEARCH_ADMIN_USER` and `OPENSEARCH_ADMIN_PASSWORD`. Set `OPENSEARCH_CA_CERT` when the issuing CA is not in the system trust store. `OPENSEARCH_INSECURE_TLS=1` disables certificate verification and is intended only for a disposable local cluster. Do not use a public unauthenticated cluster or production credentials for initial acceptance.
+The script exercises the OpenSearch Security API and tenant index permissions. Set `OPENSEARCH_INSECURE_TLS=1` only for a disposable local cluster when testing a self-signed certificate.
 
-## Engine runtime CA configuration
+## Cloud-managed deployment
 
-The Cloud-managed Engine search runtime requires a CA PEM file to verify the upstream HTTPS certificate. Set `PROXIMA_SEARCH_UPSTREAM_CA_PEM` on the Engine node to the CA file path, or set `gateway_runtime_config.upstream_tls_ca_file` in the encrypted database-target runtime configuration. The path must exist and be readable by the Engine service account. The acceptance-script variable `OPENSEARCH_CA_CERT` configures the test script only; it does not configure the Engine runtime. Certificate verification remains enabled.
+1. Register the database target with provider key and distribution set to `opensearch`.
+2. Configure the HTTPS endpoint and protected administrator credentials.
+3. Assign the target to an enrolled Engine node with the OpenSearch runtime.
+4. Create tenant bindings to provision each tenant identity and index namespace.
+5. Publish the target configuration and wait for the Engine's applied revision and provider health.
+6. Verify tenant role mappings and permissions using the OpenSearch Security API.
 
-## Cloud-managed assignment
-
-1. Register the existing OpenSearch HTTPS endpoint as an OpenSearch database target.
-2. Set the provider distribution to `opensearch` in the runtime configuration.
-3. Store the administrator credential in the protected target credential record.
-4. Assign the target to an enrolled Engine node that advertises the OpenSearch runtime.
-5. Create one tenant binding per tenant with a distinct index namespace and tenant identity.
-6. Deploy the target configuration and wait for the applied revision and provider health result.
-7. Verify the effective OpenSearch Security role and backend-role mapping for each tenant.
-
-The management workspace is not required to build or run the open-source Engine. This section describes the managed assignment path when that control plane is part of the deployment.
+For upstream certificate verification, configure the CA file through `PROXIMA_SEARCH_UPSTREAM_CA_PEM` or `gateway_runtime_config.upstream_tls_ca_file`. The CA path must be readable by the Engine service account.
 
 ## Application connection
 
-Applications continue to use their existing OpenSearch client. The trusted backend authenticates the caller, resolves the tenant from server-side authorization state and selects the corresponding tenant credential. Do not send cluster administrator credentials or tenant secrets to browser clients.
+Use the existing OpenSearch client in the trusted application backend. Authenticate the application user, resolve the tenant from server-side authorization state and connect with that tenant's credentials. Keep cluster administrator credentials and tenant secrets out of browser clients.
 
-## Acceptance criteria
+## Acceptance checklist
 
-- Tenant A can access only the indices assigned to Tenant A.
-- Tenant B can access only the indices assigned to Tenant B.
-- Cross-tenant index reads and writes are denied.
-- Tenant roles cannot administer the cluster or security configuration.
-- DLS/FLS behavior is verified only where supported and configured.
-- The cluster certificate is verified by the client.
-- Credential rotation and revocation are exercised through the deployment's operational process.
-- The test record captures the OpenSearch version, Engine commit, role configuration, command and result.
+- Tenant A reads and writes only its assigned indices.
+- Tenant B reads and writes only its assigned indices.
+- Cross-tenant reads and writes are denied.
+- Tenant identities cannot administer the cluster or security configuration.
+- HTTPS certificate verification succeeds.
+- Credential rotation and revocation are applied to the tenant identity.
+- The test record includes the OpenSearch version, Engine commit, role configuration and results.
 
-## Related references
+## Related guides
 
 - [Elasticsearch tenant isolation](ELASTICSEARCH_TENANCY.md)
 - [OpenSearch quickstart](QUICKSTART-OPENSEARCH.md)
 - [Provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
-- [Security architecture](SECURITY.md)
