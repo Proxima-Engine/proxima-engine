@@ -32,7 +32,7 @@ The `init` command creates `.proxima-dev/dev-config.json` and `.proxima-dev/node
 
 The `.proxima-dev/` directory contains secrets and is ignored by Git. Keep it local and do not publish its contents.
 
-The Engine CLI operates only on local development identity and local Engine endpoints. It does not create Cloud organizations, API keys, tenants, policies or hosted nodes. For the separate Node.js Cloud API CLI, see the [downloadable CLI guide](https://agataproxima.com/developers/cli) and [standalone CLI ZIP](https://agataproxima.com/downloads/agata-proxima-cli.zip).
+The Engine CLI operates only on local development identity and local Engine endpoints. It does not create hosted organizations, API keys, tenants, policies or hosted nodes. The hosted management CLI is a separate private Cloud component and is not linked or documented in this public Engine repository.
 
 ## Token handling
 
