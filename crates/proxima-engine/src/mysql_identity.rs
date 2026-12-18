@@ -14,6 +14,8 @@ pub struct TenantPrincipal {
     pub(crate) auth_plugin: &'static str,
     pub(crate) password_sha1: Option<[u8; 20]>,
     pub(crate) password_sha256: Option<[u8; 32]>,
+    pub workload_identity: bool,
+    pub allowed_operations: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -100,20 +102,33 @@ impl MysqlIdentityRegistry {
                 .and_then(serde_json::Value::as_str)
                 .map(str::trim)
                 .filter(|v| !v.is_empty());
-            if password_sha1_hex.is_some() == password_sha256_hex.is_some() {
-                return Err(IdentityError::InvalidRegistry(format!(
-                    "users[{index}] must contain exactly one of password_sha1 or password_sha256"
-                )));
-            }
+            let workload_identity = user
+                .get("workload_identity")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
             let auth_plugin = user
                 .get("auth_plugin")
                 .and_then(serde_json::Value::as_str)
-                .unwrap_or(if password_sha256_hex.is_some() {
+                .unwrap_or(if workload_identity {
+                    "mysql_clear_password"
+                } else if password_sha256_hex.is_some() {
                     "caching_sha2_password"
                 } else {
                     "mysql_native_password"
                 });
-            let (password_sha1, password_sha256, expected_plugin) =
+            let (password_sha1, password_sha256, expected_plugin) = if workload_identity {
+                if user.get("password_sha1").is_some() || user.get("password_sha256").is_some() {
+                    return Err(IdentityError::InvalidRegistry(format!(
+                        "users[{index}] must not contain static password hashes when workload_identity is enabled"
+                    )));
+                }
+                (None, None, "mysql_clear_password")
+            } else {
+                if password_sha1_hex.is_some() == password_sha256_hex.is_some() {
+                    return Err(IdentityError::InvalidRegistry(format!(
+                        "users[{index}] must contain exactly one of password_sha1 or password_sha256"
+                    )));
+                }
                 if let Some(hash) = password_sha1_hex {
                     let decoded = hex::decode(hash).map_err(|_| {
                         IdentityError::InvalidRegistry(format!(
@@ -138,10 +153,11 @@ impl MysqlIdentityRegistry {
                         ))
                     })?;
                     (None, Some(hash), "caching_sha2_password")
-                };
+                }
+            };
             if auth_plugin != expected_plugin {
                 return Err(IdentityError::InvalidRegistry(format!(
-                    "users[{index}].auth_plugin does not match its verifier format"
+                    "users[{index}].auth_plugin does not match its authentication mode"
                 )));
             }
 
@@ -200,6 +216,17 @@ impl MysqlIdentityRegistry {
                 auth_plugin: expected_plugin,
                 password_sha1,
                 password_sha256,
+                workload_identity,
+                allowed_operations: user
+                    .get("allowed_operations")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|v| {
+                        v.iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             };
 
             if principals.insert(username.clone(), principal).is_some() {
@@ -226,7 +253,7 @@ impl MysqlIdentityRegistry {
         }
         let username = std::str::from_utf8(username).ok()?;
         let principal = self.principals.get(username)?;
-        if auth_plugin != principal.auth_plugin {
+        if principal.workload_identity || auth_plugin != principal.auth_plugin {
             return None;
         }
         let valid = match (
@@ -251,6 +278,14 @@ impl MysqlIdentityRegistry {
             .and_then(|name| self.principals.get(name))
             .map(|principal| principal.auth_plugin)
             .unwrap_or("caching_sha2_password")
+    }
+
+    /// Returns a tenant principal only when its registry entry explicitly opts
+    /// into OIDC workload authentication. The token itself is never persisted.
+    pub fn workload_identity_principal(&self, username: &[u8]) -> Option<TenantPrincipal> {
+        let username = std::str::from_utf8(username).ok()?;
+        let principal = self.principals.get(username)?;
+        principal.workload_identity.then(|| principal.clone())
     }
 
     pub fn principal_count(&self) -> usize {
@@ -601,6 +636,54 @@ mod tests {
             registry_json().replace(&hex::encode(password_stage1("correct-password")), "abcd");
 
         assert!(MysqlIdentityRegistry::from_json(&json).is_err());
+    }
+}
+
+#[cfg(test)]
+mod workload_identity_registry_tests {
+    use super::*;
+
+    #[test]
+    fn workload_identity_principal_uses_cleartext_plugin_only_for_tls_gateway() {
+        let json = r#"{"users":[{
+            "username":"google_workload",
+            "tenant_id":"tenant-google",
+            "database":"tenant_google_db",
+            "upstream_url":"mysql://upstream:secret@127.0.0.1:3306/tenant_google_db",
+            "workload_identity":true,
+            "auth_plugin":"mysql_clear_password"
+        }]}"#;
+        let registry = MysqlIdentityRegistry::from_json(json).unwrap();
+        assert_eq!(
+            registry.auth_plugin_for_username(b"google_workload"),
+            "mysql_clear_password"
+        );
+        let principal = registry
+            .workload_identity_principal(b"google_workload")
+            .unwrap();
+        assert_eq!(principal.tenant_id, "tenant-google");
+        assert!(principal.workload_identity);
+        assert!(registry
+            .authenticate(
+                "mysql_clear_password",
+                b"google_workload",
+                b"12345678901234567890",
+                b"not-a-token"
+            )
+            .is_none());
+    }
+
+    #[test]
+    fn workload_identity_entry_rejects_static_password_verifiers() {
+        let json = r#"{"users":[{
+            "username":"google_workload",
+            "tenant_id":"tenant-google",
+            "database":"tenant_google_db",
+            "upstream_url":"mysql://upstream:secret@127.0.0.1:3306/tenant_google_db",
+            "workload_identity":true,
+            "password_sha1":"0000000000000000000000000000000000000000"
+        }]}"#;
+        assert!(MysqlIdentityRegistry::from_json(json).is_err());
     }
 }
 

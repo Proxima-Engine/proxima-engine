@@ -49,7 +49,41 @@ impl DynamoTenant {
         format!("AgataProxima-{}-{}", short, hex::encode(&digest[..5]))
     }
     pub fn iam_policy(&self) -> Value {
-        json!({"Version":"2012-10-17","Statement":[{"Sid":"TenantPartitionKeyAccess","Effect":"Allow","Action":["dynamodb:GetItem","dynamodb:PutItem","dynamodb:UpdateItem","dynamodb:DeleteItem","dynamodb:Query"],"Resource":self.table_arn,"Condition":{"Null":{"dynamodb:LeadingKeys":"false"},"ForAllValues:StringEquals":{"dynamodb:LeadingKeys":[self.tenant_id]}}}]})
+        self.iam_policy_with_operations(&[])
+            .expect("baseline operation set is valid")
+    }
+
+    pub fn iam_policy_with_operations(
+        &self,
+        allowed: &[String],
+    ) -> Result<Value, DynamoTenantError> {
+        let mut actions = Vec::new();
+        let requested = if allowed.is_empty() {
+            vec!["read", "write", "delete"]
+        } else {
+            allowed.iter().map(String::as_str).collect()
+        };
+        for operation in requested {
+            let mapped: &[&str] = match operation {
+                "read" => &["dynamodb:GetItem", "dynamodb:Query"],
+                "write" => &["dynamodb:PutItem", "dynamodb:UpdateItem"],
+                "delete" => &["dynamodb:DeleteItem"],
+                "schema_admin" => {
+                    return Err(provider(
+                        "schema_admin is not delegated to tenant DynamoDB roles",
+                    ))
+                }
+                _ => return Err(provider("unknown operation in signed DynamoDB policy")),
+            };
+            for action in mapped {
+                if !actions.iter().any(|existing| existing == action) {
+                    actions.push(*action);
+                }
+            }
+        }
+        Ok(
+            json!({"Version":"2012-10-17","Statement":[{"Sid":"TenantPartitionKeyAccess","Effect":"Allow","Action":actions,"Resource":self.table_arn,"Condition":{"Null":{"dynamodb:LeadingKeys":"false"},"ForAllValues:StringEquals":{"dynamodb:LeadingKeys":[self.tenant_id]}}}]}),
+        )
     }
 
     /// Executes provisioning against an IAM adapter. This deliberately uses an
@@ -59,6 +93,15 @@ impl DynamoTenant {
         admin: &A,
         trust_policy: Value,
     ) -> Result<String, DynamoTenantError> {
+        self.provision_with_operations(admin, trust_policy, &[])
+            .await
+    }
+    pub async fn provision_with_operations<A: DynamoIamAdmin>(
+        &self,
+        admin: &A,
+        trust_policy: Value,
+        allowed_operations: &[String],
+    ) -> Result<String, DynamoTenantError> {
         validate_trust_policy(&trust_policy)?;
         let role = self.role_name();
         admin
@@ -66,13 +109,25 @@ impl DynamoTenant {
             .await
             .map_err(provider)?;
         admin
-            .put_inline_policy(&role, "AgataProximaTenantBoundary", self.iam_policy())
+            .put_inline_policy(
+                &role,
+                "AgataProximaTenantBoundary",
+                self.iam_policy_with_operations(allowed_operations)?,
+            )
             .await
             .map_err(provider)?;
-        self.verify(admin).await?;
+        self.verify_with_operations(admin, allowed_operations)
+            .await?;
         Ok(role)
     }
     pub async fn verify<A: DynamoIamAdmin>(&self, admin: &A) -> Result<(), DynamoTenantError> {
+        self.verify_with_operations(admin, &[]).await
+    }
+    pub async fn verify_with_operations<A: DynamoIamAdmin>(
+        &self,
+        admin: &A,
+        allowed_operations: &[String],
+    ) -> Result<(), DynamoTenantError> {
         let role = self.role_name();
         if !admin.role_exists(&role).await.map_err(provider)? {
             return Err(provider("IAM role is absent"));
@@ -81,9 +136,9 @@ impl DynamoTenant {
             .get_inline_policy(&role, "AgataProximaTenantBoundary")
             .await
             .map_err(provider)?;
-        if actual != self.iam_policy() {
+        if actual != self.iam_policy_with_operations(allowed_operations)? {
             return Err(provider(
-                "tenant IAM policy does not exactly match expected LeadingKeys boundary",
+                "tenant IAM policy does not exactly match expected operation allow-list and LeadingKeys boundary",
             ));
         }
         Ok(())

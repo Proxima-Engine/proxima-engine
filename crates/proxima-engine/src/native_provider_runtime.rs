@@ -270,6 +270,83 @@ impl NativeProviderRuntime {
             if !policy_verified {
                 return Err(invalid(format!("no forced row-level security policy was verified for tenant role {expected_role} and namespace {namespace}")).into());
             }
+            if let Some(values) = assignment
+                .pointer("/validated_policy_deployment/policy/allowed_operations")
+                .and_then(Value::as_array)
+            {
+                let requested = values.iter().filter_map(Value::as_str).collect::<Vec<_>>();
+                if requested.iter().any(|value| *value == "schema_admin") {
+                    return Err(invalid(
+                        "schema_admin cannot be delegated to a PostgreSQL/CockroachDB tenant role",
+                    )
+                    .into());
+                }
+                let mut privileges = Vec::new();
+                if requested.is_empty() || requested.contains(&"read") {
+                    privileges.push("SELECT");
+                }
+                if requested.is_empty() || requested.contains(&"write") {
+                    privileges.extend(["INSERT", "UPDATE"]);
+                }
+                if requested.is_empty() || requested.contains(&"delete") {
+                    privileges.push("DELETE");
+                }
+                let role_sql = quote_pg_identifier(&expected_role);
+                let schema_sql = quote_pg_identifier(namespace);
+                let schema_owner: String = client
+                    .query_one(
+                        "SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname=$1",
+                        &[&namespace],
+                    )
+                    .await?
+                    .get(0);
+                if schema_owner == expected_role {
+                    return Err(invalid(format!("tenant role {expected_role} owns its schema and cannot be restricted by object grants")).into());
+                }
+                client
+                    .batch_execute(&format!(
+                        "REVOKE CREATE ON SCHEMA {schema_sql} FROM {role_sql}"
+                    ))
+                    .await?;
+                client.batch_execute(&format!("REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA {schema_sql} FROM {role_sql}")).await?;
+                client
+                    .batch_execute(&format!("GRANT USAGE ON SCHEMA {schema_sql} TO {role_sql}"))
+                    .await?;
+                if !privileges.is_empty() {
+                    client
+                        .batch_execute(&format!(
+                            "GRANT {} ON ALL TABLES IN SCHEMA {schema_sql} TO {role_sql}",
+                            privileges.join(", ")
+                        ))
+                        .await?;
+                }
+                let owner_sql = quote_pg_identifier(&schema_owner);
+                client.batch_execute(&format!("ALTER DEFAULT PRIVILEGES FOR ROLE {owner_sql} IN SCHEMA {schema_sql} REVOKE ALL ON TABLES FROM {role_sql}")).await?;
+                if !privileges.is_empty() {
+                    client.batch_execute(&format!("ALTER DEFAULT PRIVILEGES FOR ROLE {owner_sql} IN SCHEMA {schema_sql} GRANT {} ON TABLES TO {role_sql}", privileges.join(", "))).await?;
+                }
+                let rows = client.query("SELECT DISTINCT table_schema, privilege_type FROM information_schema.role_table_grants WHERE grantee=$1", &[&expected_role]).await?;
+                let mut actual = HashSet::new();
+                for row in &rows {
+                    let schema: String = row.get(0);
+                    let privilege: String = row.get(1);
+                    if schema != namespace {
+                        return Err(invalid(format!(
+                            "tenant role {expected_role} has grants outside its assigned schema"
+                        ))
+                        .into());
+                    }
+                    actual.insert(privilege);
+                }
+                let has_tables: bool = client.query_one("SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema=$1 AND table_type='BASE TABLE')", &[&namespace]).await?.get(0);
+                let expected = privileges
+                    .iter()
+                    .map(|value| (*value).to_owned())
+                    .collect::<HashSet<_>>();
+                if has_tables && actual != expected {
+                    return Err(invalid(format!("tenant role {expected_role} effective table grants do not match the signed custom operation allow-list")).into());
+                }
+            }
             evidence.push(VerifiedBinding {
                 provider_key: provider.to_owned(),
                 binding_id: required(binding, "binding_id")?.to_owned(),
@@ -308,7 +385,7 @@ impl NativeProviderRuntime {
             "oracle" => "proxima-engine-native-oracle",
             "dynamodb" => "proxima-engine-native-dynamodb",
             "cassandra" => "proxima-engine-native-cassandra",
-            "elasticsearch" => "proxima-engine-native-search",
+            "elasticsearch" | "opensearch" => "proxima-engine-native-search",
             _ => {
                 return Err(
                     invalid("provider is not handled by the native provider runtime").into(),
@@ -426,14 +503,29 @@ impl NativeProviderRuntime {
                     {
                         return Err(invalid("SQLite file identity/namespace does not match the Cloud tenant binding").into());
                     }
-                    let db = SqliteTenantDatabase::open(&root, tenant_key)?;
+                    let allowed_operations = assignment
+                        .pointer("/validated_policy_deployment/policy/allowed_operations")
+                        .and_then(Value::as_array)
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    let db = SqliteTenantDatabase::open_with_operations(
+                        &root,
+                        tenant_key,
+                        &allowed_operations,
+                    )?;
                     let path = db.path().to_string_lossy().into_owned();
                     drop(db);
                     let marker = root.join("revoked").join(format!("{tenant_key}.revoked"));
                     if marker.exists() {
                         fs::remove_file(marker)?;
                     }
-                    evidence.push(binding_evidence(provider, binding, target_id, revision, "active", json!({"storage":"sqlite-file-per-tenant","file_path":path,"filesystem_boundary_verified":true}))?);
+                    evidence.push(binding_evidence(provider, binding, target_id, revision, "active", json!({"storage":"sqlite-file-per-tenant","file_path":path,"filesystem_boundary_verified":true,"statement_operation_gate":"read_write_delete","custom_operations":allowed_operations}))?);
                 }
             }
             "oracle" => {
@@ -478,20 +570,36 @@ impl NativeProviderRuntime {
                         )
                         .into());
                     }
-                    if needs_apply {
-                        if executor
+                    let allowed_operations = assignment
+                        .pointer("/validated_policy_deployment/policy/allowed_operations")
+                        .and_then(Value::as_array)
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    if needs_apply
+                        && executor
                             .user_exists(tenant.username())
                             .await
                             .map_err(io::Error::other)?
-                        {
-                            tenant.rotate(&executor, password).await?;
-                        } else {
-                            tenant.provision(&executor).await?;
-                        }
-                    } else {
-                        tenant.verify(&executor).await?;
+                        && executor
+                            .user_exists(tenant.application_username())
+                            .await
+                            .map_err(io::Error::other)?
+                    {
+                        tenant.rotate(&executor, password).await?;
                     }
-                    evidence.push(binding_evidence(provider, binding, target_id, revision, "active", json!({"schema_owner":tenant.username(),"least_privilege_verified":true,"dba_role_denied":true}))?);
+                    // Always reconcile Oracle object grants. This also upgrades
+                    // pre-existing schema-owner-only tenants by creating the
+                    // separate application identity before activation evidence.
+                    tenant
+                        .provision_with_operations(&executor, &allowed_operations)
+                        .await?;
+                    evidence.push(binding_evidence(provider, binding, target_id, revision, "active", json!({"schema_owner":tenant.username(),"application_identity":tenant.application_username(),"application_identity_is_not_schema_owner":true,"custom_operation_grants_verified":true,"least_privilege_verified":true,"dba_role_denied":true}))?);
                 }
             }
             "cassandra" => {
@@ -559,14 +667,32 @@ impl NativeProviderRuntime {
                         )
                         .into());
                     }
+                    let allowed_operations = assignment
+                        .pointer("/validated_policy_deployment/policy/allowed_operations")
+                        .and_then(Value::as_array)
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
                     if needs_apply {
                         tenant
-                            .provision(&executor, datacenter, replication_factor)
+                            .provision_with_operations(
+                                &executor,
+                                datacenter,
+                                replication_factor,
+                                &allowed_operations,
+                            )
                             .await?;
                     } else {
-                        tenant.verify(&executor).await?;
+                        tenant
+                            .verify_with_operations(&executor, &allowed_operations)
+                            .await?;
                     }
-                    evidence.push(binding_evidence(provider, binding, target_id, revision, "active", json!({"role":tenant.role(),"keyspace":tenant.keyspace(),"select_modify_only":true}))?);
+                    evidence.push(binding_evidence(provider, binding, target_id, revision, "active", json!({"role":tenant.role(),"keyspace":tenant.keyspace(),"select_modify_grants_verified":true,"native_modify_grant_verified":true,"tenant_queries_must_use_policy_bound_cql_session":true}))?);
                 }
             }
             "dynamodb" => {
@@ -639,19 +765,39 @@ impl NativeProviderRuntime {
                     {
                         return Err(invalid("DynamoDB IAM role/partition namespace does not match the Cloud tenant binding").into());
                     }
+                    let allowed_operations = assignment
+                        .pointer("/validated_policy_deployment/policy/allowed_operations")
+                        .and_then(Value::as_array)
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
                     if needs_apply {
-                        tenant.provision(&admin, trust).await?;
+                        tenant
+                            .provision_with_operations(&admin, trust, &allowed_operations)
+                            .await?;
                     } else {
-                        tenant.verify(&admin).await?;
+                        tenant
+                            .verify_with_operations(&admin, &allowed_operations)
+                            .await?;
                     }
                     evidence.push(binding_evidence(provider, binding, target_id, revision, "active", json!({"iam_role":tenant.role_name(),"table_arn":table_arn,"leading_keys_partition_scope_verified":true,"iam_role_max_session_duration_seconds":3600}))?);
                 }
             }
-            "elasticsearch" => {
+            "elasticsearch" | "opensearch" => {
+                let default_distribution = if provider == "opensearch" {
+                    "opensearch"
+                } else {
+                    "elasticsearch"
+                };
                 let distribution = runtime
                     .get("distribution")
                     .and_then(Value::as_str)
-                    .unwrap_or("elasticsearch");
+                    .unwrap_or(default_distribution);
                 let search_provider = match distribution {
                     "elasticsearch" => SearchProvider::Elasticsearch,
                     "opensearch" => SearchProvider::OpenSearch,
@@ -702,8 +848,23 @@ impl NativeProviderRuntime {
                     let binding = binding_by_tenant
                         .get(tenant_id)
                         .ok_or_else(|| invalid("search user has no Cloud tenant binding"))?;
+                    let allowed_operations = assignment
+                        .pointer("/validated_policy_deployment/policy/allowed_operations")
+                        .and_then(Value::as_array)
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
                     let credential = client
-                        .provision_tenant_with_password(tenant_key, password)
+                        .provision_tenant_with_password_and_operations(
+                            tenant_key,
+                            password,
+                            &allowed_operations,
+                        )
                         .await?;
                     let expected_namespace = format!("tenant-{tenant_key}");
                     if required(binding, "identity_reference")? != credential.username

@@ -21,19 +21,35 @@ pub fn tenant_index_pattern(tenant_id: &str) -> Option<String> {
 /// explicit data-plane actions, DLS and FLS. The authenticated caller must
 /// still bind the resulting role to a tenant-specific backend role or API key.
 pub fn opensearch_role_descriptor(tenant_id: &str) -> Option<Value> {
+    opensearch_role_descriptor_with_operations(tenant_id, &[])
+}
+pub fn opensearch_role_descriptor_with_operations(
+    tenant_id: &str,
+    allowed: &[String],
+) -> Option<Value> {
     let pattern = tenant_index_pattern(tenant_id)?;
     let dls = json!({"term":{"tenant_id":tenant_id}}).to_string();
+    let mut actions = Vec::new();
+    let requested = if allowed.is_empty() {
+        vec!["read", "write", "delete"]
+    } else {
+        allowed.iter().map(String::as_str).collect()
+    };
+    for operation in requested {
+        match operation {
+            "read" => actions.extend(["indices:data/read/search", "indices:data/read/get"]),
+            "write" => actions.extend(["indices:data/write/index", "indices:data/write/update"]),
+            "delete" => actions.push("indices:data/write/delete"),
+            _ => return None,
+        }
+    }
+    actions.sort();
+    actions.dedup();
     Some(json!({
         "cluster_permissions": [],
         "index_permissions": [{
             "index_patterns": [pattern],
-            "allowed_actions": [
-                "indices:data/read/search",
-                "indices:data/read/get",
-                "indices:data/write/index",
-                "indices:data/write/update",
-                "indices:data/write/delete"
-            ],
+            "allowed_actions": actions,
             "dls": dls,
             "fls": ["tenant_id", "id", "created_at", "updated_at", "data"]
         }],

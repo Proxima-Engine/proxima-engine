@@ -212,27 +212,77 @@ impl MysqlRuntime {
                     "ALTER USER {user_sql}@'%' IDENTIFIED BY {password_sql} REQUIRE SSL"
                 ))
                 .await?;
-            admin
-                .query_drop(format!(
-                    "GRANT SELECT, INSERT, UPDATE, DELETE ON {database_sql}.* TO {user_sql}@'%'"
-                ))
+            let allowed = assignment
+                .pointer("/validated_policy_deployment/policy/allowed_operations")
+                .and_then(Value::as_array);
+            let mut privileges = Vec::new();
+            match allowed {
+                None => privileges.extend(["SELECT", "INSERT", "UPDATE", "DELETE"]),
+                Some(values) if values.is_empty() => {
+                    privileges.extend(["SELECT", "INSERT", "UPDATE", "DELETE"])
+                }
+                Some(values) => {
+                    for value in values.iter().filter_map(Value::as_str) {
+                        match value {
+                            "read" => privileges.push("SELECT"),
+                            "write" => privileges.extend(["INSERT", "UPDATE"]),
+                            "delete" => privileges.push("DELETE"),
+                            "schema_admin" => return Err(Box::new(invalid("schema_admin cannot be delegated to a MySQL tenant login; use a separate administrative identity"))),
+                            _ => return Err(Box::new(invalid("unknown operation in validated MySQL policy"))),
+                        }
+                    }
+                }
+            }
+            let before_grants: Vec<String> = admin
+                .query(format!("SHOW GRANTS FOR {user_sql}@'%'"))
                 .await?;
+            for grant in &before_grants {
+                let normalized = grant.to_ascii_uppercase();
+                if normalized.contains(" ON *.*") && !normalized.contains("GRANT USAGE ON *.*") {
+                    return Err(Box::new(invalid("MySQL tenant login has a global privilege grant outside its assigned database")));
+                }
+                if normalized.contains(" ON ")
+                    && !normalized.contains(" ON *.*")
+                    && !grant.contains(&format!("{database}.*"))
+                {
+                    return Err(Box::new(invalid(
+                        "MySQL tenant login has a privilege grant on another database",
+                    )));
+                }
+            }
+            let has_database_grant = before_grants
+                .iter()
+                .any(|grant| grant.contains(&format!("{database}.*")));
+            if has_database_grant {
+                admin
+                    .query_drop(format!(
+                        "REVOKE ALL PRIVILEGES ON {database_sql}.* FROM {user_sql}@'%'"
+                    ))
+                    .await?;
+            }
+            if !privileges.is_empty() {
+                let grant = privileges.join(", ");
+                admin
+                    .query_drop(format!(
+                        "GRANT {grant} ON {database_sql}.* TO {user_sql}@'%'"
+                    ))
+                    .await?;
+            }
             let grants: Vec<String> = admin
                 .query(format!("SHOW GRANTS FOR {user_sql}@'%'"))
                 .await?;
             let expected_grant = format!("{database}.*");
-            if !grants.iter().any(|grant| {
-                grant.contains(&expected_grant)
-                    && grant.contains("SELECT")
-                    && grant.contains("INSERT")
-                    && grant.contains("UPDATE")
-                    && grant.contains("DELETE")
-            }) {
+            if !privileges.is_empty()
+                && !grants.iter().any(|grant| {
+                    grant.contains(&expected_grant)
+                        && privileges.iter().all(|privilege| grant.contains(privilege))
+                })
+            {
                 return Err(Box::new(invalid(
                     "MySQL tenant account does not have the exact DML grant set",
                 )));
             }
-            evidence.push(binding_evidence(provider, binding, assignment, "active", serde_json::json!({"account":username,"database":database,"tls_required":true,"grants":"SELECT, INSERT, UPDATE, DELETE only"}))?);
+            evidence.push(binding_evidence(provider, binding, assignment, "active", serde_json::json!({"account":username,"database":database,"tls_required":true,"grants":privileges,"custom_operation_policy_verified":true}))?);
         }
         drop(admin);
         admin_pool.disconnect().await?;
@@ -316,6 +366,7 @@ impl MysqlRuntime {
             args: Vec::new(),
             env: vec![
                 ("PROXIMA_MYSQL_LISTEN_ADDR".into(), listen.to_string()),
+                ("PROXIMA_MYSQL_GATEWAY_PROVIDER".into(), provider.to_owned()),
                 (
                     "PROXIMA_MYSQL_IDENTITY_REGISTRY".into(),
                     registry_path.to_string_lossy().into_owned(),

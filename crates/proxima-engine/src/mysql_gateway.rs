@@ -2,6 +2,8 @@ use crate::mysql_identity::MysqlIdentityRegistry;
 use crate::mysql_policy::classify_statement;
 use crate::mysql_session::MysqlConnectionIdentity;
 use crate::mysql_upstream::MysqlUpstream;
+use crate::operation_policy::{classify_sql, OperationPolicy};
+use crate::universal_policy::Provider;
 
 use futures_util::StreamExt;
 use mysql_async::prelude::Queryable;
@@ -83,6 +85,36 @@ impl MysqlGatewaySession {
 
     fn authenticated(&self) -> bool {
         self.identity.is_authenticated()
+    }
+
+    fn authorize_operation(&self, sql: &str) -> io::Result<()> {
+        let principal = self.identity.principal().map_err(io::Error::other)?;
+        let operation = classify_sql(sql)?;
+        let policy = OperationPolicy {
+            provider: if std::env::var("PROXIMA_MYSQL_GATEWAY_PROVIDER").as_deref() == Ok("mariadb")
+            {
+                Provider::Mariadb
+            } else {
+                Provider::Mysql
+            },
+            policy_id: "signed-cloud-policy".into(),
+            version: 1,
+            allowed_operations: principal
+                .allowed_operations
+                .iter()
+                .map(|v| match v.as_str() {
+                    "read" => Ok(crate::operation_policy::Operation::Read),
+                    "write" => Ok(crate::operation_policy::Operation::Write),
+                    "delete" => Ok(crate::operation_policy::Operation::Delete),
+                    "schema_admin" => Ok(crate::operation_policy::Operation::SchemaAdmin),
+                    _ => Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "unknown operation in signed registry",
+                    )),
+                })
+                .collect::<io::Result<Vec<_>>>()?,
+        };
+        policy.require(operation)
     }
 
     async fn upstream_ready(&self) -> bool {
@@ -386,22 +418,70 @@ where
             return false;
         }
 
-        let Some(principal) = self
-            .registry
-            .authenticate(auth_plugin, username, salt, auth_data)
-        else {
-            return false;
+        let mut resolved_secret: Option<zeroize::Zeroizing<String>> = None;
+        let principal = if let Some(principal) = self.registry.workload_identity_principal(username)
+        {
+            // mysql_clear_password is accepted only after the gateway's mandatory
+            // TLS negotiation. The bearer token is checked against the signed,
+            // tenant-scoped workload registry before any upstream DB connection.
+            if auth_plugin != "mysql_clear_password" {
+                return false;
+            }
+            let token = auth_data.strip_suffix(&[0]).unwrap_or(auth_data);
+            let Ok(token) = std::str::from_utf8(token) else {
+                return false;
+            };
+            let runtime_provider = std::env::var("PROXIMA_MYSQL_GATEWAY_PROVIDER")
+                .unwrap_or_else(|_| "mysql".to_owned());
+            if !matches!(runtime_provider.as_str(), "mysql" | "mariadb")
+                || token.is_empty()
+                || crate::workload_identity::verify_for_provider(
+                    &runtime_provider,
+                    &principal.tenant_id,
+                    Some(token),
+                )
+                .await
+                .is_err()
+            {
+                return false;
+            }
+            match crate::secret_manager::resolve_optional_for_tenant(
+                &runtime_provider,
+                &principal.tenant_id,
+                token,
+            )
+            .await
+            {
+                Ok(secret) => resolved_secret = secret,
+                Err(_) => return false,
+            }
+            principal
+        } else {
+            let Some(principal) =
+                self.registry
+                    .authenticate(auth_plugin, username, salt, auth_data)
+            else {
+                return false;
+            };
+            principal
         };
 
         // The registry entry selects the only upstream identity this
         // client session is permitted to use.
-        let pool = match MysqlUpstream::from_url_with_ca(
-            &principal.upstream_url,
-            principal
-                .upstream_tls_ca_file
-                .as_deref()
-                .map(std::path::Path::new),
-        ) {
+        let ca_file = principal
+            .upstream_tls_ca_file
+            .as_deref()
+            .map(std::path::Path::new);
+        let pool_result = if let Some(secret) = resolved_secret.as_deref() {
+            MysqlUpstream::from_url_with_ca_and_password(
+                &principal.upstream_url,
+                ca_file,
+                secret.as_str(),
+            )
+        } else {
+            MysqlUpstream::from_url_with_ca(&principal.upstream_url, ca_file)
+        };
+        let pool = match pool_result {
             Ok(pool) => pool,
             Err(_) => return false,
         };
@@ -468,7 +548,7 @@ where
                 .await;
         }
 
-        if classify_statement(query).is_err() {
+        if self.authorize_operation(query).is_err() || classify_statement(query).is_err() {
             return info
                 .error(
                     ErrorKind::ER_NOT_SUPPORTED_YET,
@@ -751,7 +831,7 @@ where
                 .await;
         }
 
-        if classify_statement(query).is_err() {
+        if self.authorize_operation(query).is_err() || classify_statement(query).is_err() {
             return results
                 .error(
                     ErrorKind::ER_NOT_SUPPORTED_YET,

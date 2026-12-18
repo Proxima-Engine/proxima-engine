@@ -1,6 +1,6 @@
 # Oracle Database quickstart
 
-The Oracle profile provisions one least-privilege schema owner per tenant. Application connections use tenant credentials, never the provisioning identity.
+The Oracle profile provisions a separate schema owner and application login per tenant. Application connections use the `PROXIMA_<TENANT>_APP` login, never the schema owner or provisioning identity.
 
 ## 1. Clone and build
 
@@ -21,6 +21,7 @@ for statement in tenant.provisioning_sql() {
     println!("{statement}");
 }
 let tenant_database_user = tenant.connect_user();
+let tenant_database_password = tenant.application_password();
 ```
 
 Execute the generated DDL using a separately authenticated Oracle administration connection. Store tenant passwords in a secret manager.
@@ -30,6 +31,7 @@ Execute the generated DDL using a separately authenticated Oracle administration
 ```bash
 export ORACLE_PASSWORD='disposable-test-secret'
 bash scripts/test-oracle-tenant-isolation-ci.sh
+bash scripts/test-oracle-operation-enforcement-ci.sh
 ```
 
 The script provisions two schema owners and verifies tenant-local access, cross-schema data isolation and effective grants. It removes its disposable test container on exit.
@@ -47,7 +49,7 @@ The generated statements create one schema owner per tenant with a bounded quota
 
 ## 2C. Configure application pools
 
-Create a separate connection pool for each tenant using that tenant's Oracle username and password. Resolve tenant membership on the trusted backend before selecting the pool. Do not share the provisioning identity with application processes, and do not use a single privileged account with a mutable CURRENT_SCHEMA as a tenant boundary.
+Create a separate connection pool for each tenant using `tenant.connect_user()` (the `_APP` login) and `tenant.application_password()` (the derived app password). Never connect application traffic as `tenant.username()` (the `_OWNER` schema owner). Resolve tenant membership on the trusted backend before selecting the pool. Do not share the provisioning identity with application processes, and do not use a single privileged account with a mutable CURRENT_SCHEMA as a tenant boundary.
 
 ## 2D. Acceptance checklist
 

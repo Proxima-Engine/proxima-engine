@@ -244,6 +244,21 @@ impl SqlServerRuntime {
                 tenant_id: tenant_id.to_owned(),
                 username: username.to_owned(),
                 database: database.to_owned(),
+                workload_identity_required: user
+                    .get("workload_identity_required")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+                allowed_operations: user
+                    .get("allowed_operations")
+                    .and_then(Value::as_array)
+                    .map(|values| {
+                        values
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             });
         }
         if seen.len() != active_binding_count {

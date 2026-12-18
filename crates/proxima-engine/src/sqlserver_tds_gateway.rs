@@ -36,6 +36,8 @@ const TDS_PRELOGIN: u8 = 0x12;
 const TDS_PRELOGIN_RESPONSE: u8 = 0x04;
 const TDS_TLS_PACKET: u8 = 0x12;
 const TDS_LOGIN7: u8 = 0x10;
+const TDS_SQL_BATCH: u8 = 0x01;
+const TDS_RPC: u8 = 0x03;
 const TDS_EOM: u8 = 0x01;
 const DEFAULT_MAX_CONNECTIONS: usize = 128;
 const HANDSHAKE_TIMEOUT_SECS: u64 = 10;
@@ -61,6 +63,10 @@ pub struct TdsTenantBinding {
     pub tenant_id: String,
     pub username: String,
     pub database: String,
+    #[serde(default)]
+    pub workload_identity_required: bool,
+    #[serde(default)]
+    pub allowed_operations: Vec<String>,
 }
 #[derive(Clone)]
 struct Gateway {
@@ -68,7 +74,7 @@ struct Gateway {
     upstream_name: String,
     connector: TlsConnector,
     acceptor: TlsAcceptor,
-    users: std::sync::Arc<HashMap<String, (String, String)>>,
+    users: std::sync::Arc<HashMap<String, (String, String, bool, Vec<String>)>>,
     connection_slots: Arc<tokio::sync::Semaphore>,
 }
 
@@ -112,6 +118,14 @@ impl SqlServerTdsConfig {
         let mut databases = std::collections::HashSet::new();
         let mut tenant_ids = std::collections::HashSet::new();
         for t in &self.tenants {
+            if t.allowed_operations
+                .iter()
+                .any(|value| !matches!(value.as_str(), "read" | "write" | "delete"))
+            {
+                return Err(invalid(
+                    "SQL Server tenant has an unsupported custom operation",
+                ));
+            }
             if !valid_sql_identifier(&t.username)
                 || !valid_sql_identifier(&t.database)
                 || t.tenant_id.is_empty()
@@ -178,7 +192,12 @@ pub async fn run(config: SqlServerTdsConfig) -> io::Result<()> {
     for t in &config.tenants {
         users.insert(
             t.username.to_ascii_lowercase(),
-            (t.tenant_id.clone(), t.database.clone()),
+            (
+                t.tenant_id.clone(),
+                t.database.clone(),
+                t.workload_identity_required,
+                t.allowed_operations.clone(),
+            ),
         );
     }
     let max_connections = max_connections_from_env()?;
@@ -257,7 +276,8 @@ impl Gateway {
             return Err(invalid("expected TDS LOGIN7 packet after TLS negotiation"));
         }
         let (username, database) = parse_login7_identity(&login)?;
-        let Some((_tenant, expected_database)) = self.users.get(&username.to_ascii_lowercase())
+        let Some((tenant_id, expected_database, workload_identity_required, allowed_operations)) =
+            self.users.get(&username.to_ascii_lowercase())
         else {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -269,6 +289,27 @@ impl Gateway {
                 io::ErrorKind::PermissionDenied,
                 "LOGIN7 requested a database outside its tenant assignment",
             ));
+        }
+        let workload_token = parse_login7_workload_identity(&login)?;
+        if *workload_identity_required && workload_token.is_none() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "this SQL Server tenant requires a Proxima workload identity assertion",
+            ));
+        }
+        if let Some(token) = workload_token.as_deref() {
+            crate::workload_identity::verify_for_provider("sqlserver", tenant_id, Some(token))
+                .await
+                .map_err(|error| {
+                    io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        format!("workload identity verification failed: {error}"),
+                    )
+                })?;
+        }
+        let mut upstream_login = login.clone();
+        if workload_token.is_some() {
+            strip_login7_workload_identity(&mut upstream_login)?;
         }
         let mut upstream = tokio::time::timeout(
             std::time::Duration::from_secs(UPSTREAM_CONNECT_TIMEOUT_SECS),
@@ -316,12 +357,49 @@ impl Gateway {
         })?
         .map_err(invalid)?;
         upstream_tls_mode.mark_established();
-        write_tds_message(&mut upstream_tls, TDS_LOGIN7, &login).await?;
+        write_tds_message(&mut upstream_tls, TDS_LOGIN7, &upstream_login).await?;
         // LOGIN7 is forwarded only after the tenant principal and requested database
-        // have been checked. SQL Server authenticates the password and enforces the
-        // tenant login's database permissions. All subsequent TDS packets stay TLS.
-        tokio::io::copy_bidirectional(&mut client_tls, &mut upstream_tls).await?;
-        Ok(())
+        // have been checked. With a custom operation allow-list, inspect every TDS
+        // SQL batch before forwarding it. RPC/stored-procedure requests are denied
+        // because their effective operation cannot be safely inferred here.
+        if allowed_operations.is_empty() {
+            tokio::io::copy_bidirectional(&mut client_tls, &mut upstream_tls).await?;
+            return Ok(());
+        }
+        loop {
+            let (packet_type, payload) =
+                match read_tds_message(&mut client_tls, 4 * 1024 * 1024).await {
+                    Ok(message) => message,
+                    Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
+                    Err(error) => return Err(error),
+                };
+            if packet_type != TDS_SQL_BATCH {
+                let reason = if packet_type == TDS_RPC {
+                    "RPC/stored procedure calls are denied when custom operation policy is active"
+                } else {
+                    "unsupported TDS request type under custom operation policy"
+                };
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, reason));
+            }
+            let sql = decode_tds_sql_batch(&payload)?;
+            let operation = crate::operation_policy::classify_sql(&sql)?;
+            if !allowed_operations
+                .iter()
+                .any(|value| value == operation.as_str())
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!(
+                        "{} operation denied by signed Proxima policy",
+                        operation.as_str()
+                    ),
+                ));
+            }
+            write_tds_message(&mut upstream_tls, packet_type, &payload).await?;
+            let (response_type, response) =
+                read_tds_message(&mut upstream_tls, 16 * 1024 * 1024).await?;
+            write_tds_message(&mut client_tls, response_type, &response).await?;
+        }
     }
 }
 
@@ -537,6 +615,26 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for TdsTlsIo<S> {
     }
 }
 
+fn decode_tds_sql_batch(payload: &[u8]) -> io::Result<String> {
+    if payload.len() < 4 {
+        return Err(invalid("truncated TDS SQL batch"));
+    }
+    let headers_len = u32::from_le_bytes(payload[..4].try_into().map_err(invalid)?) as usize;
+    if headers_len < 4 || headers_len > payload.len() {
+        return Err(invalid("invalid TDS ALL_HEADERS length"));
+    }
+    let sql_start = headers_len;
+    let sql_bytes = &payload[sql_start..];
+    if sql_bytes.is_empty() || sql_bytes.len() % 2 != 0 {
+        return Err(invalid("TDS SQL batch must contain UTF-16LE SQL text"));
+    }
+    let units = sql_bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect::<Vec<_>>();
+    String::from_utf16(&units).map_err(|_| invalid("TDS SQL batch contains invalid UTF-16LE"))
+}
+
 async fn read_tds_message<R: AsyncRead + Unpin>(
     r: &mut R,
     max: usize,
@@ -634,6 +732,58 @@ fn build_prelogin(encryption: u8) -> Vec<u8> {
     p.extend_from_slice(&mars);
     p
 }
+const PROXIMA_LOGIN7_OIDC_PREFIX: &[u8] = b"PROXIMA-OIDC:";
+
+/// Proxima's private LOGIN7 extension carries a short-lived OIDC token inside
+/// the already TLS-protected LOGIN7 packet. It is removed before forwarding.
+fn parse_login7_workload_identity(p: &[u8]) -> io::Result<Option<String>> {
+    if p.len() < 94 {
+        return Err(invalid("truncated TDS LOGIN7 payload"));
+    }
+    let len = u16::from_le_bytes([p[56], p[57]]) as usize;
+    let offset = u16::from_le_bytes([p[58], p[59]]) as usize;
+    if len == 0 {
+        return Ok(None);
+    }
+    let end = offset
+        .checked_add(len)
+        .filter(|end| *end <= p.len())
+        .ok_or_else(|| invalid("LOGIN7 workload identity extension is outside packet"))?;
+    let extension = &p[offset..end];
+    let Some(token) = extension.strip_prefix(PROXIMA_LOGIN7_OIDC_PREFIX) else {
+        return Ok(None);
+    };
+    if token.is_empty() || token.len() > 32 * 1024 || !token.is_ascii() {
+        return Err(invalid(
+            "LOGIN7 workload identity token is invalid or too large",
+        ));
+    }
+    let token = std::str::from_utf8(token).map_err(invalid)?.to_owned();
+    Ok(Some(token))
+}
+
+fn strip_login7_workload_identity(p: &mut Vec<u8>) -> io::Result<()> {
+    if p.len() < 94 {
+        return Err(invalid("truncated TDS LOGIN7 payload"));
+    }
+    let len = u16::from_le_bytes([p[56], p[57]]) as usize;
+    let offset = u16::from_le_bytes([p[58], p[59]]) as usize;
+    if len == 0 {
+        return Ok(());
+    }
+    let end = offset
+        .checked_add(len)
+        .filter(|end| *end <= p.len())
+        .ok_or_else(|| invalid("LOGIN7 workload identity extension is outside packet"))?;
+    if end == p.len() {
+        p.truncate(offset);
+        let total = u32::try_from(p.len()).map_err(invalid)?;
+        p[..4].copy_from_slice(&total.to_le_bytes());
+    }
+    p[56..60].fill(0);
+    Ok(())
+}
+
 fn parse_login7_identity(p: &[u8]) -> io::Result<(String, String)> {
     if p.len() < 94 {
         return Err(invalid("truncated TDS LOGIN7 payload"));
@@ -711,6 +861,31 @@ mod tests {
         assert_eq!(prelogin_encryption(&p).unwrap(), 1);
     }
     #[test]
+    fn login7_oidc_extension_is_parsed_and_removed_before_upstream() {
+        let token = "eyJhbGciOiJSUzI1NiJ9.payload.signature";
+        let extension = [PROXIMA_LOGIN7_OIDC_PREFIX, token.as_bytes()].concat();
+        let mut login = vec![0u8; 94];
+        let offset = login.len();
+        login.extend_from_slice(&extension);
+        let total_length = login.len() as u32;
+        login[0..4].copy_from_slice(&total_length.to_le_bytes());
+        login[56..58].copy_from_slice(&(extension.len() as u16).to_le_bytes());
+        login[58..60].copy_from_slice(&(offset as u16).to_le_bytes());
+
+        assert_eq!(
+            parse_login7_workload_identity(&login).unwrap().as_deref(),
+            Some(token)
+        );
+        strip_login7_workload_identity(&mut login).unwrap();
+        assert_eq!(u16::from_le_bytes([login[56], login[57]]), 0);
+        assert_eq!(u16::from_le_bytes([login[58], login[59]]), 0);
+        assert_eq!(
+            u32::from_le_bytes(login[0..4].try_into().unwrap()) as usize,
+            login.len()
+        );
+    }
+
+    #[test]
     fn login7_identity_is_read_from_utf16_fields() {
         let u = "agata_acme_app".encode_utf16().collect::<Vec<_>>();
         let mut p = vec![0u8; 94 + u.len() * 2];
@@ -732,12 +907,28 @@ mod tests {
         assert_eq!(db, "AGATA_ACME");
     }
     #[test]
+    fn decodes_sql_batch_after_tds_all_headers() {
+        let sql: Vec<u8> = "SELECT 1"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let mut payload = 4u32.to_le_bytes().to_vec();
+        payload.extend(sql);
+        assert_eq!(decode_tds_sql_batch(&payload).unwrap(), "SELECT 1");
+        let mut malformed = 3u32.to_le_bytes().to_vec();
+        malformed.extend([0, 0]);
+        assert!(decode_tds_sql_batch(&malformed).is_err());
+    }
+
+    #[test]
     fn sqlserver_registry_accepts_more_than_ten_thousand_tenants() {
         let tenants = (0..10_001)
             .map(|index| TdsTenantBinding {
                 tenant_id: format!("tenant-{index}"),
                 username: format!("agata_tenant_{index}"),
                 database: format!("AGATA_{index}"),
+                workload_identity_required: false,
+                allowed_operations: vec![],
             })
             .collect();
         let config = SqlServerTdsConfig {
@@ -773,6 +964,8 @@ mod tests {
                 tenant_id: "a".into(),
                 username: "agata_a".into(),
                 database: "AGATA_A".into(),
+                workload_identity_required: false,
+                allowed_operations: vec![],
             }],
         };
         assert!(c.validate().is_ok());

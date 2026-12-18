@@ -262,15 +262,25 @@ impl SearchClusterClient {
         Ok(())
     }
 
-    fn role_body(&self, tenant_id: &str) -> Result<Value, SearchError> {
+    fn role_body(
+        &self,
+        tenant_id: &str,
+        allowed_operations: &[String],
+    ) -> Result<Value, SearchError> {
         match self.provider {
             SearchProvider::Elasticsearch => {
-                crate::elasticsearch_tenant::elasticsearch_role_descriptor(tenant_id)
-                    .ok_or(SearchError::InvalidTenant)
+                crate::elasticsearch_tenant::elasticsearch_role_descriptor_with_operations(
+                    tenant_id,
+                    allowed_operations,
+                )
+                .ok_or(SearchError::InvalidTenant)
             }
             SearchProvider::OpenSearch => {
-                crate::opensearch_tenant::opensearch_role_descriptor(tenant_id)
-                    .ok_or(SearchError::InvalidTenant)
+                crate::opensearch_tenant::opensearch_role_descriptor_with_operations(
+                    tenant_id,
+                    allowed_operations,
+                )
+                .ok_or(SearchError::InvalidTenant)
             }
         }
     }
@@ -297,6 +307,15 @@ impl SearchClusterClient {
         &self,
         tenant_id: &str,
         supplied_password: &str,
+    ) -> Result<TenantSearchCredential, SearchError> {
+        self.provision_tenant_with_password_and_operations(tenant_id, supplied_password, &[])
+            .await
+    }
+    pub async fn provision_tenant_with_password_and_operations(
+        &self,
+        tenant_id: &str,
+        supplied_password: &str,
+        allowed_operations: &[String],
     ) -> Result<TenantSearchCredential, SearchError> {
         self.health_check().await?;
 
@@ -326,10 +345,35 @@ impl SearchClusterClient {
 
         let role_path = self.resource_path("role", &role_name)?;
         let user_path = self.resource_path("user", &username)?;
-        let role_body = self.role_body(tenant_id)?;
+        let role_body = self.role_body(tenant_id, allowed_operations)?;
 
         self.request(Method::PUT, &role_path, Some(&role_body), false)
             .await?;
+        let installed_role = self.request(Method::GET, &role_path, None, false).await?;
+        let installed_role = installed_role.get(&role_name).unwrap_or(&installed_role);
+        let permissions_match = match self.provider {
+            SearchProvider::Elasticsearch => {
+                installed_role.pointer("/indices/0/privileges")
+                    == role_body.pointer("/indices/0/privileges")
+                    && installed_role
+                        .get("cluster")
+                        .is_some_and(|v| v == &role_body["cluster"])
+                    && installed_role.pointer("/indices/0/query")
+                        == role_body.pointer("/indices/0/query")
+            }
+            SearchProvider::OpenSearch => {
+                installed_role.pointer("/index_permissions/0/allowed_actions")
+                    == role_body.pointer("/index_permissions/0/allowed_actions")
+                    && installed_role
+                        .get("cluster_permissions")
+                        .is_some_and(|v| v == &role_body["cluster_permissions"])
+                    && installed_role.pointer("/index_permissions/0/dls")
+                        == role_body.pointer("/index_permissions/0/dls")
+            }
+        };
+        if !permissions_match {
+            return Err(SearchError::IdentityVerificationFailed);
+        }
 
         let user_body = match self.provider {
             SearchProvider::Elasticsearch => json!({

@@ -21,14 +21,18 @@ Use a dedicated persistent volume for the SQLite root. On Unix, tenant directori
 ```rust
 use proxima_engine::sqlite_tenant::SqliteTenantDatabase;
 
-let db = SqliteTenantDatabase::open("/var/lib/proxima/sqlite", "tenant-a")?;
-db.connection().execute(
-    "CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)",
-    [],
+let db = SqliteTenantDatabase::open_with_operations(
+    "/var/lib/proxima/sqlite",
+    "tenant-a",
+    &["read".into(), "write".into()],
 )?;
+db.query("SELECT id, payload FROM records", [], |row| {
+    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+})?;
+db.execute("INSERT INTO records(payload) VALUES (?1)", [&payload])?;
 ```
 
-Tenant IDs must come from the trusted authentication and authorization layer. Never accept a database path or tenant ID directly from an untrusted SQL client. Keep each returned connection bound to its original tenant for its entire lifetime.
+Tenant IDs must come from the trusted authentication and authorization layer. Never accept a database path or tenant ID directly from an untrusted SQL client. Keep each returned tenant adapter bound to its original tenant for its entire lifetime.
 
 ## Security boundary and operational requirements
 
@@ -38,7 +42,7 @@ Use separate volumes or OS identities when stronger infrastructure separation is
 
 ## Verification
 
-`cargo test -p proxima-engine sqlite_tenant` exercises physical file separation, invalid/path-traversal tenant IDs, symlink rejection, and Unix file permissions. The complete engine test suite runs these tests in CI.
+`cargo test -p proxima-engine sqlite_tenant` exercises physical file separation, invalid/path-traversal tenant IDs, symlink rejection, Unix file permissions, and independent read/write/delete policy checks. The complete engine test suite runs these tests in CI.
 
 ## Clone, build and verify
 

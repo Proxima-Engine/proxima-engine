@@ -37,7 +37,8 @@ Agata Proxima provides a unified, multi-database security and tenant-isolation l
 | Oracle Database | Native provider | Dedicated schema owner and least-privilege grants |
 | Amazon DynamoDB | AWS-native provider integration | IAM policy using tenant partition-key conditions |
 | Apache Cassandra | Native provider | Keyspace-per-tenant roles and grants |
-| Elasticsearch / OpenSearch | Native provider integration | Tenant index namespaces and provider-native roles |
+| Elasticsearch | Native provider integration | Tenant index namespaces and provider-native roles |
+| OpenSearch | Native provider integration | OpenSearch Security roles and tenant index namespaces |
 
 The integrations retain each provider's protocol and authorization model. Use the linked provider guide for its setup, configuration and operations.
 
@@ -135,7 +136,8 @@ The Cloud workspace manages provider discovery, target inventory, encrypted cred
 - [Oracle Database](docs/ORACLE_TENANCY.md) · [Quickstart](docs/QUICKSTART-ORACLE.md)
 - [Amazon DynamoDB](docs/DYNAMODB_TENANCY.md) · [Quickstart](docs/QUICKSTART-DYNAMODB.md)
 - [Apache Cassandra](docs/CASSANDRA_TENANCY.md) · [Quickstart](docs/QUICKSTART-CASSANDRA.md)
-- [Elasticsearch / OpenSearch](docs/ELASTICSEARCH_TENANCY.md) · [Quickstart](docs/QUICKSTART-ELASTICSEARCH.md)
+- [Elasticsearch](docs/ELASTICSEARCH_TENANCY.md) · [Quickstart](docs/QUICKSTART-ELASTICSEARCH.md)
+- [OpenSearch](docs/OPENSEARCH_TENANCY.md) · [Quickstart](docs/QUICKSTART-OPENSEARCH.md)
 
 ## Configuration and deployment
 
@@ -164,7 +166,7 @@ The Engine binds authenticated identity, organization membership, tenant assignm
 
 ## Universal tenant isolation architecture
 
-The [Universal Tenant Isolation Engineering and Operations Reference](docs/UNIVERSAL_TENANT_ISOLATION.md) defines the Cloud/Engine authority boundary, provider-specific enforcement profiles, workload identity, policy compilation, developer integrations, security verification and evidence lifecycle. The [AP-TIS v1.0 technical specification](docs/standard/AGATA-TENANT-ISOLATION-STANDARD-v1.md) defines the normative provider-scoped requirements.
+The [Universal Tenant Isolation Engineering and Operations Reference](docs/UNIVERSAL_TENANT_ISOLATION.md) defines the Cloud/Engine authority boundary, provider-specific enforcement profiles, workload identity, policy compilation, developer integrations, security verification and evidence lifecycle. The [AP-TIS v1.0 technical specification](docs/standard/AGATA-TENANT-ISOLATION-STANDARD-v1.md) defines the normative provider-scoped requirements. The [Custom Operation Enforcement](docs/policies/CUSTOM-OPERATION-ENFORCEMENT.md) guide defines the provider-aware read, write and delete allow-list contract, while [Signed Policy Deployment](docs/policies/SIGNED-POLICY-DEPLOYMENT.md) documents Engine validation and acknowledgement.
 
 ## License
 
