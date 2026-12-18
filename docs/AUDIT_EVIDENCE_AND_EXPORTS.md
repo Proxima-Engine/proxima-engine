@@ -1,38 +1,85 @@
 # Audit evidence and external exports
 
-This guide separates the Engine's local security evidence from hosted audit-log exports. They are related, but they are not the same pipeline. Hosted audit export configuration and administration are outside this public Engine repository.
+Proxima Engine records signed runtime evidence locally. Agata Proxima Cloud collects platform audit events and delivers configured exports to external observability and storage destinations.
 
-## Architecture
+## Evidence and export architecture
 
 ```mermaid
 flowchart LR
-  App[Application / PostgreSQL client] --> Engine[Proxima Engine]
-  Engine --> DB[(PostgreSQL roles + RLS)]
-  Engine --> Ledger[Signed local attestation evidence]
-  Ledger -. optional evidence delivery .-> Cloud[Agata Proxima Cloud]
-  Cloud --> Audit[Persisted control-plane audit events]
-  Audit --> DD[Datadog Logs]
-  Audit --> SP[Splunk HEC]
-  Audit --> S3[Amazon S3]
+  App[Application traffic] --> Engine[Proxima Engine]
+  Engine --> DB[(Database provider)]
+  Engine --> Ledger[Signed local evidence ledger]
+  Ledger --> Verify[Local evidence verifier]
+  Ledger --> Ingest[Authenticated evidence ingestion]
+  Cloud[Agata Proxima Cloud audit events] --> Export[Audit export delivery]
+  Ingest --> Cloud
+  Export --> Datadog[Datadog Logs]
+  Export --> Splunk[Splunk HEC]
+  Export --> S3[Amazon S3]
 ```
 
-- **Engine evidence:** the Engine can maintain a signed, hash-linked local attestation ledger and provide a verifier. Configure and verify it using [Verification and CLI](VERIFICATION.md).
-- **Hosted audit exports:** Datadog, Splunk HEC, and Amazon S3 exports operate on persisted control-plane audit events. They are a hosted Cloud capability, not a direct Engine-to-provider export feature.
-- **Boundary:** optional Engine evidence delivery to a compatible control plane does not mean that the Engine itself exports its local ledger to those providers, and it does not make the hosted control plane part of a self-managed Engine installation.
+## Engine evidence ledger
 
-## Related guides
+The Engine maintains a local, signed and hash-linked attestation ledger. Evidence records capture the runtime identity, configuration revision, provider context, measurements and verification result associated with an Engine observation.
 
-- [Architecture and trust boundaries](ARCHITECTURE.md)
-- [Node identity and enrollment](NODE_ENROLLMENT.md)
-- [Verification and CLI tools](VERIFICATION.md)
-- [Security model and limitations](SECURITY.md)
-- [Hosted control-plane boundary](CLOUD_CONTROL_PLANE.md)
+The ledger supports:
 
-## Operational checks
+- Versioned evidence records.
+- SHA-256 hash-chain integrity.
+- Ed25519 signatures for protocol v2.
+- Historical HMAC-SHA256 verification for protocol v1 records.
+- Local verification using the Engine verifier.
+- JSON evidence export for retention and review.
 
-1. Verify the Engine's local ledger with the documented verifier and the matching signing configuration.
-2. If using hosted Cloud, separately verify that the control plane has persisted the relevant audit event.
-3. For a configured external destination, check the destination's delivery history and confirm receipt in the provider. A configured destination or green CI run alone does not prove external delivery.
-4. Never copy signing keys, database credentials, provider tokens, or customer audit records into public issues or documentation.
+The Engine signing private key remains on the customer host. The corresponding public key is registered for signature verification.
 
-This page documents the current integration boundary; it does not claim that external audit exports run inside the public Engine.
+## Evidence workflow
+
+1. Configure the Engine attestation signing identity and protected ledger path.
+2. Start the Engine with its enrolled node identity.
+3. Allow the runtime to produce evidence records for the active configuration and provider state.
+4. Run the local verifier against the ledger and signing identity.
+5. Export the verified evidence as JSON for the required retention system.
+6. When Cloud ingestion is configured, send the signed evidence through the authenticated ingestion endpoint.
+7. Review the node identity, evidence timestamp, signature result and ledger integrity in the Attest workspace.
+
+## Hosted audit exports
+
+Cloud audit exports deliver persisted organization audit events to:
+
+| Destination | Delivery format |
+|---|---|
+| Datadog Logs | Datadog Logs intake |
+| Splunk | HTTP Event Collector (HEC) |
+| Amazon S3 | Object delivery to the configured bucket |
+
+The Cloud export workflow provides destination configuration, delivery history, retry state and manual retry for failed deliveries. Destination setup includes endpoint or bucket details, authentication material, event selection and delivery status.
+
+## Operational workflow
+
+1. Configure the external destination in the Cloud Audit Exports workspace.
+2. Validate the destination credentials and connection.
+3. Select the audit event categories to export.
+4. Enable delivery and inspect the first delivery record.
+5. Confirm receipt in the destination service.
+6. Monitor delivery history and retry transient failures.
+7. Retain Engine evidence and Cloud audit exports under the organization's retention policy.
+
+## Verification commands
+
+From the Engine repository root:
+
+```bash
+cargo test -p proxima-engine attestation
+cargo test -p proxima-engine isolation_assurance
+```
+
+Use the documented local verifier to validate the ledger signature and hash chain. Preserve the Engine commit, node identity, evidence digest and verification result with each exported record.
+
+## Related documentation
+
+- [Engine architecture](ARCHITECTURE.md)
+- [Node enrollment](NODE_ENROLLMENT.md)
+- [Verification and CLI](VERIFICATION.md)
+- [Security architecture](SECURITY.md)
+- [Cloud-to-Engine runtime lifecycle](CLOUD_ENGINE_RUNTIME_LIFECYCLE.md)
