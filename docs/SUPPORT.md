@@ -23,7 +23,7 @@ Include:
 
 ## Support, hosted account, and billing
 
-For technical support, hosted account, organization, node-management, plan, and billing questions, email **[support@agataproxima.com](mailto:support@agataproxima.com)** or visit the official [Agata Proxima website](https://agataproxima.com).
+For technical support, hosted account, organization, node-management, plan, and billing questions, email **[support@agataproxima.com](mailto:support@agataproxima.com)**.
 
 The hosted product is separate from the public Engine issue tracker.
 

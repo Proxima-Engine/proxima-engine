@@ -145,7 +145,7 @@ The recorded [PgBouncer transaction-pooling evidence](../evidence/pgbouncer-tran
 
 For PostgreSQL database traffic, the Engine speaks the PostgreSQL wire protocol. Keep your application's existing PostgreSQL driver and point it at the Engine endpoint; no separate Proxima database-driver SDK is required.
 
-This is distinct from the Agata Proxima Cloud management API client. The Cloud integration starter kit includes a server-side JavaScript HTTP client for organization-scoped control-plane requests. It is bundled source code, not a published npm SDK. See the [JavaScript client guide](https://agataproxima.com/developers/sdks) and [integration starter kit](https://agataproxima.com/developers/downloads).
+This is distinct from any hosted management API. Cloud management clients, account workflows and their private documentation are maintained separately and are not part of this public Engine integration guide. No hosted management SDK is required for database traffic through the Engine.
 
 ## Integration checklist
 

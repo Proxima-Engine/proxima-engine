@@ -31,6 +31,5 @@ Review the exact commands and observed results in [Tenant isolation](TENANT_ISOL
 
 ## Project resources
 
-- Website: https://agataproxima.com
 - Engine: https://github.com/Proxima-Engine/proxima-engine
 - [Discord community](https://discord.gg/xsYSuDMzg)

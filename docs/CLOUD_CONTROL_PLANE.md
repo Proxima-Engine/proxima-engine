@@ -43,12 +43,9 @@ Each provider has its own runtime and tenant-isolation model. A policy or verifi
 
 Engine remains the enforcement authority for the customer data path. Cloud manages intent and lifecycle; it does not replace the Engine's tenant checks.
 
-## Operator and developer references
+## Documentation boundary
 
-- [Agata Proxima public documentation](https://agataproxima.com/docs)
-- [Database integration catalogue](https://agataproxima.com/docs/database-integrations)
-- [Developer API reference](https://agataproxima.com/developers/api-reference)
-- [SDK and CLI downloads](https://agataproxima.com/developers/downloads)
+Hosted Cloud account, API, billing and operational documentation is maintained separately in the private Cloud repository and is intentionally not linked from this public Engine repository. This page documents only the Engine-side integration boundary and the runtime contract required by an enrolled node.
 - [Cloud-to-Engine runtime lifecycle](CLOUD_ENGINE_RUNTIME_LIFECYCLE.md)
 - [Provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
 - [Node enrollment](NODE_ENROLLMENT.md)

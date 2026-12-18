@@ -105,78 +105,12 @@ If authentication fails, compare the client principal and tenant mapping with th
 - Use the linked complete provider guide for deployment-specific settings and operational procedures.
 
 
-## Use the shared Agata Proxima SDK and CLI
+## Scope boundary
 
-The SDK and `agata` CLI are shared across all thirteen database providers. You do not install a separate SDK or CLI for redis. Download the integration starter kit from the public developer downloads page and extract it.
+This quickstart covers the open-source Engine runtime and provider-side tenant isolation. Hosted Cloud organization management, API credentials, billing and Cloud SDK/CLI workflows are separate services; they are not required for direct Engine operation and their private documentation is not linked from this repository.
 
-Linux/macOS:
+## Further reading
 
-```bash
-curl -fL https://agataproxima.com/downloads/agata-proxima-integration-starter-kit.zip -o agata-proxima-integration-starter-kit.zip
-unzip agata-proxima-integration-starter-kit.zip -d agata-proxima-integration-starter-kit
-cd agata-proxima-integration-starter-kit
-npm ci
-npm run check
-npm link
-agata --help
-```
-
-Windows PowerShell:
-
-```powershell
-Invoke-WebRequest "https://agataproxima.com/downloads/agata-proxima-integration-starter-kit.zip" -OutFile ".\agata-proxima-integration-starter-kit.zip"
-Expand-Archive ".\agata-proxima-integration-starter-kit.zip" -DestinationPath ".\agata-proxima-integration-starter-kit" -Force
-Set-Location ".\agata-proxima-integration-starter-kit"
-npm ci
-npm run check
-npm link
-agata --help
-```
-
-Set the Cloud API origin and organization-scoped API key in the trusted backend environment or secret manager. Do not put the key in a browser bundle, source control, command-line argument or application log.
-
-```bash
-export AGATA_API_BASE_URL=https://api.agataproxima.com
-export AGATA_API_KEY=aga_your_organization_key
-agata health
-agata whoami
-agata databases providers
-agata databases targets
-agata nodes list
-agata deployments list
-agata verification list
-```
-
-For PowerShell, use `$env:AGATA_API_BASE_URL` and `$env:AGATA_API_KEY` instead of Bash `export`. Create a provider target using a reviewed private `target.json`, then use `agata databases targets create target.json`. Assign the target with `agata databases targets assign TARGET_ID NODE_ID`, create a tenant binding with `agata databases bindings create binding.json`, and inspect the resulting deployment and verification records. The full provider guide defines the exact target and runtime configuration fields for this database.
-
-The same JavaScript SDK can be used from a trusted Node.js service:
-
-```js
-import { AgataClient, createProviderRuntimeConfig } from "./node/agata-client.mjs";
-
-const agata = new AgataClient();
-const [health, providers, targets] = await Promise.all([
-  agata.health(),
-  agata.listDatabaseProviders(),
-  agata.listDatabaseTargets(),
-]);
-
-const runtimeConfig = createProviderRuntimeConfig("redis", {
-  host: "replace-with-your-provider-host",
-});
-console.log({ health, providers, targets, runtimeConfig });
-```
-
-Replace the host and add any provider-specific fields required by the complete guide (for example a DynamoDB table ARN, Cassandra datacenter, Elasticsearch distribution, or local SQLite storage settings). The SDK prepares the provider runtime configuration; the Engine and provider-side checks remain responsible for applying and verifying it.
-
-## End-to-end Cloud workflow
-
-1. Register the existing database as a target under **Dashboard → Databases** or with the shared SDK/CLI.
-2. Enroll the customer-hosted Proxima Engine node and confirm its heartbeat.
-3. Assign the database target to a node that advertises the matching provider runtime.
-4. Create one tenant/database binding for each tenant and retain the one-time application credentials in your secret manager.
-5. Deploy the desired configuration and wait for the Engine's applied revision and provider evidence.
-6. Connect the application using its existing native database driver or client and the tenant-specific connection identity.
-7. Run the positive and cross-tenant negative checks in this quickstart before routing production traffic.
-
-Useful links: [Shared SDK and CLI downloads](https://agataproxima.com/developers/downloads) · [Cloud API reference](https://agataproxima.com/developers/api-reference) · [Engine provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md).
+- [Engine provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
+- [Tenant isolation security model](TENANT_ISOLATION_SECURITY_MODEL.md)
+- [Verification and test guide](VERIFICATION.md)

@@ -148,4 +148,4 @@ See [Verification and test guide](VERIFICATION.md) for the wider test workflow. 
 ---
 
 **Agata Proxima · Proxima Engine**  
-[Website](https://agataproxima.com) · [Repository](https://github.com/Proxima-Engine/proxima-engine) · [Demonstration video](https://github.com/user-attachments/assets/bca488eb-829c-4672-bbe9-b25878e5401c)
+[Repository](https://github.com/Proxima-Engine/proxima-engine) · [Demonstration video](https://github.com/user-attachments/assets/bca488eb-829c-4672-bbe9-b25878e5401c)

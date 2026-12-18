@@ -10,8 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Proxima-Engine/proxima-engine">Source code</a> ·
-  <a href="https://agataproxima.com">Agata Proxima platform</a> ·
-  <a href="https://agataproxima.com/developers/downloads">SDK and CLI downloads</a>
+  <a href="docs/README.md">Engine documentation</a>
 </p>
 
 Proxima Engine connects applications to existing database services and enforces provider-aware tenant identity and isolation. It does not replace your database or require you to rewrite your existing application driver. The public Engine repository contains the customer-side data plane; the Agata Proxima management workspace is accessed separately through the platform website.
@@ -151,10 +150,9 @@ The Cloud workspace manages provider discovery, target inventory, encrypted cred
 
 ## CLI and application integrations
 
-The Engine repository includes a local operator CLI for node bootstrap and diagnostics. For application-to-Engine connectivity, use your database's existing driver. For Agata Proxima Cloud management, download the shared server-side JavaScript SDK and CLI from the [public developer downloads page](https://agataproxima.com/developers/downloads).
+The Engine repository includes a local operator CLI for node bootstrap and diagnostics. For application-to-Engine connectivity, use your database's existing driver. Hosted Cloud management services are separate and are not documented or linked from this public Engine repository.
 
 - [Engine CLI](docs/CLI.md)
-- [Cloud API client and CLI](https://agataproxima.com/developers/downloads)
 - [Integration examples](docs/INTEGRATIONS.md)
 - [Database reference](docs/README.md)
 - [Provider runtime and acceptance reference](docs/PROVIDER_RUNTIME_REFERENCE.md)
