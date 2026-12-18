@@ -1,5 +1,5 @@
 //! Elasticsearch native-role policy helpers. These helpers do not connect to
-//! clusters, provision credentials, or implement an Elasticsearch/OpenSearch proxy.
+//! clusters, provision credentials, or implement an Elasticsearch wire-protocol proxy.
 use serde_json::{json, Value};
 
 pub fn valid_tenant_id(value: &str) -> bool {
