@@ -1,0 +1,70 @@
+# Proxima Engine
+
+> Public documentation index for the open-source Proxima Engine repository. This repository documents the customer-controlled data-plane runtime and its provider-specific database security integrations. Hosted Cloud administration, billing, private control-plane APIs and private Cloud documentation are separate and are intentionally not linked here.
+
+## Canonical entry points
+
+- [Repository README](README.md): product scope, architecture summary, installation entry points and project conventions.
+- [Documentation index](docs/README.md): complete documentation navigation.
+- [Architecture](docs/ARCHITECTURE.md): Engine runtime components, provider adapters and trust boundaries.
+- [Provider runtime reference](docs/PROVIDER_RUNTIME_REFERENCE.md): provider capability and runtime integration reference.
+- [Tenant isolation security model](docs/TENANT_ISOLATION_SECURITY_MODEL.md): tenant identity, binding, authorization and enforcement invariants.
+- [Verification guide](docs/VERIFICATION.md): local verification, test coverage and evidence interpretation.
+- [Security guide](docs/SECURITY.md): security boundaries, deployment safeguards and operational controls.
+- [Scaling guide](docs/SCALING.md): runtime scaling and capacity considerations.
+- [Local release and scale acceptance](docs/LOCAL-RELEASE-AND-SCALE-ACCEPTANCE.md): release verification and acceptance procedures.
+
+## Database provider documentation
+
+The repository maintains thirteen distinct provider profiles. Elasticsearch and OpenSearch are separate providers with separate runtime and authorization documentation.
+
+- [PostgreSQL](docs/POSTGRESQL.md)
+- [MySQL](docs/MYSQL.md)
+- [MariaDB](docs/MARIADB.md)
+- [CockroachDB](docs/COCKROACHDB_COMPATIBILITY.md)
+- [MongoDB](docs/MONGODB_TENANT_ISOLATION.md)
+- [Redis](docs/REDIS_TENANT_GATEWAY.md)
+- [Microsoft SQL Server](docs/SQLSERVER_NATIVE_TENANCY.md)
+- [SQLite](docs/SQLITE_TENANCY.md)
+- [Oracle Database](docs/ORACLE_TENANCY.md)
+- [Amazon DynamoDB](docs/DYNAMODB_TENANCY.md)
+- [Apache Cassandra](docs/CASSANDRA_TENANCY.md)
+- [Elasticsearch](docs/ELASTICSEARCH_TENANCY.md)
+- [OpenSearch](docs/OPENSEARCH_TENANCY.md)
+
+## Installation and provider quickstarts
+
+- [General quickstart](docs/QUICKSTART.md)
+- [Cassandra quickstart](docs/QUICKSTART-CASSANDRA.md)
+- [CockroachDB quickstart](docs/QUICKSTART-COCKROACHDB.md)
+- [DynamoDB quickstart](docs/QUICKSTART-DYNAMODB.md)
+- [Elasticsearch quickstart](docs/QUICKSTART-ELASTICSEARCH.md)
+- [MariaDB quickstart](docs/QUICKSTART-MARIADB.md)
+- [MongoDB quickstart](docs/QUICKSTART-MONGODB.md)
+- [MySQL quickstart](docs/QUICKSTART-MYSQL.md)
+- [OpenSearch quickstart](docs/QUICKSTART-OPENSEARCH.md)
+- [Oracle quickstart](docs/QUICKSTART-ORACLE.md)
+- [Redis quickstart](docs/QUICKSTART-REDIS.md)
+- [SQLite quickstart](docs/QUICKSTART-SQLITE.md)
+- [SQL Server quickstart](docs/QUICKSTART-SQLSERVER.md)
+
+## Security, policy and identity
+
+- [Custom operation enforcement](docs/policies/CUSTOM-OPERATION-ENFORCEMENT.md): provider-aware operation policy and runtime enforcement.
+- [Signed policy deployment](docs/policies/SIGNED-POLICY-DEPLOYMENT.md): policy signature validation, assignment binding and runtime acknowledgement.
+- [Workload identity](docs/WORKLOAD_IDENTITY.md): workload identity concepts and Engine-side integration boundaries.
+- [Secret manager integration](docs/SECRET-MANAGER-INTEGRATION.md): supported secret-manager adapters, resolution scope and provider-specific runtime coverage.
+- [Tenant credential revocation](docs/TENANT_CREDENTIAL_REVOCATION.md): revocation propagation and provider-specific session behavior.
+- [Audit evidence and external exports](docs/AUDIT_EVIDENCE_AND_EXPORTS.md): Engine-local signed evidence versus hosted audit export responsibilities.
+- [Node enrollment](docs/NODE_ENROLLMENT.md): Engine identity enrollment and bootstrap contract.
+- [Cloud control-plane boundary](docs/CLOUD_CONTROL_PLANE.md): Engine-side runtime responsibilities and the boundary with hosted management services.
+
+## Repository scope
+
+The Engine repository contains the customer-controlled runtime, database protocol gateways and adapters, provider-specific tenant isolation, policy verification and enforcement, node identity, workload identity integration points, and local operational tooling.
+
+It does not distribute hosted Cloud credentials, private signing keys, customer account data, hosted billing functionality or private Cloud administration documentation. A local Engine installation does not grant access to hosted Cloud services.
+
+## Discovery and indexing
+
+GitHub indexes repository files, documentation paths and commit history. This file provides a stable machine-readable navigation map for systems that consume repository-level documentation. It is not a substitute for the canonical documentation pages, and search-engine or AI indexing timing is controlled by the respective indexing services.
