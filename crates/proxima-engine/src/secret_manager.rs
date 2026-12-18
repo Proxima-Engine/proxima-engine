@@ -302,6 +302,47 @@ pub async fn resolve_secret(
 }
 
 
+/// Resolve a credential from one verified workload binding in the authenticated
+/// Cloud configuration. The projected node token is required by the Engine's
+/// workload-identity runtime; manager adapters authenticate with the host's
+/// configured native credential chain or Vault service token.
+pub async fn resolve_for_signed_binding(
+    provider: &str,
+    binding: &Value,
+    node_token: &str,
+) -> Result<Zeroizing<String>, SecretManagerError> {
+    if node_token.trim().is_empty() || node_token.len() > 32 * 1024 {
+        return Err(SecretManagerError::MissingRuntimeCredential);
+    }
+    if binding.get("enabled").and_then(Value::as_bool) != Some(true)
+        || binding.get("verification_status").and_then(Value::as_str) != Some("verified")
+    {
+        return Err(SecretManagerError::MissingRuntimeCredential);
+    }
+    let scoped_provider = binding
+        .get("database_provider_key")
+        .or_else(|| binding.get("runtime_provider"))
+        .and_then(Value::as_str);
+    if scoped_provider.is_some_and(|value| value != provider) {
+        return Err(SecretManagerError::InvalidReference);
+    }
+    let manager = binding
+        .get("secret_manager")
+        .and_then(Value::as_str)
+        .ok_or(SecretManagerError::InvalidReference)?;
+    let reference = binding
+        .get("secret_reference")
+        .and_then(Value::as_str)
+        .ok_or(SecretManagerError::InvalidReference)?;
+    let secret = resolve_secret(manager, reference).await?;
+    let value = String::from_utf8(secret.expose().to_vec())
+        .map_err(|_| SecretManagerError::InvalidProviderResponse)?;
+    if value.is_empty() {
+        return Err(SecretManagerError::InvalidProviderResponse);
+    }
+    Ok(Zeroizing::new(value))
+}
+
 /// Resolve an optional tenant-bound database credential from the signed
 /// workload identity registry. The caller must authenticate the workload
 /// token before invoking this function. Provider scope is enforced when the
