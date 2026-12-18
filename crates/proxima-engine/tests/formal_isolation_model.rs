@@ -1,7 +1,7 @@
 //! Bounded, provider-aware reference model for tenant identity and session authorization.
 //!
 //! This model is intentionally independent of database I/O. It checks the common
-//! security invariants across all twelve supported database families. Provider
+//! security invariants across all thirteen supported database families. Provider
 //! acceptance suites remain responsible for proving each adapter's native behavior.
 
 use std::collections::{HashSet, VecDeque};
@@ -19,11 +19,12 @@ enum Provider {
     Oracle,
     DynamoDb,
     Cassandra,
-    ElasticsearchOpenSearch,
+    Elasticsearch,
+    OpenSearch,
 }
 
 impl Provider {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::PostgreSql,
         Self::MySql,
         Self::MariaDb,
@@ -35,7 +36,8 @@ impl Provider {
         Self::Oracle,
         Self::DynamoDb,
         Self::Cassandra,
-        Self::ElasticsearchOpenSearch,
+        Self::Elasticsearch,
+        Self::OpenSearch,
     ];
 }
 
@@ -332,7 +334,7 @@ fn actions(provider_under_test: Provider) -> Vec<Action> {
 }
 
 #[test]
-fn exhaustively_checks_identity_and_binding_invariants_for_all_twelve_providers() {
+fn exhaustively_checks_identity_and_binding_invariants_for_all_thirteen_providers() {
     for provider in Provider::ALL {
         let mut seen = HashSet::new();
         let mut queue = VecDeque::from([State::initial()]);
