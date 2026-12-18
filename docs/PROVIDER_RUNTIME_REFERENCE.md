@@ -58,6 +58,4 @@ Provider configuration is delivered through the authenticated Cloud assignment. 
 
 - [Engine quickstart](QUICKSTART.md)
 - [Provider setup guides](README.md#provider-guides)
-- [Cloud database API](https://agataproxima.com/developers/api-reference)
-- [Cloud integration starter kit, shared JavaScript SDK and CLI](https://agataproxima.com/developers/downloads)
-- [Agata CLI](https://agataproxima.com/developers/cli)
+The hosted Cloud API, SDK and CLI are separate services and are not documented or linked from this public Engine reference. They are not required for local Engine provider setup.
