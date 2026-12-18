@@ -4,7 +4,7 @@ Plans, checkout, subscriptions, invoices, and upgrades are managed by the hosted
 
 ## Review plans and billing
 
-Open [agataproxima.com](https://agataproxima.com) and use the account workflow to review the plans available to your organization. The live account and checkout screens provide the current price, currency, billing interval, included limits, taxes, renewal date, and overage terms.
+Billing, subscription and checkout are hosted Cloud capabilities and are outside the public Engine distribution. This repository does not provide Cloud account, plan or checkout instructions.
 
 ## Plan families
 
