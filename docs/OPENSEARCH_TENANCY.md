@@ -31,6 +31,10 @@ bash scripts/test-opensearch-tenant-isolation.sh
 
 The acceptance script exercises the OpenSearch Security API against the configured disposable HTTPS cluster. Set `OPENSEARCH_URL`, `OPENSEARCH_ADMIN_USER` and `OPENSEARCH_ADMIN_PASSWORD`. Set `OPENSEARCH_CA_CERT` when the issuing CA is not in the system trust store. `OPENSEARCH_INSECURE_TLS=1` disables certificate verification and is intended only for a disposable local cluster. Do not use a public unauthenticated cluster or production credentials for initial acceptance.
 
+## Engine runtime CA configuration
+
+The Cloud-managed Engine search runtime requires a CA PEM file to verify the upstream HTTPS certificate. Set `PROXIMA_SEARCH_UPSTREAM_CA_PEM` on the Engine node to the CA file path, or set `gateway_runtime_config.upstream_tls_ca_file` in the encrypted database-target runtime configuration. The path must exist and be readable by the Engine service account. The acceptance-script variable `OPENSEARCH_CA_CERT` configures the test script only; it does not configure the Engine runtime. Certificate verification remains enabled.
+
 ## Cloud-managed assignment
 
 1. Register the existing OpenSearch HTTPS endpoint as an OpenSearch database target.

@@ -31,6 +31,10 @@ Required environment variables:
 
 `ELASTICSEARCH_INSECURE_TLS=1` disables certificate verification and is intended only for a disposable local test cluster. Do not use it for production acceptance.
 
+## Engine runtime CA configuration
+
+The Cloud-managed Engine search runtime requires a CA PEM file to verify the upstream HTTPS certificate. Set `PROXIMA_SEARCH_UPSTREAM_CA_PEM` on the Engine node to the CA file path, or set `gateway_runtime_config.upstream_tls_ca_file` in the encrypted database-target runtime configuration. The path must exist and be readable by the Engine service account. The acceptance-script variable `ELASTICSEARCH_CA_CERT` configures the test script only; it does not configure the Engine runtime. Certificate verification remains enabled.
+
 The script creates two test indices, tenant-scoped API keys, a DLS query and an FLS allow-list. It verifies tenant-local access, cross-tenant index denial, DLS filtering, FLS redaction and cluster-privilege denial. It invalidates the generated API keys and deletes the test indices on exit.
 
 ## Cloud assignment

@@ -17,7 +17,8 @@ Proxima Engine includes a supervised runtime path for every database in the Agat
 | Oracle Database | Native Oracle runtime | Dedicated schema owner, account lifecycle and least-privilege grants | [Quickstart](QUICKSTART-ORACLE.md) | `bash scripts/test-oracle-tenant-isolation-ci.sh` |
 | Amazon DynamoDB | AWS SDK IAM runtime | Exact table ARN and tenant partition-key condition using `dynamodb:LeadingKeys` | [Quickstart](QUICKSTART-DYNAMODB.md) | `bash scripts/test-dynamodb-leading-keys-aws.sh` |
 | Apache Cassandra | Native Cassandra runtime | Keyspace-per-tenant roles and restricted grants | [Quickstart](QUICKSTART-CASSANDRA.md) | `bash scripts/test-cassandra-tenant-isolation-ci.sh` |
-| Elasticsearch / OpenSearch | Native search runtime | Tenant index namespace, provider roles and tenant credentials | [Quickstart](QUICKSTART-ELASTICSEARCH.md) | `bash scripts/test-elasticsearch-tenant-isolation.sh` and `bash scripts/test-opensearch-tenant-isolation.sh` |
+| Elasticsearch | Native Elasticsearch Security API runtime | Tenant index namespace, Elasticsearch roles and tenant credentials | [Quickstart](QUICKSTART-ELASTICSEARCH.md) | `bash scripts/test-elasticsearch-tenant-isolation.sh` |
+| OpenSearch | Native OpenSearch Security runtime | Tenant index namespace, OpenSearch Security roles and tenant credentials | [Quickstart](QUICKSTART-OPENSEARCH.md) | `bash scripts/test-opensearch-tenant-isolation.sh` |
 
 ## Cloud-to-Engine lifecycle
 
@@ -49,6 +50,7 @@ Provider configuration is delivered through the authenticated Cloud assignment. 
 
 - Network gateways use their provider-specific listener, identity registry and verified upstream connection.
 - Native providers use the database's schema, role, IAM, keyspace, index or file authorization model.
+- Elasticsearch and OpenSearch require a trusted CA PEM on the Engine node. Set `PROXIMA_SEARCH_UPSTREAM_CA_PEM` to the CA file path, or set `gateway_runtime_config.upstream_tls_ca_file` in the encrypted target runtime configuration. The runtime verifies the upstream HTTPS certificate; it does not offer an insecure TLS mode. The acceptance scripts use `ELASTICSEARCH_CA_CERT` and `OPENSEARCH_CA_CERT` separately.
 - Credential rotation advances the desired revision and is reconciled by the assigned Engine.
 - Revoked bindings are processed by the matching runtime and represented in applied-state evidence.
 
