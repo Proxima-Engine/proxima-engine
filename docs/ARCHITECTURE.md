@@ -21,7 +21,7 @@ flowchart TB
   subgraph Data["Existing database services"]
     P[("PostgreSQL / CockroachDB")]
     M[("MySQL / MariaDB / SQL Server")]
-    DOC[("MongoDB / Redis / Elasticsearch")]
+    DOC[("MongoDB / Redis / Elasticsearch / OpenSearch")]
     NAT[("SQLite / Oracle / DynamoDB / Cassandra")]
   end
   A --> D --> I
