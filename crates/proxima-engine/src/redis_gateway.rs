@@ -643,3 +643,53 @@ mod workload_identity_registry_tests {
         let _ = std::fs::remove_file(path);
     }
 }
+
+#[cfg(test)]
+mod workload_identity_registry_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_oidc_only_principal_without_static_client_password() {
+        let path = std::env::temp_dir().join(format!(
+            "proxima-redis-oidc-registry-{}.json",
+            std::process::id()
+        ));
+        let json = r#"{"users":[{
+            "username":"google_workload",
+            "tenant_id":"tenant-google",
+            "workload_identity":true,
+            "upstream_username":"tenant_google_acl",
+            "upstream_password":"upstream-only-secret"
+        }]}"#;
+        std::fs::write(&path, json).unwrap();
+        let registry = RedisIdentityRegistry::load(&path).unwrap();
+        let principal = registry
+            .workload_identity_principal("google_workload")
+            .unwrap();
+        assert_eq!(principal.tenant_id, "tenant-google");
+        assert!(principal.workload_identity);
+        assert!(registry
+            .authenticate("google_workload", b"not-a-token")
+            .is_none());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_static_password_hash_on_oidc_only_principal() {
+        let path = std::env::temp_dir().join(format!(
+            "proxima-redis-oidc-invalid-{}.json",
+            std::process::id()
+        ));
+        let json = r#"{"users":[{
+            "username":"google_workload",
+            "tenant_id":"tenant-google",
+            "workload_identity":true,
+            "client_password_sha256":"0000000000000000000000000000000000000000000000000000000000000000",
+            "upstream_username":"tenant_google_acl",
+            "upstream_password":"upstream-only-secret"
+        }]}"#;
+        std::fs::write(&path, json).unwrap();
+        assert!(RedisIdentityRegistry::load(&path).is_err());
+        let _ = std::fs::remove_file(path);
+    }
+}
