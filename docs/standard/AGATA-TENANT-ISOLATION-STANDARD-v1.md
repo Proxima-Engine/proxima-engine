@@ -36,7 +36,8 @@ A profile is evaluated against the requirements in this specification and the pr
 - **Oracle Database:** Schema owner, least-privilege grants and optional VPD.
 - **Amazon DynamoDB:** IAM resource scope and tenant LeadingKeys conditions.
 - **Apache Cassandra:** Keyspace, role and permission boundary.
-- **Elasticsearch/OpenSearch:** Index namespace, security role and optional document-level controls.
+- **Elasticsearch:** Index namespace, Elasticsearch security role and optional document-level controls.
+- **OpenSearch:** Index namespace, OpenSearch Security role and optional document-level controls.
 
 ## 4. Evidence outcomes
 
