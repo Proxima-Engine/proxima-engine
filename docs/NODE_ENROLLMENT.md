@@ -29,7 +29,7 @@ For a hosted registered identity, a compatible Agata Proxima control plane issue
 
 ## 1. Obtain enrollment values
 
-Start at [agataproxima.com](https://agataproxima.com) and use the authorized organization workflow to register a node and obtain:
+Use the enrollment process supplied by your organization administrator to register a node and obtain:
 
 - The registered node UUID.
 - The HTTPS enrollment URL ending in `/api/v1/nodes/enroll`.
