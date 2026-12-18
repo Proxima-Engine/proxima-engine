@@ -80,7 +80,7 @@ These are per-process session admission limits, not tenant caps or a shared flee
 
 ## Other database providers
 
-PgBouncer applies only to PostgreSQL. MySQL/MariaDB, MongoDB, Redis, SQL Server, Oracle, Cassandra, CockroachDB, DynamoDB, SQLite and Elasticsearch/OpenSearch require their own provider-aware pool, session, identity and quota controls. The PostgreSQL HAProxy template is at `deploy/haproxy/engine-tcp.cfg`; its deployment contract is documented in `deploy/haproxy/README.md`. Apply the same fleet principles, but size and validate each provider runtime separately. Do not claim one PostgreSQL pool setting governs the universal database platform.
+PgBouncer applies only to PostgreSQL. MySQL/MariaDB, MongoDB, Redis, SQL Server, Oracle, Cassandra, CockroachDB, DynamoDB, SQLite and Elasticsearch and OpenSearch require their own provider-aware pool, session, identity and quota controls. The PostgreSQL HAProxy template is at `deploy/haproxy/engine-tcp.cfg`; its deployment contract is documented in `deploy/haproxy/README.md`. Apply the same fleet principles, but size and validate each provider runtime separately. Do not claim one PostgreSQL pool setting governs the universal database platform.
 
 ## Capacity measurement checklist
 
