@@ -65,6 +65,9 @@ This repository documents and distributes the Engine runtime. It does not contai
 - [Tenant security acceptance](TENANT_SECURITY_ACCEPTANCE.md) — positive, negative and cross-tenant acceptance workflow.
 - [Provider verification commands](VERIFICATION.md) — build, unit, integration and service checks.
 - [Database production verification](DATABASE_PRODUCTION_VERIFICATION.md) — provider prerequisites and evidence handling.
+- [Disposable PostgreSQL integration test](../scripts/test-postgres-integration.sh) — isolated PostgreSQL 17 setup, randomized credentials and destructive-operation guard.
+- [Elasticsearch acceptance script](../scripts/test-elasticsearch-tenant-isolation.sh) — native API-key, DLS, FLS and cluster-privilege checks.
+- [OpenSearch acceptance script](../scripts/test-opensearch-tenant-isolation.sh) — Security-plugin roles, backend mappings, DLS, FLS and cluster-privilege checks.
 - [Local release and scale acceptance](LOCAL-RELEASE-AND-SCALE-ACCEPTANCE.md) — release checks and measured capacity evidence.
 - [Engineering validation case study](ENGINEERING_CASE_STUDY.md) — recorded test conditions and results.
 - [Security demonstration](DEVELOPER_SECURITY_DEMO.md) — reproducible demonstration setup.

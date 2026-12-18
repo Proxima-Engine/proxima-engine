@@ -29,7 +29,7 @@ cargo build --locked --release -p proxima-engine
 bash scripts/test-opensearch-tenant-isolation.sh
 ```
 
-The acceptance script exercises the OpenSearch security API against the configured disposable HTTPS cluster. Supply its required endpoint, administrator credentials and CA settings through the environment variables documented in the script. Keep TLS verification enabled; do not use a public unauthenticated cluster or production credentials for initial acceptance.
+The acceptance script exercises the OpenSearch Security API against the configured disposable HTTPS cluster. Set `OPENSEARCH_URL`, `OPENSEARCH_ADMIN_USER` and `OPENSEARCH_ADMIN_PASSWORD`. Set `OPENSEARCH_CA_CERT` when the issuing CA is not in the system trust store. `OPENSEARCH_INSECURE_TLS=1` disables certificate verification and is intended only for a disposable local cluster. Do not use a public unauthenticated cluster or production credentials for initial acceptance.
 
 ## Cloud-managed assignment
 

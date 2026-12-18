@@ -68,18 +68,21 @@ External credentials and provider versions are deliberately supplied by the oper
 
 ## PostgreSQL integration-test credentials
 
-The disposable PostgreSQL integration test now reads its connection settings from environment variables instead of assuming the development password is identical on every machine.
-
-Set these in WSL before running the Engine integration test. Use the actual credentials of the disposable test database; do not commit them:
+Run the disposable integration harness from the Engine repository:
 
 ```bash
-export PROXIMA_TEST_DATABASE_HOST=127.0.0.1
-export PROXIMA_TEST_DATABASE_PORT=5432
-export PROXIMA_TEST_DATABASE_NAME=proxima_dev
-export PROXIMA_TEST_DATABASE_USER=proxima
-export PROXIMA_TEST_DATABASE_PASSWORD='YOUR_LOCAL_TEST_DATABASE_PASSWORD'
+bash scripts/test-postgres-integration.sh
+```
 
+The script requires Docker, Cargo, OpenSSL and Python 3. It starts a temporary PostgreSQL 17 container bound to loopback on an ephemeral port, generates a random administrator password, exports the exact connection settings consumed by the integration test, explicitly enables destructive setup for that disposable database, runs the test and removes the container on exit.
+
+The test creates or replaces the `proxima_e2e` schema and updates two dedicated tenant test roles. It refuses to run unless `PROXIMA_TEST_DATABASE_ALLOW_DESTRUCTIVE=YES` is set. Do not set that opt-in when pointing the test at a production or shared database.
+
+For an existing disposable PostgreSQL instance, set `PROXIMA_TEST_DATABASE_HOST`, `PROXIMA_TEST_DATABASE_PORT`, `PROXIMA_TEST_DATABASE_USER`, `PROXIMA_TEST_DATABASE_PASSWORD` and `PROXIMA_TEST_DATABASE_NAME`, then set the destructive opt-in and run:
+
+```bash
+export PROXIMA_TEST_DATABASE_ALLOW_DESTRUCTIVE=YES
 cargo test -p proxima-engine --test postgres_integration -- --nocapture
 ```
 
-The test user must be allowed to create/drop the isolated `proxima_e2e` schema and create/alter the two disposable tenant roles. The test still uses separate tenant credentials through the Proxima listener. A password-authentication failure means the test database connection settings do not match the running PostgreSQL service; it is not a tenant-isolation assertion failure.
+A password-authentication failure means the supplied credentials do not match the selected disposable PostgreSQL service; it is not a tenant-isolation assertion failure.

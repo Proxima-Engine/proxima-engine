@@ -29,6 +29,15 @@ trap cleanup EXIT
 chmod 700 "$TMP"
 printf 'user = "%s:%s"\n' "$ELASTICSEARCH_ADMIN_USER" "$ELASTICSEARCH_ADMIN_PASSWORD" > "$NETRC"
 chmod 600 "$NETRC"
+if [[ -n "${ELASTICSEARCH_CA_CERT:-}" ]]; then
+  [[ -f "$ELASTICSEARCH_CA_CERT" ]] || { echo "ELASTICSEARCH_CA_CERT does not exist" >&2; exit 1; }
+  printf 'cacert = "%s"\n' "$ELASTICSEARCH_CA_CERT" >> "$NETRC"
+  export CURL_CA_BUNDLE="$ELASTICSEARCH_CA_CERT"
+fi
+if [[ "${ELASTICSEARCH_INSECURE_TLS:-0}" == "1" ]]; then
+  echo "WARNING: TLS verification is disabled; use only with a disposable local test cluster." >&2
+  printf "insecure\n" >> "$NETRC"
+fi
 
 request() {
   curl --silent --show-error --config "$NETRC" "$@"

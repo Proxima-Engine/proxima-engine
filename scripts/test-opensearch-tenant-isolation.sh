@@ -29,6 +29,14 @@ printf 'user = "%s:%s"\n' "$OPENSEARCH_ADMIN_USER" "$OPENSEARCH_ADMIN_PASSWORD" 
 printf 'user = "%s:%s"\n' "$USER_A" "$PASS_A" > "$A_AUTH"
 printf 'user = "%s:%s"\n' "$USER_B" "$PASS_B" > "$B_AUTH"
 chmod 600 "$ADMIN" "$A_AUTH" "$B_AUTH"
+if [[ -n "${OPENSEARCH_CA_CERT:-}" ]]; then
+  [[ -f "$OPENSEARCH_CA_CERT" ]] || { echo "OPENSEARCH_CA_CERT does not exist" >&2; exit 1; }
+  for config in "$ADMIN" "$A_AUTH" "$B_AUTH"; do printf 'cacert = "%s"\n' "$OPENSEARCH_CA_CERT" >> "$config"; done
+fi
+if [[ "${OPENSEARCH_INSECURE_TLS:-0}" == "1" ]]; then
+  echo "WARNING: TLS verification is disabled; use only with a disposable local test cluster." >&2
+  for config in "$ADMIN" "$A_AUTH" "$B_AUTH"; do printf "insecure\n" >> "$config"; done
+fi
 
 admin() { curl --silent --show-error --config "$ADMIN" "$@"; }
 tenant_a() { curl --silent --show-error --config "$A_AUTH" "$@"; }

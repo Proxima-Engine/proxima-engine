@@ -1,46 +1,68 @@
-# Elasticsearch and OpenSearch tenant isolation
+# Elasticsearch tenant isolation
 
 ## Integration model
 
-Proxima Engine manages tenant identities and index permissions through the native security APIs of Elasticsearch and OpenSearch. The Cloud assignment selects the distribution, and the Engine uses the corresponding REST client and role descriptor.
+Proxima Engine manages tenant identities and index permissions through the Elasticsearch native security API. Elasticsearch has its own provider key, role descriptor, API credential model and acceptance suite. OpenSearch is a separate provider integration with its own Security plugin and is documented in [OpenSearch tenant isolation](OPENSEARCH_TENANCY.md).
 
-Each tenant receives a dedicated identity and index namespace. Apply document-level security (DLS) and field-level security (FLS) where supported by the deployed distribution, version and license. Keep index-level separation as the primary boundary for tenant data.
+Each tenant receives a dedicated identity and index namespace. Apply document-level security (DLS) and field-level security (FLS) where supported by the deployed Elasticsearch version and license. Keep index-level separation as the primary tenant boundary for tenant data.
 
-## Clone, build and run
+## Prerequisites
+
+- A disposable HTTPS Elasticsearch cluster with the security features required by the acceptance profile.
+- A least-privilege test administrator credential.
+- A trusted CA certificate. Certificate verification remains enabled by default.
+- `curl`, `jq` and `base64`.
+- The Proxima Engine source checkout.
+
+## Clone, build and verify
 
 ```bash
 git clone https://github.com/Proxima-Engine/proxima-engine.git
 cd proxima-engine
-cargo build --release -p proxima-engine
+cargo build --locked --release -p proxima-engine
 bash scripts/test-elasticsearch-tenant-isolation.sh
-bash scripts/test-opensearch-tenant-isolation.sh
 ```
 
-The two acceptance scripts exercise their respective security APIs independently. Each requires a disposable HTTPS cluster, administrator credentials, `curl`, `jq` and TLS certificate verification.
+Required environment variables:
+
+- `ELASTICSEARCH_URL` — disposable HTTPS cluster URL.
+- `ELASTICSEARCH_ADMIN_USER` and `ELASTICSEARCH_ADMIN_PASSWORD` — test administrator credentials.
+- `ELASTICSEARCH_CA_CERT` — optional path to the issuing CA certificate when it is not in the system trust store.
+
+`ELASTICSEARCH_INSECURE_TLS=1` disables certificate verification and is intended only for a disposable local test cluster. Do not use it for production acceptance.
+
+The script creates two test indices, tenant-scoped API keys, a DLS query and an FLS allow-list. It verifies tenant-local access, cross-tenant index denial, DLS filtering, FLS redaction and cluster-privilege denial. It invalidates the generated API keys and deletes the test indices on exit.
 
 ## Cloud assignment
 
-1. Register the Elasticsearch or OpenSearch endpoint in **Dashboard → Databases**.
-2. Select the distribution in the provider runtime configuration.
-3. Supply the service administrator identity through the encrypted target credential record.
-4. Assign the target to an enrolled Engine node.
-5. Create one tenant binding per tenant, using the tenant-specific index namespace and identity reference.
-6. Deploy the assignment. Engine creates or verifies tenant roles and credentials, checks the index permissions and reports the applied revision and binding evidence.
+1. Register the existing Elasticsearch HTTPS endpoint as an Elasticsearch database target.
+2. Set the provider distribution to `elasticsearch`.
+3. Store the administrator credential in the protected target credential record.
+4. Assign the target to a healthy Engine node advertising the Elasticsearch runtime.
+5. Create a tenant binding with a distinct index namespace and tenant identity.
+6. Deploy the target configuration and wait for the applied revision and provider health result.
+7. Verify the effective Elasticsearch role and index permissions for each tenant.
 
 ## Tenant security controls
 
-- Use a separate tenant index namespace and a dedicated tenant role or API credential.
-- Scope index permissions to the tenant's own indices.
-- Apply DLS and FLS to shared-index patterns where the selected distribution supports them.
-- Keep cluster administration, index administration, snapshots, restore and security administration outside application identities.
-- Bind the selected tenant identity on the trusted server side.
+- Use a dedicated tenant role and API credential.
+- Scope index permissions to the tenant's own index namespace.
+- Apply DLS and FLS to shared-index patterns where supported by the deployed version and license.
+- Keep cluster administration, index administration, snapshots, restore and security administration outside tenant application identities.
+- Resolve the authenticated tenant on the trusted server side.
 - Require HTTPS with certificate verification for the Engine-to-cluster connection.
-- Rotate and revoke tenant credentials through the Cloud assignment lifecycle.
+- Rotate and revoke tenant credentials through the configured operational lifecycle.
 
-## Verification
+## Acceptance criteria
 
-Run both acceptance scripts against disposable clusters. The Elasticsearch suite checks tenant-local access, cross-index denial, DLS filtering, FLS redaction and cluster privilege denial. The OpenSearch suite checks its Security-plugin role, backend-role mapping, tenant-local access, cross-index denial, DLS filtering, FLS redaction and cluster privilege denial.
+- Tenant A can read its assigned index and cannot read Tenant B's index.
+- Tenant B can read its assigned index and cannot read Tenant A's index.
+- DLS filters rows belonging to another tenant in a shared-index test.
+- FLS removes fields outside the tenant role's field allow-list.
+- Tenant roles cannot access cluster administration endpoints.
+- The cluster certificate is validated.
+- Test evidence records the Elasticsearch version, Engine commit, role configuration and result.
 
 ## Application connection
 
-Applications continue using the Elasticsearch or OpenSearch client. Resolve the authenticated tenant on the trusted backend and select the corresponding tenant credential. Keep administrator credentials in a secret manager and never expose them to browser clients.
+Applications continue using their existing Elasticsearch client. Resolve the authenticated tenant on the trusted backend and select the corresponding tenant credential. Keep administrator credentials in a secret manager and never expose them to browser clients.
