@@ -45,7 +45,7 @@ In Agata Proxima Cloud, configure the organization's audit export destination an
 - Splunk HTTP Event Collector (HEC)
 - Amazon S3
 
-Use the Cloud [Audit Export Integrations](https://github.com/Agata-Proxima/Agata-proxima/blob/main/docs/audit-export-integrations.md) guide for destination configuration, delivery status and troubleshooting.
+Use the **Developer → Audit exports** workspace in Agata Proxima Cloud to configure destinations, inspect delivery status and retry failed deliveries.
 
 ## Operational workflow
 
