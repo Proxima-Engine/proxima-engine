@@ -17,11 +17,33 @@ pub fn tenant_index_pattern(tenant_id: &str) -> Option<String> {
 /// Build a least-privilege Elasticsearch role descriptor. The caller must
 /// provision it through a trusted admin channel and test effective privileges.
 pub fn elasticsearch_role_descriptor(tenant_id: &str) -> Option<Value> {
+    elasticsearch_role_descriptor_with_operations(tenant_id, &[])
+}
+pub fn elasticsearch_role_descriptor_with_operations(
+    tenant_id: &str,
+    allowed: &[String],
+) -> Option<Value> {
     let pattern = tenant_index_pattern(tenant_id)?;
+    let privileges = if allowed.is_empty() {
+        vec!["read", "write", "delete"]
+    } else {
+        let mut values = Vec::new();
+        for operation in allowed {
+            match operation.as_str() {
+                "read" => values.push("read"),
+                "write" => values.extend(["index", "create", "update"]),
+                "delete" => values.push("delete"),
+                _ => return None,
+            }
+        }
+        values.sort();
+        values.dedup();
+        values
+    };
     Some(json!({
         "indices": [{
             "names": [pattern],
-            "privileges": ["read", "write"],
+            "privileges": privileges,
             "query": {"term": {"tenant_id": tenant_id}},
             "field_security": {"grant": ["tenant_id", "id", "created_at", "updated_at", "data"]}
         }],
@@ -55,7 +77,10 @@ mod tests {
         let role = elasticsearch_role_descriptor("acme_01").unwrap();
         assert_eq!(role["indices"][0]["names"][0], "tenant-acme_01-*");
         assert_eq!(role["indices"][0]["query"]["term"]["tenant_id"], "acme_01");
-        assert_eq!(role["indices"][0]["privileges"], json!(["read", "write"]));
+        assert_eq!(
+            role["indices"][0]["privileges"],
+            json!(["read", "write", "delete"])
+        );
         assert_eq!(role["cluster"], json!([]));
         assert!(elasticsearch_role_descriptor("Acme").is_none());
     }

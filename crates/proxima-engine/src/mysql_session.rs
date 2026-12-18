@@ -91,6 +91,8 @@ mod tests {
             auth_plugin: "mysql_native_password",
             password_sha1: Some([0; 20]),
             password_sha256: None,
+            workload_identity: false,
+            allowed_operations: vec![],
         }
     }
 

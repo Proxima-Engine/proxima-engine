@@ -3,7 +3,10 @@ use async_trait::async_trait;
 pub struct OracleTenant {
     tenant_id: String,
     username: String,
+    application_username: String,
     password: String,
+    application_password: String,
+    owner_password: String,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OracleTenantError {
@@ -36,10 +39,15 @@ impl OracleTenant {
         }
         validate_password(password)?;
         let id = id.to_ascii_uppercase();
+        let owner_password = derive_owner_password(&id, password);
+        let application_password = derive_application_password(&id, password);
         Ok(Self {
             username: format!("PROXIMA_{}_OWNER", id),
+            application_username: format!("PROXIMA_{}_APP", id),
             tenant_id: id,
             password: password.to_owned(),
+            application_password,
+            owner_password,
         })
     }
     pub fn tenant_id(&self) -> &str {
@@ -48,58 +56,259 @@ impl OracleTenant {
     pub fn username(&self) -> &str {
         &self.username
     }
+    /// Application connections must use this identity, never the schema owner.
     pub fn connect_user(&self) -> &str {
-        &self.username
+        &self.application_username
+    }
+    pub fn application_username(&self) -> &str {
+        &self.application_username
+    }
+    /// Derived tenant application password; never use the schema-owner secret.
+    pub fn application_password(&self) -> &str {
+        &self.application_password
     }
     pub fn provisioning_sql(&self) -> Vec<String> {
-        vec![format!("CREATE USER {} IDENTIFIED BY \"{}\" DEFAULT TABLESPACE USERS TEMPORARY TABLESPACE TEMP QUOTA 100M ON USERS",self.username,esc_oracle(&self.password)),format!("GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE VIEW, CREATE PROCEDURE, CREATE TRIGGER TO {}",self.username),format!("ALTER USER {} DEFAULT ROLE NONE",self.username)]
+        vec![
+            format!("CREATE USER {} IDENTIFIED BY \"{}\" DEFAULT TABLESPACE USERS TEMPORARY TABLESPACE TEMP QUOTA 100M ON USERS", self.username, esc_oracle(&self.owner_password)),
+            format!("GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE VIEW, CREATE PROCEDURE, CREATE TRIGGER TO {}", self.username),
+            format!("ALTER USER {} DEFAULT ROLE NONE", self.username),
+            format!("CREATE USER {} IDENTIFIED BY \"{}\" DEFAULT TABLESPACE USERS TEMPORARY TABLESPACE TEMP", self.application_username, esc_oracle(&self.application_password)),
+            format!("GRANT CREATE SESSION TO {}", self.application_username),
+            format!("ALTER USER {} DEFAULT ROLE NONE", self.application_username),
+        ]
     }
     pub async fn provision<E: OracleExecutor>(&self, exec: &E) -> Result<(), OracleTenantError> {
+        self.provision_with_operations(exec, &[]).await
+    }
+    pub async fn provision_with_operations<E: OracleExecutor>(
+        &self,
+        exec: &E,
+        allowed: &[String],
+    ) -> Result<(), OracleTenantError> {
+        if allowed
+            .iter()
+            .any(|op| !matches!(op.as_str(), "read" | "write" | "delete"))
+        {
+            return Err(provider(
+                "Oracle tenant policy contains an unsupported operation",
+            ));
+        }
         if !exec.user_exists(&self.username).await.map_err(provider)? {
             exec.execute(&self.provisioning_sql()[0])
                 .await
                 .map_err(provider)?;
         }
-        for sql in self.provisioning_sql().into_iter().skip(1) {
+        for sql in self.provisioning_sql().into_iter().skip(1).take(2) {
             exec.execute(&sql).await.map_err(provider)?;
         }
-        self.verify(exec).await
-    }
-    pub async fn verify<E: OracleExecutor>(&self, exec: &E) -> Result<(), OracleTenantError> {
-        if !exec.user_exists(&self.username).await.map_err(provider)? {
-            return Err(provider("tenant schema owner does not exist"));
-        }
-        if exec
-            .account_locked(&self.username)
+        exec.execute(&format!("ALTER USER {} ACCOUNT UNLOCK", self.username))
+            .await
+            .map_err(provider)?;
+        if !exec
+            .user_exists(&self.application_username)
             .await
             .map_err(provider)?
         {
-            return Err(provider("tenant schema owner is locked"));
+            exec.execute(&self.provisioning_sql()[3])
+                .await
+                .map_err(provider)?;
         }
-        for p in [
+        exec.execute(&self.provisioning_sql()[4])
+            .await
+            .map_err(provider)?;
+        exec.execute(&self.provisioning_sql()[5])
+            .await
+            .map_err(provider)?;
+        exec.execute(&format!(
+            "ALTER USER {} ACCOUNT UNLOCK",
+            self.application_username
+        ))
+        .await
+        .map_err(provider)?;
+        self.apply_object_grants(exec, allowed).await?;
+        self.verify_with_operations(exec, allowed).await
+    }
+    async fn apply_object_grants<E: OracleExecutor>(
+        &self,
+        exec: &E,
+        allowed: &[String],
+    ) -> Result<(), OracleTenantError> {
+        if allowed
+            .iter()
+            .any(|op| !matches!(op.as_str(), "read" | "write" | "delete"))
+        {
+            return Err(provider(
+                "Oracle tenant policy contains an unsupported operation",
+            ));
+        }
+        let mut expected = std::collections::HashSet::new();
+        for (object, object_type) in exec
+            .tenant_objects(&self.username)
+            .await
+            .map_err(provider)?
+        {
+            let object_sql = format!(
+                "\"{}\".\"{}\"",
+                esc_ident(&self.username),
+                esc_ident(&object)
+            );
+            let privileges = oracle_object_privileges(&object_type, allowed);
+            for privilege in privileges {
+                expected.insert((object.clone(), privilege.to_owned()));
+                exec.execute(&format!(
+                    "GRANT {privilege} ON {object_sql} TO {}",
+                    self.application_username
+                ))
+                .await
+                .map_err(provider)?;
+            }
+        }
+        let current = exec
+            .tenant_object_privileges(&self.application_username, &self.username)
+            .await
+            .map_err(provider)?;
+        for (object, privilege) in current {
+            if !expected.contains(&(object.clone(), privilege.clone())) {
+                exec.execute(&format!(
+                    "REVOKE {privilege} ON \"{}\".\"{}\" FROM {}",
+                    esc_ident(&self.username),
+                    esc_ident(&object),
+                    self.application_username
+                ))
+                .await
+                .map_err(provider)?;
+            }
+        }
+        Ok(())
+    }
+    pub async fn verify_with_operations<E: OracleExecutor>(
+        &self,
+        exec: &E,
+        allowed: &[String],
+    ) -> Result<(), OracleTenantError> {
+        if allowed
+            .iter()
+            .any(|op| !matches!(op.as_str(), "read" | "write" | "delete"))
+        {
+            return Err(provider(
+                "Oracle tenant policy contains an unsupported operation",
+            ));
+        }
+        self.verify_owner(exec).await?;
+        if !exec
+            .user_exists(&self.application_username)
+            .await
+            .map_err(provider)?
+            || exec
+                .account_locked(&self.application_username)
+                .await
+                .map_err(provider)?
+        {
+            return Err(provider(
+                "Oracle tenant application identity is missing or locked",
+            ));
+        }
+        let app_system = exec
+            .system_privileges(&self.application_username)
+            .await
+            .map_err(provider)?;
+        let expected_app_system = ["CREATE SESSION".to_owned()]
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>();
+        if app_system != expected_app_system {
+            return Err(provider(
+                "Oracle application identity must have CREATE SESSION only",
+            ));
+        }
+        if exec
+            .has_dangerous_role(&self.application_username)
+            .await
+            .map_err(provider)?
+        {
+            return Err(provider("Oracle application identity has an elevated role"));
+        }
+        let mut expected = std::collections::HashSet::new();
+        for (object, object_type) in exec
+            .tenant_objects(&self.username)
+            .await
+            .map_err(provider)?
+        {
+            for privilege in oracle_object_privileges(&object_type, allowed) {
+                expected.insert((object.clone(), privilege.to_owned()));
+            }
+        }
+        if exec
+            .has_external_object_privileges(&self.application_username, &self.username)
+            .await
+            .map_err(provider)?
+        {
+            return Err(provider(
+                "Oracle application identity has object grants outside its tenant schema",
+            ));
+        }
+        if exec
+            .has_grantable_object_privileges(&self.application_username)
+            .await
+            .map_err(provider)?
+        {
+            return Err(provider(
+                "Oracle application identity has grantable object privileges",
+            ));
+        }
+        let actual = exec
+            .tenant_object_privileges(&self.application_username, &self.username)
+            .await
+            .map_err(provider)?
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>();
+        if actual != expected {
+            return Err(provider(
+                "Oracle application object grants do not match the custom operation allow-list",
+            ));
+        }
+        Ok(())
+    }
+    async fn verify_owner<E: OracleExecutor>(&self, exec: &E) -> Result<(), OracleTenantError> {
+        if !exec.user_exists(&self.username).await.map_err(provider)?
+            || exec
+                .account_locked(&self.username)
+                .await
+                .map_err(provider)?
+        {
+            return Err(provider("Oracle tenant schema owner is missing or locked"));
+        }
+        let expected = [
             "CREATE SESSION",
             "CREATE TABLE",
             "CREATE SEQUENCE",
             "CREATE VIEW",
             "CREATE PROCEDURE",
             "CREATE TRIGGER",
-        ] {
-            if !exec
-                .has_system_privilege(&self.username, p)
-                .await
-                .map_err(provider)?
-            {
-                return Err(provider(format!("required privilege missing: {p}")));
-            }
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<std::collections::HashSet<_>>();
+        if exec
+            .system_privileges(&self.username)
+            .await
+            .map_err(provider)?
+            != expected
+        {
+            return Err(provider(
+                "Oracle schema owner system privileges do not match the required DDL-only set",
+            ));
         }
         if exec
             .has_dangerous_role(&self.username)
             .await
             .map_err(provider)?
         {
-            return Err(provider("tenant owner has an elevated role"));
+            return Err(provider("Oracle schema owner has an elevated role"));
         }
         Ok(())
+    }
+    pub async fn verify<E: OracleExecutor>(&self, exec: &E) -> Result<(), OracleTenantError> {
+        self.verify_with_operations(exec, &[]).await
     }
     pub async fn rotate<E: OracleExecutor>(
         &mut self,
@@ -110,15 +319,45 @@ impl OracleTenant {
         exec.execute(&format!(
             "ALTER USER {} IDENTIFIED BY \"{}\"",
             self.username,
-            esc_oracle(new_password)
+            esc_oracle(&derive_owner_password(&self.tenant_id, new_password))
+        ))
+        .await
+        .map_err(provider)?;
+        let new_application_password = derive_application_password(&self.tenant_id, new_password);
+        exec.execute(&format!(
+            "ALTER USER {} IDENTIFIED BY \"{}\"",
+            self.application_username,
+            esc_oracle(&new_application_password)
         ))
         .await
         .map_err(provider)?;
         self.password = new_password.to_owned();
-        self.verify(exec).await
+        self.application_password = new_application_password;
+        self.owner_password = derive_owner_password(&self.tenant_id, new_password);
+        Ok(())
     }
     /// Non-destructive revocation: lock account and revoke its application privileges.
     pub async fn revoke<E: OracleExecutor>(&self, exec: &E) -> Result<(), OracleTenantError> {
+        for (object, privilege) in exec
+            .tenant_object_privileges(&self.application_username, &self.username)
+            .await
+            .map_err(provider)?
+        {
+            exec.execute(&format!(
+                "REVOKE {privilege} ON \"{}\".\"{}\" FROM {}",
+                esc_ident(&self.username),
+                esc_ident(&object),
+                self.application_username
+            ))
+            .await
+            .map_err(provider)?;
+        }
+        exec.execute(&format!(
+            "ALTER USER {} ACCOUNT LOCK",
+            self.application_username
+        ))
+        .await
+        .map_err(provider)?;
         exec.execute(&format!("ALTER USER {} ACCOUNT LOCK", self.username))
             .await
             .map_err(provider)?;
@@ -137,6 +376,9 @@ impl OracleTenant {
         // Account locking blocks new logins; disconnect existing database sessions too.
         // This requires the separately configured administrative executor to have
         // the Oracle privilege needed for ALTER SYSTEM DISCONNECT SESSION.
+        exec.terminate_user_sessions(&self.application_username)
+            .await
+            .map_err(provider)?;
         exec.terminate_user_sessions(&self.username)
             .await
             .map_err(provider)?;
@@ -144,6 +386,9 @@ impl OracleTenant {
     }
     /// Destructive offboarding. Removes the schema and all tenant-owned objects.
     pub async fn destroy<E: OracleExecutor>(&self, exec: &E) -> Result<(), OracleTenantError> {
+        exec.execute(&format!("DROP USER {} CASCADE", self.application_username))
+            .await
+            .map_err(provider)?;
         exec.execute(&format!("DROP USER {} CASCADE", self.username))
             .await
             .map_err(provider)
@@ -157,7 +402,49 @@ pub trait OracleExecutor: Send + Sync {
     async fn account_locked(&self, user: &str) -> Result<bool, String>;
     async fn has_system_privilege(&self, user: &str, privilege: &str) -> Result<bool, String>;
     async fn has_dangerous_role(&self, user: &str) -> Result<bool, String>;
+    async fn system_privileges(
+        &self,
+        user: &str,
+    ) -> Result<std::collections::HashSet<String>, String>;
+    async fn has_external_object_privileges(
+        &self,
+        grantee: &str,
+        owner: &str,
+    ) -> Result<bool, String>;
+    async fn has_grantable_object_privileges(&self, grantee: &str) -> Result<bool, String>;
+    async fn tenant_objects(&self, owner: &str) -> Result<Vec<(String, String)>, String>;
+    async fn tenant_object_privileges(
+        &self,
+        grantee: &str,
+        owner: &str,
+    ) -> Result<Vec<(String, String)>, String>;
 }
+fn oracle_object_privileges(object_type: &str, allowed: &[String]) -> Vec<&'static str> {
+    let all = allowed.is_empty();
+    let read = all || allowed.iter().any(|op| op == "read");
+    let write = all || allowed.iter().any(|op| op == "write");
+    let delete = all || allowed.iter().any(|op| op == "delete");
+    if object_type == "SEQUENCE" {
+        if read || write {
+            vec!["SELECT"]
+        } else {
+            Vec::new()
+        }
+    } else {
+        let mut privileges = Vec::new();
+        if read {
+            privileges.push("SELECT");
+        }
+        if write {
+            privileges.extend(["INSERT", "UPDATE"]);
+        }
+        if delete {
+            privileges.push("DELETE");
+        }
+        privileges
+    }
+}
+
 fn provider(e: impl ToString) -> OracleTenantError {
     OracleTenantError::Provider(e.to_string())
 }
@@ -167,6 +454,22 @@ fn validate_password(p: &str) -> Result<(), OracleTenantError> {
     } else {
         Ok(())
     }
+}
+
+fn esc_ident(value: &str) -> String {
+    value.replace('"', "\"\"")
+}
+fn derive_owner_password(tenant_id: &str, password: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest =
+        Sha256::digest(format!("agata-proxima-oracle-owner-v1:{tenant_id}:{password}").as_bytes());
+    format!("O{}!z", hex::encode(digest))
+}
+fn derive_application_password(tenant_id: &str, password: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest =
+        Sha256::digest(format!("agata-proxima-oracle-app-v1:{tenant_id}:{password}").as_bytes());
+    format!("A{}!z", hex::encode(digest))
 }
 fn esc_oracle(p: &str) -> String {
     p.replace('"', "\"\"")
@@ -179,10 +482,41 @@ mod tests {
         let t = OracleTenant::new("customer_01", "a-long-random-test-password").unwrap();
         let s = t.provisioning_sql().join("\n");
         assert!(s.contains("GRANT CREATE SESSION, CREATE TABLE"));
+        assert!(s.contains("PROXIMA_CUSTOMER_01_APP"));
+        assert!(s.contains("GRANT CREATE SESSION TO PROXIMA_CUSTOMER_01_APP"));
+        assert!(!s.contains("CREATE TABLE TO PROXIMA_CUSTOMER_01_APP"));
+        assert!(t.connect_user().ends_with("_APP"));
+        assert_ne!(t.owner_password, t.password);
+        assert_ne!(t.application_password, t.password);
+        assert_ne!(t.owner_password, t.application_password);
         assert!(s.contains("DEFAULT ROLE NONE"));
         assert!(!s.contains("DBA"));
         assert!(!s.contains("ANY TABLE"));
     }
+    #[test]
+    fn oracle_application_grants_separate_write_and_delete() {
+        assert_eq!(
+            oracle_object_privileges("TABLE", &["write".into()]),
+            vec!["INSERT", "UPDATE"]
+        );
+        assert_eq!(
+            oracle_object_privileges("TABLE", &["delete".into()]),
+            vec!["DELETE"]
+        );
+        assert_eq!(
+            oracle_object_privileges("TABLE", &["read".into()]),
+            vec!["SELECT"]
+        );
+        assert_eq!(
+            oracle_object_privileges("SEQUENCE", &["delete".into()]),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            oracle_object_privileges("SEQUENCE", &["write".into()]),
+            vec!["SELECT"]
+        );
+    }
+
     #[test]
     fn rejects_bad_identifiers_and_passwords() {
         assert!(OracleTenant::new("A; DROP USER X", "a-long-random-test-password").is_err());
@@ -354,10 +688,13 @@ impl OracleExecutor for OracleRsExecutor {
 
     async fn has_dangerous_role(&self, user: &str) -> Result<bool, String> {
         let connection = self.connect().await?;
-        let role_result = connection.query(
-            "SELECT granted_role FROM dba_role_privs WHERE grantee = :1 AND granted_role IN ('DBA','PDB_DBA','RESOURCE','IMP_FULL_DATABASE','EXP_FULL_DATABASE','DATAPUMP_IMP_FULL_DATABASE','DATAPUMP_EXP_FULL_DATABASE','SCHEDULER_ADMIN','SELECT_CATALOG_ROLE','EXECUTE_CATALOG_ROLE')",
-            &[oracle_rs::Value::String(user.to_owned())],
-        ).await.map_err(|e| e.to_string())?;
+        let role_result = connection
+            .query(
+                "SELECT granted_role FROM dba_role_privs WHERE grantee = :1",
+                &[oracle_rs::Value::String(user.to_owned())],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
         if !role_result.rows.is_empty() {
             return Ok(true);
         }
@@ -366,5 +703,115 @@ impl OracleExecutor for OracleRsExecutor {
             &[oracle_rs::Value::String(user.to_owned())],
         ).await.map_err(|e| e.to_string())?;
         Ok(!privilege_result.rows.is_empty())
+    }
+
+    async fn system_privileges(
+        &self,
+        user: &str,
+    ) -> Result<std::collections::HashSet<String>, String> {
+        let connection = self.connect().await?;
+        let result = connection
+            .query(
+                "SELECT privilege FROM dba_sys_privs WHERE grantee = :1",
+                &[oracle_rs::Value::String(user.to_owned())],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        result
+            .rows
+            .into_iter()
+            .map(|row| {
+                row.get_string(0)
+                    .map(str::to_owned)
+                    .ok_or_else(|| "Oracle system privilege is missing".to_owned())
+            })
+            .collect()
+    }
+
+    async fn has_external_object_privileges(
+        &self,
+        grantee: &str,
+        owner: &str,
+    ) -> Result<bool, String> {
+        let connection = self.connect().await?;
+        let result = connection
+            .query(
+                "SELECT table_name FROM dba_tab_privs WHERE grantee = :1 AND owner <> :2",
+                &[
+                    oracle_rs::Value::String(grantee.to_owned()),
+                    oracle_rs::Value::String(owner.to_owned()),
+                ],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(!result.rows.is_empty())
+    }
+
+    async fn has_grantable_object_privileges(&self, grantee: &str) -> Result<bool, String> {
+        let connection = self.connect().await?;
+        let result = connection
+            .query(
+                "SELECT table_name FROM dba_tab_privs WHERE grantee = :1 AND grantable = 'YES'",
+                &[oracle_rs::Value::String(grantee.to_owned())],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(!result.rows.is_empty())
+    }
+
+    async fn tenant_objects(&self, owner: &str) -> Result<Vec<(String, String)>, String> {
+        let connection = self.connect().await?;
+        let result = connection.query(
+            "SELECT object_name, object_type FROM all_objects WHERE owner = :1 AND object_type IN ('TABLE','VIEW','SEQUENCE') AND generated = 'N'",
+            &[oracle_rs::Value::String(owner.to_owned())],
+        ).await.map_err(|e| e.to_string())?;
+        result
+            .rows
+            .into_iter()
+            .map(|row| {
+                let name = row
+                    .get_string(0)
+                    .ok_or_else(|| "Oracle object name is missing".to_owned())?
+                    .to_owned();
+                let kind = row
+                    .get_string(1)
+                    .ok_or_else(|| "Oracle object type is missing".to_owned())?
+                    .to_owned();
+                Ok((name, kind))
+            })
+            .collect()
+    }
+
+    async fn tenant_object_privileges(
+        &self,
+        grantee: &str,
+        owner: &str,
+    ) -> Result<Vec<(String, String)>, String> {
+        let connection = self.connect().await?;
+        let result = connection
+            .query(
+                "SELECT table_name, privilege FROM dba_tab_privs WHERE grantee = :1 AND owner = :2",
+                &[
+                    oracle_rs::Value::String(grantee.to_owned()),
+                    oracle_rs::Value::String(owner.to_owned()),
+                ],
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        result
+            .rows
+            .into_iter()
+            .map(|row| {
+                let object = row
+                    .get_string(0)
+                    .ok_or_else(|| "Oracle grant object is missing".to_owned())?
+                    .to_owned();
+                let privilege = row
+                    .get_string(1)
+                    .ok_or_else(|| "Oracle grant privilege is missing".to_owned())?
+                    .to_owned();
+                Ok((object, privilege))
+            })
+            .collect()
     }
 }

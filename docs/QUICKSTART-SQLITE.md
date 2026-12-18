@@ -15,14 +15,18 @@ cargo build --locked --release -p proxima-engine
 ```rust
 use proxima_engine::sqlite_tenant::SqliteTenantDatabase;
 
-let db = SqliteTenantDatabase::open("/var/lib/proxima/sqlite", "tenant-a")?;
-db.connection().execute(
-    "CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)",
-    [],
+let db = SqliteTenantDatabase::open_with_operations(
+    "/var/lib/proxima/sqlite",
+    "tenant-a",
+    &["read".into(), "write".into()],
 )?;
+db.query("SELECT id, payload FROM records", [], |row| {
+    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+})?;
+db.execute("INSERT INTO records(payload) VALUES (?1)", [&payload])?;
 ```
 
-Tenant identity must come from trusted server-side authentication. Never accept a file path or tenant ID directly from an untrusted SQL client. Use a persistent volume and restrictive filesystem permissions.
+Tenant identity must come from trusted server-side authentication. Never accept a file path or tenant ID directly from an untrusted SQL client. Use a persistent volume and restrictive filesystem permissions. The adapter keeps the raw connection private; application code must use `query`, `query_row`, `execute`, and `execute_delete`. Schema migrations run only through a separate trusted migration path.
 
 ## 3. Verify
 
@@ -49,7 +53,7 @@ Example storage layout:
 
 ## 2B. Bind identity in the application
 
-Authenticate the user and resolve organization and tenant membership before opening the database. Pass only the trusted tenant identifier to `SqliteTenantDatabase::open`. Never accept a filesystem path, tenant identifier or database filename directly from a browser or untrusted SQL client. Keep each connection bound to its original tenant for its full lifetime.
+Authenticate the user and resolve organization and tenant membership before opening the database. Pass only the trusted tenant identifier and signed operation allow-list to `SqliteTenantDatabase::open_with_operations`. Never accept a filesystem path, tenant identifier or database filename directly from a browser or untrusted SQL client. Keep each connection bound to its original tenant for its full lifetime.
 
 ## 2C. Operate and back up safely
 

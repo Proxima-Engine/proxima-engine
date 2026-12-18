@@ -29,6 +29,8 @@ struct MongoTenantIdentity {
     tenant_id: String,
     database: String,
     auth_source: String,
+    workload_identity_required: bool,
+    allowed_operations: Vec<String>,
 }
 
 pub struct MongoIdentityRegistry {
@@ -80,6 +82,10 @@ impl MongoIdentityRegistry {
             let username = field("username")?;
             let tenant_id = field("tenant_id")?;
             let database = field("database")?;
+            let workload_identity_required = record
+                .get("workload_identity_required")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
             let auth_source = record
                 .get("auth_source")
                 .and_then(serde_json::Value::as_str)
@@ -127,6 +133,17 @@ impl MongoIdentityRegistry {
                 tenant_id,
                 database,
                 auth_source,
+                workload_identity_required,
+                allowed_operations: record
+                    .get("allowed_operations")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|v| {
+                        v.iter()
+                            .filter_map(serde_json::Value::as_str)
+                            .map(str::to_owned)
+                            .collect()
+                    })
+                    .unwrap_or_default(),
             };
             if users.insert(username.clone(), identity).is_some() {
                 return Err(io::Error::new(
@@ -337,6 +354,7 @@ async fn handle_connection(
     };
 
     let mut identity: Option<MongoTenantIdentity> = None;
+    let mut workload_identity_tenant: Option<String> = None;
     let mut authenticated = false;
 
     loop {
@@ -362,6 +380,66 @@ async fn handle_connection(
                     &encode_op_msg(message.request_id, 0, &message.body)?,
                 )
                 .await?;
+            }
+            "proximaAuthenticate" => {
+                if authenticated || identity.is_some() || workload_identity_tenant.is_some() {
+                    send_command_error(
+                        &mut client,
+                        message.request_id,
+                        "admin",
+                        "Proxima workload identity must be presented once before database authentication",
+                    )
+                    .await?;
+                    continue;
+                }
+                let tenant_id = match message.body.get_str("tenant_id") {
+                    Ok(value) if !value.is_empty() && value.len() <= 128 => value.to_owned(),
+                    _ => {
+                        send_command_error(
+                            &mut client,
+                            message.request_id,
+                            "admin",
+                            "proximaAuthenticate requires a valid tenant_id",
+                        )
+                        .await?;
+                        continue;
+                    }
+                };
+                let token = match message.body.get_str("token") {
+                    Ok(value) if !value.is_empty() && value.len() <= 32 * 1024 => value,
+                    _ => {
+                        send_command_error(
+                            &mut client,
+                            message.request_id,
+                            "admin",
+                            "proximaAuthenticate requires a workload identity token no larger than 32 KiB",
+                        )
+                        .await?;
+                        continue;
+                    }
+                };
+                match crate::workload_identity::verify_for_provider(
+                    "mongodb",
+                    &tenant_id,
+                    Some(token),
+                )
+                .await
+                {
+                    Ok(()) => {
+                        workload_identity_tenant = Some(tenant_id);
+                        send_command_ok(&mut client, message.request_id, "admin").await?;
+                    }
+                    Err(error) => {
+                        send_command_error(
+                            &mut client,
+                            message.request_id,
+                            "admin",
+                            &format!("workload identity verification failed: {error}"),
+                        )
+                        .await?;
+                    }
+                }
+                continue;
             }
             "saslStart" => {
                 if authenticated || identity.is_some() {
@@ -408,6 +486,31 @@ async fn handle_connection(
                     .await?;
                     continue;
                 };
+                if principal.workload_identity_required
+                    && workload_identity_tenant.as_deref() != Some(principal.tenant_id.as_str())
+                {
+                    send_command_error(
+                        &mut client,
+                        message.request_id,
+                        "admin",
+                        "this MongoDB tenant requires a verified Proxima workload identity",
+                    )
+                    .await?;
+                    continue;
+                }
+                if workload_identity_tenant
+                    .as_deref()
+                    .is_some_and(|tenant| tenant != principal.tenant_id)
+                {
+                    send_command_error(
+                        &mut client,
+                        message.request_id,
+                        "admin",
+                        "workload identity tenant does not match the MongoDB principal assignment",
+                    )
+                    .await?;
+                    continue;
+                }
                 if message.body.get_str("$db").unwrap_or_default() != principal.auth_source {
                     send_command_error(
                         &mut client,
@@ -570,12 +673,62 @@ async fn handle_connection(
                     .map_err(|error| {
                         io::Error::new(io::ErrorKind::InvalidData, error.to_string())
                     })?;
-                if let Err(error) = policy.authorize(&policy_command) {
+                let command_kind = match policy.authorize(&policy_command) {
+                    Ok(kind) => kind,
+                    Err(error) => {
+                        send_command_error(
+                            &mut client,
+                            message.request_id,
+                            &principal.database,
+                            &error.to_string(),
+                        )
+                        .await?;
+                        continue;
+                    }
+                };
+                let operation = match command_kind {
+                    crate::mongodb_policy::MongoCommandKind::Find
+                    | crate::mongodb_policy::MongoCommandKind::Aggregate
+                    | crate::mongodb_policy::MongoCommandKind::Count
+                    | crate::mongodb_policy::MongoCommandKind::Distinct
+                    | crate::mongodb_policy::MongoCommandKind::GetMore
+                    | crate::mongodb_policy::MongoCommandKind::ListCollections
+                    | crate::mongodb_policy::MongoCommandKind::ListIndexes => {
+                        crate::operation_policy::Operation::Read
+                    }
+                    crate::mongodb_policy::MongoCommandKind::Delete => {
+                        crate::operation_policy::Operation::Delete
+                    }
+                    crate::mongodb_policy::MongoCommandKind::KillCursors => {
+                        crate::operation_policy::Operation::Read
+                    }
+                    crate::mongodb_policy::MongoCommandKind::Insert
+                    | crate::mongodb_policy::MongoCommandKind::Update => {
+                        crate::operation_policy::Operation::Write
+                    }
+                    crate::mongodb_policy::MongoCommandKind::FindAndModify
+                        if policy_command.get_bool("remove").unwrap_or(false) =>
+                    {
+                        crate::operation_policy::Operation::Delete
+                    }
+                    crate::mongodb_policy::MongoCommandKind::FindAndModify => {
+                        crate::operation_policy::Operation::Write
+                    }
+                };
+                let allowed = principal.allowed_operations.is_empty()
+                    || principal
+                        .allowed_operations
+                        .iter()
+                        .any(|value| value == operation.as_str());
+                if !allowed {
                     send_command_error(
                         &mut client,
                         message.request_id,
                         &principal.database,
-                        &error.to_string(),
+                        &format!(
+                            "{} operation denied by signed Proxima policy",
+                            operation.as_str()
+                        ),
                     )
                     .await?;
                     continue;
@@ -919,6 +1072,19 @@ fn encode_op_msg(request_id: i32, response_to: i32, body: &Document) -> io::Resu
     Ok(frame)
 }
 
+async fn send_command_ok(
+    stream: &mut BoxedMongoIo,
+    request_id: i32,
+    database: &str,
+) -> io::Result<()> {
+    let mut response = Document::new();
+    response.insert("ok", 1.0);
+    response.insert("authenticated", true);
+    response.insert("$db", database);
+    let frame = encode_op_msg(request_id.wrapping_add(1), request_id, &response)?;
+    write_frame(stream, &frame).await
+}
+
 async fn send_command_error(
     stream: &mut BoxedMongoIo,
     request_id: i32,
@@ -1144,6 +1310,26 @@ mod tests {
         )
         .unwrap();
         assert_eq!(command.get_array("documents").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn workload_identity_requirement_is_loaded_per_mongodb_principal() {
+        let path = std::env::temp_dir().join(format!(
+            "proxima-mongo-oidc-registry-{}.json",
+            std::process::id()
+        ));
+        let json = r#"{"users":[{
+            "username":"app_google",
+            "tenant_id":"tenant-google",
+            "database":"tenant_google_db",
+            "workload_identity_required":true
+        }]}"#;
+        std::fs::write(&path, json).unwrap();
+        let registry = MongoIdentityRegistry::load(&path).unwrap();
+        let principal = registry.get("app_google").unwrap();
+        assert!(principal.workload_identity_required);
+        assert_eq!(principal.tenant_id, "tenant-google");
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

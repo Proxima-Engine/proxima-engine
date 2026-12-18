@@ -46,7 +46,7 @@ For a multi-node cluster, use the real replica count for every datacenter in the
 
 ## 2C. Connect the application
 
-Configure the Cassandra driver with the tenant-specific login, password, contact points and TLS trust configuration. Resolve the tenant on the trusted application backend and select that tenant's credentials there. Do not let a browser or untrusted request select arbitrary keyspaces or supply provisioning credentials.
+Application traffic must use `ScyllaCassandraExecutor::connect_tenant_tls` with the tenant role, TLS CA and signed operation allow-list. Execute statements through `execute_tenant_statement` or `execute_tenant_prepared`; do not connect with a general-purpose driver or distribute the tenant role password to clients, because Cassandra's native MODIFY grant combines write and delete and the Engine adapter enforces that split.
 
 ## 2D. Acceptance checklist
 
@@ -54,6 +54,7 @@ Configure the Cassandra driver with the tenant-specific login, password, contact
 - Tenant B can perform the same operations in its own keyspace.
 - Tenant A cannot read or modify Tenant B's keyspace.
 - Tenant application roles cannot grant permissions or administer schemas.
+- Write-only and delete-only policy assignments are checked through the policy-bound CQL adapter; direct driver connections are prohibited.
 - TLS, replication, backup and restore are verified for the target topology.
 
 For the complete Rust module behavior, generated CQL and operational constraints, see [Cassandra tenant isolation](CASSANDRA_TENANCY.md).

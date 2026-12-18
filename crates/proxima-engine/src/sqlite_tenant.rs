@@ -1,4 +1,6 @@
+use rusqlite::Params;
 use rusqlite::{Connection, OpenFlags};
+use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -46,11 +48,29 @@ pub struct SqliteTenantDatabase {
     tenant_id: String,
     path: PathBuf,
     connection: Connection,
+    allowed_operations: HashSet<String>,
 }
 
 impl SqliteTenantDatabase {
     pub fn open(root: impl AsRef<Path>, tenant_id: &str) -> Result<Self, SqliteTenantError> {
+        Self::open_with_operations(root, tenant_id, &[])
+    }
+
+    /// Open a tenant-bound SQLite adapter with an exact statement-level
+    /// operation allow-list. The raw connection is private; application queries
+    /// must use the classified methods on this object.
+    pub fn open_with_operations(
+        root: impl AsRef<Path>,
+        tenant_id: &str,
+        allowed_operations: &[String],
+    ) -> Result<Self, SqliteTenantError> {
         validate_tenant_id(tenant_id)?;
+        if allowed_operations
+            .iter()
+            .any(|op| !matches!(op.as_str(), "read" | "write" | "delete"))
+        {
+            return Err(SqliteTenantError::Sqlite(rusqlite::Error::InvalidQuery));
+        }
         fs::create_dir_all(root.as_ref())?;
         let root = fs::canonicalize(root.as_ref())?;
         let revocation_marker = root.join("revoked").join(format!("{tenant_id}.revoked"));
@@ -102,10 +122,12 @@ impl SqliteTenantDatabase {
             "PRAGMA foreign_keys = ON; PRAGMA trusted_schema = OFF; PRAGMA secure_delete = ON; PRAGMA synchronous = FULL;"
         )?;
         let _: String = connection.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        let allowed = allowed_operations.iter().cloned().collect::<HashSet<_>>();
         Ok(Self {
             tenant_id: tenant_id.to_owned(),
             path: canonical_path,
             connection,
+            allowed_operations: allowed,
         })
     }
     pub fn tenant_id(&self) -> &str {
@@ -114,8 +136,72 @@ impl SqliteTenantDatabase {
     pub fn path(&self) -> &Path {
         &self.path
     }
-    /// Expose only to trusted application code; never share across tenant identities.
-    pub fn connection(&self) -> &Connection {
+    /// Execute exactly one classified SQL statement through the tenant policy.
+    /// The raw rusqlite connection is intentionally not public, so application
+    /// code cannot bypass this boundary through a prepared statement handle.
+    pub fn execute<P: Params>(&self, sql: &str, params: P) -> Result<usize, SqliteTenantError> {
+        self.authorize_statement(sql, crate::operation_policy::Operation::Write)?;
+        Ok(self.connection.execute(sql, params)?)
+    }
+
+    pub fn query_row<T, P, F>(&self, sql: &str, params: P, f: F) -> Result<T, SqliteTenantError>
+    where
+        P: Params,
+        F: FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    {
+        self.authorize_statement(sql, crate::operation_policy::Operation::Read)?;
+        Ok(self.connection.query_row(sql, params, f)?)
+    }
+
+    pub fn query<T, P, F>(
+        &self,
+        sql: &str,
+        params: P,
+        mut f: F,
+    ) -> Result<Vec<T>, SqliteTenantError>
+    where
+        P: Params,
+        F: FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+    {
+        self.authorize_statement(sql, crate::operation_policy::Operation::Read)?;
+        let mut statement = self.connection.prepare(sql)?;
+        let rows = statement.query_map(params, |row| f(row))?;
+        let mut output = Vec::new();
+        for row in rows {
+            output.push(row?);
+        }
+        Ok(output)
+    }
+
+    pub fn execute_delete<P: Params>(
+        &self,
+        sql: &str,
+        params: P,
+    ) -> Result<usize, SqliteTenantError> {
+        self.authorize_statement(sql, crate::operation_policy::Operation::Delete)?;
+        Ok(self.connection.execute(sql, params)?)
+    }
+
+    fn authorize_statement(
+        &self,
+        sql: &str,
+        expected: crate::operation_policy::Operation,
+    ) -> Result<(), SqliteTenantError> {
+        let actual = crate::operation_policy::classify_sql(sql)
+            .map_err(|_| SqliteTenantError::Sqlite(rusqlite::Error::InvalidQuery))?;
+        if actual != expected {
+            return Err(SqliteTenantError::Sqlite(rusqlite::Error::InvalidQuery));
+        }
+        if !self.allowed_operations.is_empty() && !self.allowed_operations.contains(actual.as_str())
+        {
+            return Err(SqliteTenantError::Sqlite(rusqlite::Error::InvalidQuery));
+        }
+        Ok(())
+    }
+
+    /// Internal-only access for migrations and unit tests. External application
+    /// crates must use execute/query_row/execute_delete above.
+    fn connection(&self) -> &Connection {
         &self.connection
     }
 }
@@ -293,5 +379,70 @@ mod tests {
             fs::metadata(db.path()).unwrap().permissions().mode() & 0o777,
             0o600
         );
+    }
+    #[test]
+    fn sqlite_adapter_enforces_read_write_delete_allowlist() {
+        let root = tempdir().unwrap();
+        {
+            let db = SqliteTenantDatabase::open(root.path(), "policy-tenant").unwrap();
+            db.connection()
+                .execute_batch(
+                    "CREATE TABLE records(value TEXT); INSERT INTO records VALUES ('seed');",
+                )
+                .unwrap();
+        }
+        let read_only = SqliteTenantDatabase::open_with_operations(
+            root.path(),
+            "policy-tenant",
+            &["read".to_owned()],
+        )
+        .unwrap();
+        assert!(read_only
+            .query_row::<String, _, _>("SELECT value FROM records", [], |r| r.get(0))
+            .is_ok());
+        assert!(read_only
+            .execute("INSERT INTO records(value) VALUES ('blocked')", [])
+            .is_err());
+        assert!(read_only.execute_delete("DELETE FROM records", []).is_err());
+        assert!(read_only
+            .execute("CREATE TABLE forbidden(value TEXT)", [])
+            .is_err());
+    }
+
+    #[test]
+    fn sqlite_write_and_delete_are_independently_enforced() {
+        let root = tempdir().unwrap();
+        {
+            let db = SqliteTenantDatabase::open(root.path(), "split-tenant").unwrap();
+            db.connection().execute_batch("CREATE TABLE records(id INTEGER PRIMARY KEY, value TEXT); INSERT INTO records(value) VALUES ('seed');").unwrap();
+        }
+        let write_only = SqliteTenantDatabase::open_with_operations(
+            root.path(),
+            "split-tenant",
+            &["write".into()],
+        )
+        .unwrap();
+        assert!(write_only
+            .execute("INSERT INTO records(value) VALUES ('write')", [])
+            .is_ok());
+        assert!(write_only
+            .execute_delete("DELETE FROM records", [])
+            .is_err());
+        assert!(write_only
+            .query_row::<String, _, _>("SELECT value FROM records LIMIT 1", [], |row| row.get(0))
+            .is_err());
+
+        let delete_only = SqliteTenantDatabase::open_with_operations(
+            root.path(),
+            "split-tenant",
+            &["delete".into()],
+        )
+        .unwrap();
+        assert!(delete_only
+            .execute_delete("DELETE FROM records WHERE id = 1", [])
+            .is_ok());
+        assert!(delete_only
+            .execute("INSERT INTO records(value) VALUES ('blocked')", [])
+            .is_err());
     }
 }

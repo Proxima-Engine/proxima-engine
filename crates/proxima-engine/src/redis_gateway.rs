@@ -32,6 +32,8 @@ struct Principal {
     client_hash: [u8; 32],
     upstream_user: String,
     upstream_password: String,
+    workload_identity: bool,
+    allowed_operations: Vec<String>,
 }
 pub struct RedisIdentityRegistry {
     users: HashMap<String, Principal>,
@@ -61,12 +63,25 @@ impl RedisIdentityRegistry {
             };
             let username = field("username")?;
             let tenant_id = field("tenant_id")?;
-            let hash = hex::decode(field("client_password_sha256")?).map_err(invalid)?;
-            let client_hash: [u8; 32] = hash.try_into().map_err(|_| {
-                invalid(format!(
-                    "users[{i}].client_password_sha256 must be 32 bytes"
-                ))
-            })?;
+            let workload_identity = r
+                .get("workload_identity")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let client_hash: [u8; 32] = if workload_identity {
+                if r.get("client_password_sha256").is_some() {
+                    return Err(invalid(format!(
+                        "users[{i}] must not contain client_password_sha256 when workload_identity is enabled"
+                    )));
+                }
+                [0u8; 32]
+            } else {
+                let hash = hex::decode(field("client_password_sha256")?).map_err(invalid)?;
+                hash.try_into().map_err(|_| {
+                    invalid(format!(
+                        "users[{i}].client_password_sha256 must be 32 bytes"
+                    ))
+                })?
+            };
             let upstream_user = field("upstream_username")?;
             let upstream_password = field("upstream_password")?;
             if username.len() > 128
@@ -105,6 +120,17 @@ impl RedisIdentityRegistry {
                     client_hash,
                     upstream_user,
                     upstream_password,
+                    workload_identity,
+                    allowed_operations: r
+                        .get("allowed_operations")
+                        .and_then(serde_json::Value::as_array)
+                        .map(|v| {
+                            v.iter()
+                                .filter_map(serde_json::Value::as_str)
+                                .map(str::to_owned)
+                                .collect()
+                        })
+                        .unwrap_or_default(),
                 },
             );
         }
@@ -112,6 +138,9 @@ impl RedisIdentityRegistry {
     }
     fn authenticate(&self, user: &str, password: &[u8]) -> Option<Principal> {
         let p = self.users.get(user)?;
+        if p.workload_identity {
+            return None;
+        }
         let got = Sha256::digest(password);
         let mut diff = 0u8;
         for (a, b) in got.iter().zip(p.client_hash.iter()) {
@@ -122,6 +151,11 @@ impl RedisIdentityRegistry {
         } else {
             None
         }
+    }
+
+    fn workload_identity_principal(&self, user: &str) -> Option<Principal> {
+        let principal = self.users.get(user)?;
+        principal.workload_identity.then(|| principal.clone())
     }
     pub fn principal_count(&self) -> usize {
         self.users.len()
@@ -219,7 +253,7 @@ async fn session(
     );
     let mut input = Vec::new();
     let mut auth_attempts = 0usize;
-    let principal = loop {
+    let (principal, resolved_secret) = loop {
         auth_attempts += 1;
         if auth_attempts > 3 {
             return Err(io::Error::new(
@@ -248,8 +282,42 @@ async fn session(
                 continue;
             }
         };
-        if let Some(p) = registry.authenticate(user, password) {
-            break p;
+        if let Some(principal) = registry.workload_identity_principal(user) {
+            let token = match std::str::from_utf8(password) {
+                Ok(value) if !value.is_empty() => value,
+                _ => {
+                    write_error(&mut *client, "invalid workload identity token").await?;
+                    continue;
+                }
+            };
+            if crate::workload_identity::verify_for_provider(
+                "redis",
+                &principal.tenant_id,
+                Some(token),
+            )
+            .await
+            .is_ok()
+            {
+                match crate::secret_manager::resolve_optional_for_tenant(
+                    "redis",
+                    &principal.tenant_id,
+                    token,
+                )
+                .await
+                {
+                    Ok(secret) => break (principal, secret),
+                    Err(_) => {
+                        write_error(&mut *client, "workload identity secret retrieval failed")
+                            .await?;
+                        continue;
+                    }
+                }
+            }
+            write_error(&mut *client, "workload identity verification failed").await?;
+            continue;
+        }
+        if let Some(principal) = registry.authenticate(user, password) {
+            break (principal, None);
         }
         write_error(&mut *client, "invalid credentials").await?;
     };
@@ -265,7 +333,10 @@ async fn session(
     let auth = vec![
         b"AUTH".to_vec(),
         principal.upstream_user.as_bytes().to_vec(),
-        principal.upstream_password.as_bytes().to_vec(),
+        resolved_secret
+            .as_deref()
+            .map(|value| value.as_bytes().to_vec())
+            .unwrap_or_else(|| principal.upstream_password.as_bytes().to_vec()),
     ];
     upstream.write_all(&encode_command(&auth)).await?;
     upstream.flush().await?;
@@ -335,6 +406,33 @@ async fn session(
                 continue;
             }
             _ => {}
+        }
+        let command_name = match std::str::from_utf8(&args[0]) {
+            Ok(value) => value,
+            Err(_) => {
+                write_error(&mut *client, "invalid Redis command encoding").await?;
+                continue;
+            }
+        };
+        let operation = match crate::operation_policy::classify_redis(command_name) {
+            Ok(value) => value,
+            Err(_) => {
+                write_error(
+                    &mut *client,
+                    "command is not in the tenant operation catalog",
+                )
+                .await?;
+                continue;
+            }
+        };
+        if !principal.allowed_operations.is_empty()
+            && !principal
+                .allowed_operations
+                .iter()
+                .any(|value| value == operation.as_str())
+        {
+            write_error(&mut *client, "operation denied by signed Proxima policy").await?;
+            continue;
         }
         if rewrite_keys(&mut args, &principal.tenant_id).is_err() {
             write_error(&mut *client, "command is not in the tenant-safe allowlist").await?;
@@ -494,4 +592,54 @@ fn client_tls(ca: &str) -> io::Result<ClientConfig> {
     Ok(ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth())
+}
+
+#[cfg(test)]
+mod workload_identity_registry_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_oidc_only_principal_without_static_client_password() {
+        let path = std::env::temp_dir().join(format!(
+            "proxima-redis-oidc-registry-{}.json",
+            std::process::id()
+        ));
+        let json = r#"{"users":[{
+            "username":"google_workload",
+            "tenant_id":"tenant-google",
+            "workload_identity":true,
+            "upstream_username":"tenant_google_acl",
+            "upstream_password":"upstream-only-secret"
+        }]}"#;
+        std::fs::write(&path, json).unwrap();
+        let registry = RedisIdentityRegistry::load(&path).unwrap();
+        let principal = registry
+            .workload_identity_principal("google_workload")
+            .unwrap();
+        assert_eq!(principal.tenant_id, "tenant-google");
+        assert!(principal.workload_identity);
+        assert!(registry
+            .authenticate("google_workload", b"not-a-token")
+            .is_none());
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_static_password_hash_on_oidc_only_principal() {
+        let path = std::env::temp_dir().join(format!(
+            "proxima-redis-oidc-invalid-{}.json",
+            std::process::id()
+        ));
+        let json = r#"{"users":[{
+            "username":"google_workload",
+            "tenant_id":"tenant-google",
+            "workload_identity":true,
+            "client_password_sha256":"0000000000000000000000000000000000000000000000000000000000000000",
+            "upstream_username":"tenant_google_acl",
+            "upstream_password":"upstream-only-secret"
+        }]}"#;
+        std::fs::write(&path, json).unwrap();
+        assert!(RedisIdentityRegistry::load(&path).is_err());
+        let _ = std::fs::remove_file(path);
+    }
 }

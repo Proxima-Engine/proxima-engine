@@ -207,6 +207,7 @@ fn runtime_capability_report_from(
         "dynamodb".to_owned(),
         "cassandra".to_owned(),
         "elasticsearch".to_owned(),
+        "opensearch".to_owned(),
     ]);
     provider_keys.sort();
 
@@ -225,6 +226,7 @@ fn runtime_capability_report_from(
             "dynamodb": true,
             "cassandra": true,
             "elasticsearch": true,
+            "opensearch": true,
             "opensearch_distribution": true
         },
         "gateway_binaries": {
@@ -246,7 +248,8 @@ fn runtime_capability_report_from(
             "oracle": "schema-owner-per-tenant",
             "dynamodb": "iam-leading-keys-per-tenant",
             "cassandra": "keyspace-and-role-per-tenant",
-            "elasticsearch": "native-role-dls-fls-per-tenant"
+            "elasticsearch": "native-role-dls-fls-per-tenant",
+            "opensearch": "native-role-dls-fls-per-tenant"
         }
     });
 
@@ -815,6 +818,129 @@ async fn attest_pending_aws_workload_bindings(
     Ok(())
 }
 
+/// Resolve tenant-specific database credentials from secret managers before a
+/// provider runtime is activated. The binding comes from the already verified
+/// signed Cloud bundle; the node's projected federation token is read only from
+/// a protected file and is never copied into runtime configuration or logs.
+async fn apply_tenant_secret_bindings(
+    credentials: &mut serde_json::Value,
+    provider_key: &str,
+    workload_bindings: &serde_json::Value,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    // SQLite enforces its boundary through private per-tenant files and OS ACLs;
+    // DynamoDB uses tenant-specific STS/IAM roles and SigV4 rather than passwords.
+    // Their native identity flows must not be coerced into password credentials.
+    if matches!(provider_key, "sqlite" | "dynamodb") {
+        return Ok(());
+    }
+    let users = credentials
+        .pointer_mut("/gateway_runtime_config/users")
+        .and_then(serde_json::Value::as_array_mut);
+    let Some(users) = users else {
+        return Ok(());
+    };
+
+    let configured = users.iter().any(|user| {
+        let tenant = user.get("tenant_id").and_then(serde_json::Value::as_str);
+        workload_bindings.as_array().is_some_and(|rows| {
+            rows.iter().any(|binding| {
+                binding.get("tenant_id").and_then(serde_json::Value::as_str) == tenant
+                    && (binding.get("secret_manager").is_some()
+                        || binding.get("secret_reference").is_some())
+            })
+        })
+    });
+    if !configured {
+        return Ok(());
+    }
+
+    let token_path = std::env::var_os("PROXIMA_SECRET_MANAGER_WORKLOAD_TOKEN_FILE")
+        .map(std::path::PathBuf::from)
+        .ok_or_else(|| io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "secret-manager bindings are configured but PROXIMA_SECRET_MANAGER_WORKLOAD_TOKEN_FILE is missing",
+        ))?;
+    let node_token = std::fs::read_to_string(token_path)?;
+    let node_token = node_token.trim();
+    if node_token.is_empty() || node_token.len() > 32 * 1024 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "node secret-manager workload token is empty or oversized",
+        )
+        .into());
+    }
+
+    let rows = workload_bindings.as_array().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "signed workload identity bindings must be an array",
+        )
+    })?;
+    for user in users {
+        let tenant_id = user
+            .get("tenant_id")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| uuid::Uuid::parse_str(value).is_ok())
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "runtime user has an invalid tenant_id",
+                )
+            })?;
+        let candidates = rows
+            .iter()
+            .filter(|binding| {
+                binding.get("tenant_id").and_then(serde_json::Value::as_str) == Some(tenant_id)
+                    && (binding.get("secret_manager").is_some()
+                        || binding.get("secret_reference").is_some())
+            })
+            .collect::<Vec<_>>();
+        if candidates.is_empty() {
+            continue;
+        }
+        if candidates.len() != 1 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "tenant has multiple secret-manager bindings; refusing ambiguous credential selection",
+            ).into());
+        }
+        let binding = candidates[0];
+        if binding.get("enabled").and_then(serde_json::Value::as_bool) != Some(true)
+            || binding
+                .get("verification_status")
+                .and_then(serde_json::Value::as_str)
+                != Some("verified")
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "tenant secret-manager binding is disabled, revoked, pending, or unverified",
+            )
+            .into());
+        }
+        let secret = proxima_engine::secret_manager::resolve_for_signed_binding(
+            provider_key,
+            binding,
+            node_token,
+        )
+        .await
+        .map_err(io::Error::other)?;
+        let user_object = user.as_object_mut().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "runtime user entry must be an object",
+            )
+        })?;
+        user_object.insert(
+            "password".to_owned(),
+            serde_json::Value::String(secret.as_str().to_owned()),
+        );
+        // The provider runtime receives the secret only in its in-memory
+        // decrypted configuration. The temporary Zeroizing value is cleared here.
+        drop(secret);
+    }
+    Ok(())
+}
+
 async fn pull_and_stage_database_config_once(
     mysql_runtime: &MysqlRuntime,
     mongo_runtime: &MongoRuntime,
@@ -971,12 +1097,6 @@ async fn pull_and_stage_database_config_once(
             .and_then(serde_json::Value::as_str)
             .ok_or("gateway runtime is missing")?;
         let runtime_available = match gateway_runtime {
-            "proxima-engine"
-            | "proxima-engine-native-sqlite"
-            | "proxima-engine-native-oracle"
-            | "proxima-engine-native-dynamodb"
-            | "proxima-engine-native-cassandra"
-            | "proxima-engine-native-search" => true,
             "proxima-mysql-gateway" => executable_dir
                 .join(format!("proxima-mysql-gateway{}", env::consts::EXE_SUFFIX))
                 .is_file(),
@@ -995,7 +1115,8 @@ async fn pull_and_stage_database_config_once(
                     env::consts::EXE_SUFFIX
                 ))
                 .is_file(),
-            "proxima-engine-native-sqlite"
+            "proxima-engine"
+            | "proxima-engine-native-sqlite"
             | "proxima-engine-native-oracle"
             | "proxima-engine-native-dynamodb"
             | "proxima-engine-native-cassandra"
@@ -1060,7 +1181,90 @@ async fn pull_and_stage_database_config_once(
                 &mut plaintext,
             )
             .map_err(|_| io::Error::other("database credential envelope authentication failed"))?;
-        let credentials: serde_json::Value = serde_json::from_slice(credentials)?;
+        let mut credentials: serde_json::Value = serde_json::from_slice(credentials)?;
+        apply_tenant_secret_bindings(&mut credentials, provider_key, &workload_bindings).await?;
+
+        // The workload identity registry was extracted from the signed node
+        // configuration bundle above. Verified and revoked Google/Entra identities
+        // activate OIDC authentication on protocol gateways.
+        let active_oidc_tenants: std::collections::HashSet<String> = workload_bindings
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|binding| {
+                matches!(
+                    binding
+                        .get("provider_key")
+                        .and_then(serde_json::Value::as_str),
+                    Some("google-cloud" | "microsoft-entra")
+                ) && matches!(
+                    binding
+                        .get("verification_status")
+                        .and_then(serde_json::Value::as_str),
+                    Some("verified" | "revoked")
+                )
+            })
+            .filter_map(|binding| {
+                binding
+                    .get("tenant_id")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+            })
+            .collect();
+
+        if let Some(runtime) = credentials
+            .get_mut("gateway_runtime_config")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            if let Some(users) = runtime
+                .get_mut("users")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                for user in users {
+                    let tenant_id = user
+                        .get("tenant_id")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default();
+
+                    if !active_oidc_tenants.contains(tenant_id) {
+                        continue;
+                    }
+
+                    match provider_key {
+                        "mysql" | "mariadb" => {
+                            if let Some(object) = user.as_object_mut() {
+                                object.remove("password_sha1");
+                                object.remove("password_sha256");
+                                object.insert(
+                                    "auth_plugin".into(),
+                                    serde_json::Value::String("mysql_clear_password".into()),
+                                );
+                                object.insert(
+                                    "workload_identity".into(),
+                                    serde_json::Value::Bool(true),
+                                );
+                            }
+                        }
+                        "mongodb" => {
+                            user["workload_identity_required"] = serde_json::Value::Bool(true);
+                        }
+                        "redis" => {
+                            if let Some(object) = user.as_object_mut() {
+                                object.remove("client_password_sha256");
+                                object.insert(
+                                    "workload_identity".into(),
+                                    serde_json::Value::Bool(true),
+                                );
+                            }
+                        }
+                        "sqlserver" => {
+                            user["workload_identity_required"] = serde_json::Value::Bool(true);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         let assignment_id = record
             .get("assignment_id")
             .and_then(serde_json::Value::as_str)
@@ -1120,6 +1324,56 @@ async fn pull_and_stage_database_config_once(
         item.as_object_mut().unwrap().remove("credentials");
         staged.push(item);
     }
+
+    // Validate every Cloud policy deployment against the authenticated assignment
+    // before any provider runtime is reconciled. A malformed, substituted or
+    // stale policy aborts this configuration generation (fail closed).
+    let policy_values = bundle
+        .get("policy_deployments")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut validated_policies = Vec::with_capacity(policy_values.len());
+    let mut policy_capability_errors = std::collections::HashSet::new();
+    for policy_value in &policy_values {
+        let assignment_id = policy_value
+            .get("assignment_id")
+            .and_then(serde_json::Value::as_str)
+            .ok_or("policy deployment assignment_id missing")?;
+        let assignment = staged
+            .iter_mut()
+            .find(|record| {
+                record
+                    .get("assignment_id")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(assignment_id)
+            })
+            .ok_or("policy deployment references an assignment absent from the signed bundle")?;
+        let validated =
+            proxima_engine::policy_deployment::validate_deployment(policy_value, assignment)?;
+        let allowed = validated.policy.allowed_operations.clone();
+        if proxima_engine::operation_policy::validate_provider_capability(
+            validated.plan.provider,
+            &allowed,
+        )
+        .is_err()
+        {
+            policy_capability_errors.insert(validated.deployment_id);
+        }
+        assignment
+            .as_object_mut()
+            .ok_or("assignment entry must be an object")?
+            .insert(
+                "validated_policy_deployment".to_owned(),
+                serde_json::to_value(&validated)?,
+            );
+        validated_policies.push(validated);
+    }
+    let policy_registry_path = proxima_engine::policy_deployment::default_registry_path();
+    proxima_engine::policy_deployment::persist_registry(
+        &policy_registry_path,
+        &validated_policies,
+    )?;
 
     let identity_path = env::var_os("PROXIMA_NODE_IDENTITY_PATH")
         .map(PathBuf::from)
@@ -1361,6 +1615,15 @@ async fn pull_and_stage_database_config_once(
         let state_key = hex::encode(Sha256::digest(assignment_id.as_bytes()));
         let state_path = state_dir.join(format!("{state_key}.json"));
         let mut state = runtime_reconciliation::load(&state_path)?;
+        if validated_policies.iter().any(|policy| {
+            policy.assignment_id.to_string() == assignment_id
+                && policy_capability_errors.contains(&policy.deployment_id)
+        }) {
+            state.mark_failed("CUSTOM_OPERATION_ENFORCEMENT_UNAVAILABLE")?;
+            runtime_reconciliation::persist(&state_path, &state)?;
+            tracing::error!(assignment_id, "provider cannot express the requested custom operation allow-list; policy and assignment remain inactive");
+            continue;
+        }
         let Some(credentials) = decrypted_credentials.get(assignment_id) else {
             state.mark_failed("CREDENTIAL_BUNDLE_MISSING")?;
             runtime_reconciliation::persist(&state_path, &state)?;
@@ -1515,6 +1778,54 @@ async fn pull_and_stage_database_config_once(
                 tracing::error!(assignment_id, %error, "gateway assignment activation failed");
             }
         }
+    }
+
+    // Report policy state only after the corresponding assignment runtime has
+    // completed reconciliation. Baseline isolation can be acknowledged from the
+    // provider adapter's applied state. A non-empty custom operation list is not
+    // acknowledged until an adapter has installed and verified that exact grant /
+    // command policy; this deliberately prevents Cloud from activating a policy
+    // that the provider has not actually enforced.
+    for policy in &validated_policies {
+        if policy.status == "applied" {
+            continue;
+        }
+        let state_key = hex::encode(Sha256::digest(policy.assignment_id.to_string().as_bytes()));
+        let state_path = state_dir.join(format!("{state_key}.json"));
+        let state = runtime_reconciliation::load(&state_path)?;
+        let runtime_ready = state.phase == RuntimePhase::Applied
+            && state.runtime_health_passed
+            && state.applied_revision == Some(state.desired_revision);
+        let capability_ready = !policy_capability_errors.contains(&policy.deployment_id);
+        let enforced = runtime_ready && capability_ready;
+        let status = if enforced { "applied" } else { "failed" };
+        let error_code = if enforced {
+            None
+        } else if !capability_ready {
+            Some("CUSTOM_OPERATION_ENFORCEMENT_UNAVAILABLE")
+        } else if !runtime_ready {
+            Some("PROVIDER_RUNTIME_NOT_APPLIED")
+        } else {
+            Some("CUSTOM_OPERATION_ENFORCEMENT_UNAVAILABLE")
+        };
+        let timestamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
+        let ack = proxima_engine::policy_deployment::signed_ack(
+            policy,
+            uuid::Uuid::parse_str(&node_id)?,
+            uuid::Uuid::parse_str(&organization_id)?,
+            uuid::Uuid::new_v4(),
+            timestamp,
+            status,
+            enforced,
+            error_code,
+            &signing_key,
+        )?;
+        client
+            .post(&ack_url.replace("/api/v1/nodes/config/ack", "/api/v1/nodes/policies/ack"))
+            .json(&ack)
+            .send()
+            .await?
+            .error_for_status()?;
     }
 
     if let Some(verifier) = verifier {
@@ -1692,6 +2003,27 @@ fn write_gateway_secret_manifest(
             .get("gateway_runtime_config")
             .cloned()
             .ok_or("gateway runtime config missing")?;
+        // Carry the exact signed Cloud allow-list into every tenant principal
+        // consumed by the provider gateways. The registry is generated only
+        // from the already HMAC-verified policy deployment above.
+        if let Some(operations) = assignment
+            .pointer("/validated_policy_deployment/policy/allowed_operations")
+            .and_then(serde_json::Value::as_array)
+        {
+            if let Some(users) = runtime
+                .get_mut("users")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                for user in users {
+                    if let Some(object) = user.as_object_mut() {
+                        object.insert(
+                            "allowed_operations".into(),
+                            serde_json::Value::Array(operations.clone()),
+                        );
+                    }
+                }
+            }
+        }
         let mut files = serde_json::Map::new();
         let mut add_file = |key: &str, source: &str| -> io::Result<()> {
             let bytes = fs::read(source)?;
@@ -1865,6 +2197,21 @@ fn write_gateway_secret_manifest(
                                             io::Error::other("SQL Server tenant database missing")
                                         })?
                                         .to_owned(),
+                                    workload_identity_required: user
+                                        .get("workload_identity_required")
+                                        .and_then(serde_json::Value::as_bool)
+                                        .unwrap_or(false),
+                                    allowed_operations: user
+                                        .get("allowed_operations")
+                                        .and_then(serde_json::Value::as_array)
+                                        .map(|values| {
+                                            values
+                                                .iter()
+                                                .filter_map(serde_json::Value::as_str)
+                                                .map(str::to_owned)
+                                                .collect()
+                                        })
+                                        .unwrap_or_default(),
                                 })
                             },
                         )
