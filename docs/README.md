@@ -44,6 +44,7 @@ Each guide identifies its actual enforcement mechanism. A protocol gateway, nati
 - [Workload identity and secret-manager integration](SECRET-MANAGER-INTEGRATION.md) — tenant-bound workload token admission, four secret-manager backends, runtime coverage and rotation boundaries.
 - [Open-source security boundary](OPEN_SOURCE_SCOPE.md) — Engine repository contents and the separation between the customer-side runtime and hosted management services.
 - [Tenant credential revocation and session enforcement](TENANT_CREDENTIAL_REVOCATION.md) — revocation scope, provider behavior and acknowledgement.
+- [Audit evidence and external exports](AUDIT_EVIDENCE_AND_EXPORTS.md) — separates the Engine's signed local evidence ledger from hosted audit-event exports.
 - [Security architecture](SECURITY.md) — deployment controls, threat boundaries and security operations.
 - [Cloud-to-Engine runtime lifecycle](CLOUD_ENGINE_RUNTIME_LIFECYCLE.md) — desired configuration, reconciliation and node acknowledgement.
 - [AP-TIS v1.0 technical specification](standard/AGATA-TENANT-ISOLATION-STANDARD-v1.md) — normative tenant-isolation requirements and provider profiles.
