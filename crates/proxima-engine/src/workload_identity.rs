@@ -393,6 +393,23 @@ pub async fn verify_for_tenant(tenant_id: &str, token: Option<&str>) -> Result<(
     Err(last_error)
 }
 
+
+/// Verify a workload token at a provider gateway boundary.
+///
+/// OIDC admission is tenant-bound and uses the same verified registry for the
+/// supported network gateway providers. Provider-specific secret resolution is
+/// performed separately after this verification succeeds.
+pub async fn verify_for_provider(
+    provider: &str,
+    tenant_id: &str,
+    token: Option<&str>,
+) -> Result<(), String> {
+    if !matches!(provider, "mysql" | "mariadb" | "redis" | "sqlserver") {
+        return Err("workload identity is not enabled for this provider runtime".into());
+    }
+    verify_for_tenant(tenant_id, token).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

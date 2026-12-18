@@ -41,6 +41,7 @@ Each guide identifies its actual enforcement mechanism. A protocol gateway, nati
 - [Tenant isolation walkthrough](TENANT_ISOLATION.md) — executable provider-specific examples.
 - [Custom operation enforcement](policies/CUSTOM-OPERATION-ENFORCEMENT.md) — read, write and delete allow-lists, provider capability constraints and fail-closed behavior.
 - [Signed policy deployment](policies/SIGNED-POLICY-DEPLOYMENT.md) — signed configuration intake, assignment binding, policy validation, local registry and authenticated acknowledgement.
+- [Workload identity and secret-manager integration](SECRET-MANAGER-INTEGRATION.md) — tenant-bound workload token admission, four secret-manager backends, runtime coverage and rotation boundaries.
 - [Open-source security boundary](OPEN_SOURCE_SCOPE.md) — Engine repository contents and the separation between the customer-side runtime and hosted management services.
 - [Tenant credential revocation and session enforcement](TENANT_CREDENTIAL_REVOCATION.md) — revocation scope, provider behavior and acknowledgement.
 - [Security architecture](SECURITY.md) — deployment controls, threat boundaries and security operations.

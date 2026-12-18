@@ -31,6 +31,26 @@ impl MysqlUpstream {
         Ok(Self { pool })
     }
 
+
+    /// Creates a pool using a secret-manager password override while retaining
+    /// the configured CA bundle and normal certificate/hostname verification.
+    pub fn from_url_with_ca_and_password(
+        url: &str,
+        ca_file: Option<&Path>,
+        password: &str,
+    ) -> Result<Self, mysql_async::Error> {
+        let opts = Opts::from_url(url)?;
+        let builder = OptsBuilder::from_opts(opts).pass(Some(password.to_owned()));
+        let pool = if let Some(ca_file) = ca_file {
+            Pool::new(builder.ssl_opts(Some(SslOpts::default().with_root_certs(vec![
+                ca_file.to_path_buf().into(),
+            ]))))
+        } else {
+            Pool::new(builder)
+        };
+        Ok(Self { pool })
+    }
+
     /// Acquires a real upstream connection.
     pub async fn get_connection(&self) -> Result<Conn, mysql_async::Error> {
         self.pool.get_conn().await
