@@ -687,54 +687,6 @@ mod workload_identity_registry_tests {
     }
 }
 
-#[cfg(test)]
-mod workload_identity_registry_tests {
-    use super::*;
-
-    #[test]
-    fn workload_identity_principal_uses_cleartext_plugin_only_for_tls_gateway() {
-        let json = r#"{"users":[{
-            "username":"google_workload",
-            "tenant_id":"tenant-google",
-            "database":"tenant_google_db",
-            "upstream_url":"mysql://upstream:secret@127.0.0.1:3306/tenant_google_db",
-            "workload_identity":true,
-            "auth_plugin":"mysql_clear_password"
-        }]}"#;
-        let registry = MysqlIdentityRegistry::from_json(json).unwrap();
-        assert_eq!(
-            registry.auth_plugin_for_username(b"google_workload"),
-            "mysql_clear_password"
-        );
-        let principal = registry
-            .workload_identity_principal(b"google_workload")
-            .unwrap();
-        assert_eq!(principal.tenant_id, "tenant-google");
-        assert!(principal.workload_identity);
-        assert!(registry
-            .authenticate(
-                "mysql_clear_password",
-                b"google_workload",
-                b"12345678901234567890",
-                b"not-a-token"
-            )
-            .is_none());
-    }
-
-    #[test]
-    fn workload_identity_entry_rejects_static_password_verifiers() {
-        let json = r#"{"users":[{
-            "username":"google_workload",
-            "tenant_id":"tenant-google",
-            "database":"tenant_google_db",
-            "upstream_url":"mysql://upstream:secret@127.0.0.1:3306/tenant_google_db",
-            "workload_identity":true,
-            "password_sha1":"0000000000000000000000000000000000000000"
-        }]}"#;
-        assert!(MysqlIdentityRegistry::from_json(json).is_err());
-    }
-}
-
 impl std::fmt::Debug for TenantPrincipal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("TenantPrincipal")
