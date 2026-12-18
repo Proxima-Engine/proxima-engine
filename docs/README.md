@@ -1,6 +1,6 @@
 # Proxima Engine documentation
 
-This documentation is the technical reference for installing, integrating, securing, verifying and operating the customer-deployed Engine. Select the provider and deployment model that match the environment. Provider-specific behavior is documented explicitly; shared security contracts are described independently of any one database.
+Technical guides for installing, configuring, integrating, securing, verifying and operating Proxima Engine. Start with the quickstart, then select the provider guide and runtime workflow for the database environment.
 
 ## Install and run
 
@@ -41,10 +41,10 @@ Each guide identifies its actual enforcement mechanism. A protocol gateway, nati
 - [Tenant isolation walkthrough](TENANT_ISOLATION.md) — executable provider-specific examples.
 - [Custom operation enforcement](policies/CUSTOM-OPERATION-ENFORCEMENT.md) — read, write and delete allow-lists, provider capability constraints and fail-closed behavior.
 - [Signed policy deployment](policies/SIGNED-POLICY-DEPLOYMENT.md) — signed configuration intake, assignment binding, policy validation, local registry and authenticated acknowledgement.
-- [Workload identity and secret-manager integration](SECRET-MANAGER-INTEGRATION.md) — tenant-bound workload token admission, four secret-manager backends, runtime coverage and rotation boundaries.
+- [Workload identity and secret-manager integration](SECRET-MANAGER-INTEGRATION.md) — tenant-bound workload token admission, four secret-manager backends, tenant-bound credential resolution and provider runtime integration.
 - [Open-source security boundary](OPEN_SOURCE_SCOPE.md) — Engine repository contents and the separation between the customer-side runtime and hosted management services.
-- [Tenant credential revocation and session enforcement](TENANT_CREDENTIAL_REVOCATION.md) — revocation scope, provider behavior and acknowledgement.
-- [Audit evidence and external exports](AUDIT_EVIDENCE_AND_EXPORTS.md) — separates the Engine's signed local evidence ledger from hosted audit-event exports.
+- [Tenant credential revocation and session enforcement](TENANT_CREDENTIAL_REVOCATION.md) — tenant-token lifecycle, all thirteen provider revocation actions and node acknowledgements.
+- [Audit evidence and external exports](AUDIT_EVIDENCE_AND_EXPORTS.md) — signed Engine evidence, verification and audit export workflow.
 - [Security architecture](SECURITY.md) — deployment controls, threat boundaries and security operations.
 - [Cloud-to-Engine runtime lifecycle](CLOUD_ENGINE_RUNTIME_LIFECYCLE.md) — desired configuration, reconciliation and node acknowledgement.
 - [AP-TIS v1.0 technical specification](standard/AGATA-TENANT-ISOLATION-STANDARD-v1.md) — normative tenant-isolation requirements and provider profiles.
