@@ -56,7 +56,6 @@ The repository maintains thirteen distinct provider profiles. Elasticsearch and 
 - [Secret manager integration](docs/SECRET-MANAGER-INTEGRATION.md): supported secret-manager adapters, resolution scope and provider-specific runtime coverage.
 - [Tenant credential revocation](docs/TENANT_CREDENTIAL_REVOCATION.md): revocation propagation and provider-specific session behavior.
 - [Audit evidence and external exports](docs/AUDIT_EVIDENCE_AND_EXPORTS.md): Engine-local signed evidence versus hosted audit export responsibilities.
-- [TLS configuration](docs/TLS.md): transport security and certificate configuration.
 - [Node enrollment](docs/NODE_ENROLLMENT.md): Engine identity enrollment and bootstrap contract.
 - [Cloud control-plane boundary](docs/CLOUD_CONTROL_PLANE.md): Engine-side runtime responsibilities and the boundary with hosted management services.
 
