@@ -34,7 +34,7 @@ A valid identity alone does not authorize access to every tenant. A tenant ident
 
 ## Provider-aware reference model
 
-The Engine repository includes a bounded finite-state reference model at `crates/proxima-engine/tests/formal_isolation_model.rs`. It explores organization membership, tenant ownership, provider binding, physical-session assignment, tenant switching, identity expiry and clearing, monotonic binding revisions, revocation application and revision-bound acknowledgements across the twelve supported database families.
+The Engine repository includes a bounded finite-state reference model at `crates/proxima-engine/tests/formal_isolation_model.rs`. It explores organization membership, tenant ownership, provider binding, physical-session assignment, tenant switching, identity expiry and clearing, monotonic binding revisions, revocation application and revision-bound acknowledgements across the thirteen supported database families.
 
 The reference model executes selected authorization and session transitions across the supported provider profiles. Its results are recorded alongside the provider-specific runtime and acceptance tests for the database versions under evaluation.
 
@@ -108,7 +108,8 @@ Each integration retains its native authorization model. The PostgreSQL signed t
 | Oracle Database | Dedicated schema owner and least-privilege grants; optional VPD |
 | Amazon DynamoDB | IAM resource scope and tenant partition-key conditions |
 | Apache Cassandra | Keyspace-scoped roles and permissions |
-| Elasticsearch / OpenSearch | Provider-native roles and tenant index authorization |
+| Elasticsearch | Provider-native roles and tenant index authorization |
+| OpenSearch | OpenSearch Security roles and tenant index authorization |
 
 Revocation and existing-session behavior differ by provider. The exact action, acknowledgement condition and residual session behavior are defined in [Tenant Credential Revocation and Session Enforcement](TENANT_CREDENTIAL_REVOCATION.md).
 

@@ -2,7 +2,7 @@
 
 Proxima Engine is the customer-deployed Rust data plane for Agata Proxima. It connects applications to existing database services and applies provider-specific tenant identity and access boundaries. Customers keep their databases, application drivers and data.
 
-The Engine supports twelve database systems through protocol gateways and native provider integrations. Each provider retains its own authentication, authorization and operational model; see the linked provider guide for its exact boundary and setup.
+The Engine supports thirteen database systems through protocol gateways and native provider integrations. Each provider retains its own authentication, authorization and operational model; see the linked provider guide for its exact boundary and setup.
 
 ## Platform view
 
@@ -21,7 +21,7 @@ flowchart TB
   subgraph Data["Existing database services"]
     P[("PostgreSQL / CockroachDB")]
     M[("MySQL / MariaDB / SQL Server")]
-    DOC[("MongoDB / Redis / Elasticsearch")]
+    DOC[("MongoDB / Redis / Elasticsearch / OpenSearch")]
     NAT[("SQLite / Oracle / DynamoDB / Cassandra")]
   end
   A --> D --> I
@@ -47,7 +47,8 @@ flowchart TB
 | Oracle Database | Native provisioning module | Dedicated schema owner and least-privilege grants |
 | Amazon DynamoDB | Native IAM policy integration | Exact table resource and tenant partition-key condition |
 | Apache Cassandra | Native provisioning module | Keyspace-per-tenant role and restricted grants |
-| Elasticsearch / OpenSearch | Native security API integration | Tenant index namespace and provider-native role permissions |
+| Elasticsearch | Elasticsearch security API integration | Tenant index namespace and Elasticsearch-native role permissions |
+| OpenSearch | OpenSearch Security API integration | Tenant index namespace and OpenSearch Security role permissions |
 
 ## Request and enforcement flow
 

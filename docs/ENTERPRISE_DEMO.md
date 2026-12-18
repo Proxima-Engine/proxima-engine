@@ -625,7 +625,7 @@ Keep the terminal output and report visible. Show the exact provider selected fo
 
 ## 9. Ports and local services
 
-The provider acceptance fixtures bind to loopback interfaces where they create local services. The live workload profiles connect to the endpoints configured in the tenant connection profile JSON. Networked provider ports are listed below; SQLite uses local files, DynamoDB uses the AWS endpoint and Elasticsearch/OpenSearch use their configured HTTPS endpoints.
+The provider acceptance fixtures bind to loopback interfaces where they create local services. The live workload profiles connect to the endpoints configured in the tenant connection profile JSON. Networked provider ports are listed below; SQLite uses local files, DynamoDB uses the AWS endpoint and Elasticsearch and OpenSearch use their configured HTTPS endpoints.
 
 | Provider / service | Host port | Purpose |
 |---|---:|---|

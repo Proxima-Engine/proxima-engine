@@ -203,7 +203,7 @@ mod tests {
         }
     }
     #[test]
-    fn compiles_all_twelve_provider_families() {
+    fn compiles_all_thirteen_provider_families() {
         let providers = [
             Provider::Postgresql,
             Provider::Mysql,
@@ -217,6 +217,7 @@ mod tests {
             Provider::Dynamodb,
             Provider::Cassandra,
             Provider::Elasticsearch,
+            Provider::Opensearch,
         ];
         for p in providers {
             let plan = compile(&policy(), p).unwrap();

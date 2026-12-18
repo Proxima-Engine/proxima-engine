@@ -107,7 +107,7 @@ If authentication fails, compare the client principal and tenant mapping with th
 
 ## Use the shared Agata Proxima SDK and CLI
 
-The SDK and `agata` CLI are shared across all twelve database providers. You do not install a separate SDK or CLI for redis. Download the integration starter kit from the public developer downloads page and extract it.
+The SDK and `agata` CLI are shared across all thirteen database providers. You do not install a separate SDK or CLI for redis. Download the integration starter kit from the public developer downloads page and extract it.
 
 Linux/macOS:
 

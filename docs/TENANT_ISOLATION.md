@@ -203,7 +203,7 @@ The five-second polling cadence is not a remote-revocation guarantee. The securi
 
 ### Provider scope
 
-The signed token-fingerprint protocol above applies to the PostgreSQL tenant-token authentication and relay path. It does not revoke arbitrary credentials directly inside every database product. MySQL, MariaDB, CockroachDB, MongoDB, Redis, SQL Server, SQLite, Oracle, DynamoDB, Cassandra and Elasticsearch/OpenSearch continue to use their provider-specific identity, tenant-binding, privilege and revocation controls. Do not interpret the PostgreSQL token ledger as universal native-credential revocation.
+The signed token-fingerprint protocol above applies to the PostgreSQL tenant-token authentication and relay path. It does not revoke arbitrary credentials directly inside every database product. MySQL, MariaDB, CockroachDB, MongoDB, Redis, SQL Server, SQLite, Oracle, DynamoDB, Cassandra and Elasticsearch and OpenSearch continue to use their provider-specific identity, tenant-binding, privilege and revocation controls. Do not interpret the PostgreSQL token ledger as universal native-credential revocation.
 
 ### Metrics and operational evidence
 

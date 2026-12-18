@@ -72,12 +72,12 @@ if ((NO_BUILD==0)); then
  if need engine_build cargo; then run_case engine_build "Build debug and release workspace binaries" build_engine_binaries; else skip engine_build "Cargo is not installed." "Install the stable Rust toolchain and Cargo."; fi
 fi
 if need formal_model cargo; then
- run_case formal_model "Bounded tenant identity, binding revocation and provider-mismatch invariants across all twelve database families" bash scripts/verify-formal-isolation-model.sh
+ run_case formal_model "Bounded tenant identity, binding revocation and provider-mismatch invariants across all thirteen database families" bash scripts/verify-formal-isolation-model.sh
 else
  skip formal_model "Cargo is not installed." "Install stable Rust and Cargo."
 fi
 if need universal_policy cargo; then
- run_case universal_policy "Fail-closed universal policy compilation across twelve database provider profiles" cargo test -p proxima-engine universal_policy::tests -- --nocapture
+ run_case universal_policy "Fail-closed universal policy compilation across thirteen database provider profiles" cargo test -p proxima-engine universal_policy::tests -- --nocapture
  run_case isolation_assurance "Deterministic evidence scoring; critical skips/failures block release" cargo test -p proxima-engine isolation_assurance::tests -- --nocapture
  run_case threat_detection "Rule-based cross-tenant, revoked credential and identity anomaly escalation" cargo test -p proxima-engine threat_detection::tests -- --nocapture
  run_case workload_identity "Signed workload binding registry, exact OIDC claims, JWKS verification and token stripping" cargo test -p proxima-engine workload_identity::tests -- --nocapture

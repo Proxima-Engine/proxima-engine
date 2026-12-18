@@ -12,7 +12,7 @@ Cloud does not replace customer databases or require direct public access to cus
 
 ## Supported database systems
 
-The platform catalogue covers twelve database systems:
+The platform catalogue covers thirteen database systems:
 
 1. PostgreSQL
 2. MySQL
@@ -25,7 +25,8 @@ The platform catalogue covers twelve database systems:
 9. Oracle Database
 10. Amazon DynamoDB
 11. Apache Cassandra
-12. Elasticsearch / OpenSearch
+12. Elasticsearch
+13. OpenSearch
 
 Each provider has its own runtime and tenant-isolation model. A policy or verification result for one provider must not be represented as proof for another provider.
 

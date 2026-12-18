@@ -1,6 +1,6 @@
 # Verification and test guide
 
-Use this guide to run the Engine test suite, exercise tenant isolation across PostgreSQL, MySQL, MariaDB, CockroachDB, MongoDB, Redis, SQLite, Oracle, SQL Server's native database-per-tenant profile, Cassandra's keyspace-per-tenant profile, DynamoDB IAM policy helpers and Elasticsearch/OpenSearch native-role policy helpers, verify the Docker image build and PgBouncer transaction-pool separation, inspect runtime endpoints, and validate signed local evidence. Record the exact source commit and toolchain with each result.
+Use this guide to run the Engine test suite, exercise tenant isolation across PostgreSQL, MySQL, MariaDB, CockroachDB, MongoDB, Redis, SQLite, Oracle, SQL Server's native database-per-tenant profile, Cassandra's keyspace-per-tenant profile, DynamoDB IAM policy helpers and Elasticsearch and OpenSearch native-role policy helpers, verify the Docker image build and PgBouncer transaction-pool separation, inspect runtime endpoints, and validate signed local evidence. Record the exact source commit and toolchain with each result.
 
 ## Unified tenant-security acceptance
 ## Bounded formal reference model
@@ -11,7 +11,7 @@ Run the provider-aware identity and revocation model:
 bash scripts/verify-formal-isolation-model.sh
 ```
 
-The model explores the shared tenant-boundary invariants across all twelve
+The model explores the shared tenant-boundary invariants across all thirteen
 provider families. It complements, but does not replace, real-provider
 acceptance. The unified runner executes it automatically and records a
 separate `formal_model` result.
@@ -174,7 +174,7 @@ The maximum lifetime is 900 seconds (15 minutes). The Engine records used nonces
 
 ## 8. CI workflow
 
-The [Rust CI workflow](https://github.com/Proxima-Engine/proxima-engine/actions/workflows/ci.yml) runs on pushes to `main` and pull requests targeting `main`. It provisions PostgreSQL 17, MySQL 8.0, MariaDB 11.4 and MongoDB 8; runs Rust and CLI suites; builds the release engine and released gateway binaries; and executes real two-tenant acceptance for MySQL, MariaDB, PostgreSQL, CockroachDB 25.2, MongoDB 8, and the Cassandra keyspace/role profile when its service job is enabled. It also exercises SQLite's embedded file boundary and Oracle's schema-per-tenant profile, plus the restricted Redis gateway and SQL Server native profile in their dedicated CI jobs. DynamoDB's IAM `LeadingKeys` condition requires a real AWS-account test; DynamoDB Local is insufficient. Elasticsearch and OpenSearch require independent real-cluster acceptance for their respective security APIs and are not certified by helper unit tests. CI build/test success is not equivalent to all-twelve-provider production acceptance.
+The [Rust CI workflow](https://github.com/Proxima-Engine/proxima-engine/actions/workflows/ci.yml) runs on pushes to `main` and pull requests targeting `main`. It provisions PostgreSQL 17, MySQL 8.0, MariaDB 11.4 and MongoDB 8; runs Rust and CLI suites; builds the release engine and released gateway binaries; and executes real two-tenant acceptance for MySQL, MariaDB, PostgreSQL, CockroachDB 25.2, MongoDB 8, and the Cassandra keyspace/role profile when its service job is enabled. It also exercises SQLite's embedded file boundary and Oracle's schema-per-tenant profile, plus the restricted Redis gateway and SQL Server native profile in their dedicated CI jobs. DynamoDB's IAM `LeadingKeys` condition requires a real AWS-account test; DynamoDB Local is insufficient. Elasticsearch and OpenSearch require independent real-cluster acceptance for their respective security APIs and are not certified by helper unit tests. CI build/test success is not equivalent to all-thirteen-provider production acceptance.
 
 A green workflow run is direct evidence that those configured checks passed for its commit. For deployment acceptance, also verify the target environment's TLS, database roles/RLS, network policy, persistence, and recovery procedures.
 
@@ -264,7 +264,7 @@ It verifies own-partition reads/writes, cross-tenant GetItem and Query denial, a
 
 ## Universal policy and evidence assurance
 
-The Engine exposes a typed, fail-closed provider policy compiler in `universal_policy.rs`. It emits declarative provider profiles for the twelve supported database families; it does not interpolate identifiers into SQL or claim a provider has capabilities it does not have. Provider limitations are included in every plan. Run `cargo test -p proxima-engine universal_policy::tests` and `cargo test -p proxima-engine isolation_assurance::tests`.
+The Engine exposes a typed, fail-closed provider policy compiler in `universal_policy.rs`. It emits declarative provider profiles for the thirteen supported database families; it does not interpolate identifiers into SQL or claim a provider has capabilities it does not have. Provider limitations are included in every plan. Run `cargo test -p proxima-engine universal_policy::tests` and `cargo test -p proxima-engine isolation_assurance::tests`.
 
 `python3 scripts/run-isolation-chaos.py` creates a deterministic fault-scenario manifest. Manifest entries remain `NOT_EXECUTED` until connected to a real runtime fault-injection adapter; this output is not test evidence and must never be counted as PASS.
 
