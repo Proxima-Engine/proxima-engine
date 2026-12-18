@@ -1,101 +1,88 @@
-# Workload identity and secret-manager integration
+# Secret Manager Integration
 
-## Purpose and trust boundaries
-
-The Engine can validate a tenant-bound workload identity at supported protocol gateways and resolve an optional tenant-bound database credential from an external secret manager. The two operations are separate:
-
-1. Workload identity validation proves that the connecting workload is registered, verified and bound to the requested tenant.
-2. Secret resolution retrieves the configured credential using the Engine host's workload identity or a protected Vault token.
-
-Cloud stores the workload binding and secret-manager reference in the authenticated node configuration. The Engine reads the signed registry, validates the tenant binding and performs secret retrieval locally. Cloud does not receive the resolved secret value.
+Proxima Engine integrates tenant workload identity with external secret managers. Secret references are delivered in the signed Engine configuration; the Engine validates the tenant binding and resolves the configured value on the customer host.
 
 ## Supported secret managers
 
-| Backend identifier | Reference format | Runtime authentication |
+| Secret manager | Reference | Engine authentication |
 |---|---|---|
-| `aws-secrets-manager` | AWS Secrets Manager secret ID or ARN | AWS SDK default credential chain, including the host's assigned IAM role |
-| `google-secret-manager` | `projects/{project}/secrets/{secret}/versions/{version}` | Google Compute Engine metadata service and the attached service account |
-| `azure-key-vault` | HTTPS URL under `{vault}.vault.azure.net/secrets/{name}/{version}` | Azure managed identity through the instance metadata service |
-| `hashicorp-vault` | KV v2 path, optionally followed by `#field` | `VAULT_ADDR` and `VAULT_TOKEN` supplied to the Engine service |
+| AWS Secrets Manager | Secret ID or ARN | AWS SDK credential chain and the Engine host IAM role |
+| Google Secret Manager | Project, secret and version resource | Attached Google service account through the metadata service |
+| Azure Key Vault | HTTPS secret URL and version | Azure managed identity |
+| HashiCorp Vault | KV v2 path, optional `#field` | `VAULT_ADDR` and service-scoped `VAULT_TOKEN` |
 
-The Google Secret Manager reference must identify a project, secret and version. Azure references must use HTTPS and the Azure Key Vault host suffix. HashiCorp Vault references default to the `value` field when no field suffix is supplied.
+## Database runtime integration
 
-## Runtime coverage
+| Provider | Identity and credential integration |
+|---|---|
+| PostgreSQL | Tenant role, signed tenant context and protected credential handoff |
+| MySQL | Tenant-bound workload identity and runtime secret resolution for the upstream account |
+| MariaDB | Tenant-bound workload identity and runtime secret resolution for the upstream account |
+| CockroachDB | Tenant role, signed tenant context and protected credential handoff |
+| MongoDB | Tenant SCRAM identity and provider-native credential configuration |
+| Redis | Tenant-bound workload identity and runtime secret resolution for the tenant ACL credential |
+| Microsoft SQL Server | Tenant-bound workload-token validation through the TDS gateway |
+| SQLite | Private tenant database-file identity and operating-system access |
+| Oracle Database | Tenant schema owner and separate application account |
+| Amazon DynamoDB | Tenant IAM role and SigV4 credentials |
+| Apache Cassandra | Tenant login role and keyspace permissions |
+| Elasticsearch | Tenant user, role and index namespace |
+| OpenSearch | Tenant user, Security role and index namespace |
 
-Secret retrieval is currently integrated at these Engine request paths:
+Google Cloud and Microsoft Entra workload tokens are validated against the verified tenant workload registry on the supported gateway paths. AWS IAM uses the Engine node's STS identity attestation. Secret-manager retrieval uses the Engine host's cloud identity or the configured Vault service token.
 
-| Runtime | Workload identity admission | Secret-manager resolution |
-|---|---|---|
-| MySQL | Tenant-bound bearer token through the MySQL clear-password authentication path | Optional secret override for the tenant upstream password |
-| MariaDB | MySQL-compatible tenant-bound bearer-token path | Optional secret override for the tenant upstream password |
-| Redis | Tenant-bound token on the RESP2 gateway | Optional secret override for the tenant upstream credential |
-| Microsoft SQL Server | Tenant-bound workload-token verification in the TDS gateway | Secret-manager password resolution is not wired into this TDS authentication path |
+## Tenant binding
 
-The remaining provider runtimes retain their provider-native identity and credential delivery paths. The existence of a secret-manager backend adapter does not imply that every database provider currently invokes it.
+The Engine selects the workload binding by tenant ID. The binding must be verified and enabled. A provider-scoped reference must match the requesting runtime. Missing, malformed, ambiguous or unavailable configured references fail closed.
 
-Google Cloud and Microsoft Entra OIDC tokens are checked against the verified tenant workload registry. AWS Secrets Manager retrieval uses the Engine host's AWS SDK credential chain; this is distinct from application OIDC token admission.
+The secret value is supplied to the provider runtime in memory. It is not returned through Cloud APIs or written to the signed workload registry.
 
-## Binding selection
-
-The resolver reads the signed workload identity registry and requires an exact tenant ID match. A binding must have `verification_status: "verified"` before its secret reference can be used.
-
-When a binding includes `database_provider_key` or `runtime_provider`, the value must match the requesting runtime. If multiple eligible secret references remain for a tenant/provider pair, resolution fails closed rather than selecting an arbitrary secret. An incomplete manager/reference pair is rejected.
-
-A missing optional reference returns no override. A configured but invalid, unverified, ambiguous or unavailable reference is an error; the gateway rejects the connection instead of falling back to an untrusted secret.
-
-## Runtime configuration
+## Configure the Engine host
 
 ### AWS Secrets Manager
-
-Attach an IAM role to the Engine host with permission to read only the required secret ARNs. The Engine uses the AWS SDK default credential chain. Do not place static AWS access keys in the application configuration.
+Attach an IAM role with read access to the required secret ARNs. Use the AWS SDK default credential chain; do not configure static access keys in the application.
 
 ### Google Secret Manager
-
-Run the Engine on a host with an attached service account that has access to the referenced secret version. The resolver obtains an access token from the Google metadata service and requests the exact secret version.
+Attach a service account with access to the exact secret version referenced by the workload binding.
 
 ### Azure Key Vault
-
-Run the Engine on an Azure host with a managed identity that has permission to read the referenced secret. The resolver obtains a token from the Azure instance metadata endpoint and requests the exact Key Vault secret URL.
+Assign the Engine host's managed identity permission to read the referenced Key Vault secret.
 
 ### HashiCorp Vault
-
-Set the Vault address and token in the Engine service environment:
+Set a service-scoped token and Vault endpoint in the Engine service environment:
 
 ```bash
 VAULT_ADDR=https://vault.example.internal
 VAULT_TOKEN=<service-scoped-token>
 ```
 
-Use a service token restricted to the required KV v2 path and field. The resolver accepts HTTPS Vault endpoints; plain HTTP is restricted to loopback hosts for local development.
+Restrict the token to the required KV v2 path and field. Remote Vault endpoints use HTTPS; plain HTTP is reserved for loopback development.
 
-## Security controls
+## Configure and rotate a reference
 
-- Secret references are validated for length, control characters, traversal and provider-specific URL constraints.
-- HTTPS is required for remote Google, Azure and Vault endpoints.
-- AWS requests use the SDK's native credential chain.
-- Metadata and secret requests have bounded timeouts.
-- Provider responses are limited to 1 MiB.
-- Secret bytes are held in zeroizing memory buffers and are not written to the Engine registry.
-- Secret values and access tokens must not be logged, returned in API responses or persisted in application configuration.
-- Tenant identity and verification status are checked before secret resolution.
-- Provider-scoped references are matched to the requesting runtime; ambiguous bindings fail closed.
+1. Create the secret in the selected manager and grant the Engine host least-privilege access.
+2. Register or update the tenant workload binding with the manager and resource reference.
+3. Verify the external workload identity.
+4. Publish the signed Engine configuration.
+5. Confirm the Engine applied the new revision and the provider runtime is healthy.
+6. For rotation, publish the new secret version and reference, then retire the previous version after the new Engine revision is active.
 
-## Rotation and version changes
+The resolver validates reference format, tenant identity and provider scope; applies bounded request timeouts and a 1 MiB response limit; and holds secret bytes in zeroizing memory buffers. Secret values and access tokens are excluded from logs and API responses.
 
-The resolver reads the configured reference; it does not create, rotate or revoke secrets in the external secret manager. Use immutable or explicitly versioned references where the provider supports them. To change a secret version, update the protected binding/configuration and deliver a new authenticated Engine configuration revision. Verify that the new runtime revision is applied before retiring the previous secret version.
-
-Automatic polling, scheduled rotation and coordinated old/new credential overlap are not provided by this resolver.
-
-## Build and verification
+## Build and test
 
 ```bash
+git clone https://github.com/Proxima-Engine/proxima-engine.git
+cd proxima-engine
 cargo check -p proxima-engine
 cargo test -p proxima-engine workload_identity
 cargo test -p proxima-engine secret_manager
 ```
 
-Run real-provider tests using a disposable tenant and a least-privilege secret-manager identity. Verify both successful retrieval and negative cases: wrong tenant, unverified binding, invalid reference, wrong provider scope, ambiguous references, missing host identity, unavailable manager and oversized response.
+For an environment test, use a disposable tenant and least-privilege identities. Verify successful retrieval and rejection of wrong-tenant, unverified, malformed, provider-mismatched and unavailable references.
 
-## Operational limitations
+## Related guides
 
-The secret-manager adapter is not a universal credential broker for every database provider. The integration coverage table above identifies the gateways that currently call it. Provider coverage must be expanded and accepted separately before describing secret retrieval as available on another runtime.
+- [Tenant credential revocation](TENANT_CREDENTIAL_REVOCATION.md)
+- [Node enrollment](NODE_ENROLLMENT.md)
+- [Provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
