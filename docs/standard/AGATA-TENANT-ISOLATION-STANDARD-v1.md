@@ -290,4 +290,3 @@ A successful build or unit-test run is supporting engineering evidence. It does 
 - [Provider Verification Commands](../VERIFICATION.md)
 - [Database Production Verification](../DATABASE_PRODUCTION_VERIFICATION.md)
 - [Audit Evidence and External Exports](../AUDIT_EVIDENCE_AND_EXPORTS.md)
-- [Attestation Cryptographic Protocol](../attestation-cryptographic-protocol.md)
