@@ -1,25 +1,41 @@
-# Open-source scope, responsibility, and support
+# Open-source repository scope and security boundary
 
-Agata Proxima publishes this Engine so developers can inspect, use, modify, and contribute to the source under the terms of the [MIT License](../LICENSE).
+## Repository responsibility
 
-## Self-managed use
+This repository contains Proxima Engine, the customer-deployed Rust data plane used to enforce provider-aware tenant identity, database access boundaries and runtime security controls beside existing database services.
 
-You are welcome to clone the repository, run the Engine locally, experiment with your own configuration, and maintain your own fork. Local development does not require an Agata Proxima hosted account or subscription.
+The repository includes the Engine source, provider adapters and gateways, local operator tooling, deployment assets, configuration examples, verification suites and technical documentation required to build and operate the Engine.
 
-When you run or modify the Engine yourself, you are responsible for deciding whether it is suitable for your use, securing your environment and credentials, applying updates, backing up your data, and validating your own deployment. Your local instance or fork is not automatically monitored, operated, or maintained by Agata Proxima.
+## What the repository provides
 
-## No warranty; independently operated deployments
+- Provider-specific database runtime integrations.
+- Tenant identity binding and provider authorization enforcement.
+- Protocol gateways and native provider adapters where applicable.
+- Runtime configuration validation and reconciliation.
+- Signed configuration intake and node-authenticated acknowledgement support.
+- Custom operation policy enforcement at the applicable provider boundary.
+- Local health, metrics, diagnostics and evidence verification.
+- Docker, Kubernetes and customer-host deployment assets.
+- Provider-specific unit and acceptance test suites.
 
-The software is provided under the terms of the MIT License, including its warranty and liability disclaimers. To the extent permitted by applicable law, Agata Proxima does not make a separate promise that a self-managed installation, third-party fork, or locally modified version will be secure, uninterrupted, error-free, or suitable for a particular purpose.
+## What a source checkout does not provide
 
-Agata Proxima is not responsible for operating, monitoring, securing, or maintaining independently hosted deployments or third-party modifications. This does not remove or narrow the rights granted to you by the MIT License, and it does not change any separate written agreement that may apply to a hosted service.
+A source checkout does not grant access to separately operated hosted services, organization workspaces, customer accounts, hosted billing, private control-plane source code, private signing infrastructure or organization-scoped operational records.
 
-## Support and security reports
+The Engine can be built and tested locally using the documented standalone or provider-specific workflows. A hosted management plane may be used to manage organizations, targets, assignments and signed configuration delivery, but it is a separate deployment and authorization boundary. Its private source and documentation are not part of this repository.
 
-Community questions, reproducible bugs, and feature requests may be submitted through [GitHub Issues](https://github.com/Proxima-Engine/proxima-engine/issues). Please do not post passwords, private keys, access tokens, customer data, or exploitable vulnerability details in public issues. Follow the [Security Policy](../SECURITY.md) to report potential vulnerabilities privately.
+## Credential and key boundaries
 
-Support for the hosted Agata Proxima service is separate from community support for this open-source repository. See the hosted service's published terms and support channels for any service-specific commitments.
+- Never commit production database credentials, tenant passwords, node signing credentials, TLS private keys or secret-manager access tokens.
+- Use a secret manager or protected host environment for production credentials.
+- Keep node identity and policy registry files accessible only to the Engine service identity and authorized administrators.
+- Do not treat public source availability as permission to access another organization's configuration, keys, tenant data or hosted services.
+- A local development signing key is not a production trust anchor.
 
-## Brand and hosted service
+## Build and verify
 
-The Engine's source license does not include the private hosted control plane, hosted-service access, or permission to reuse Agata Proxima trademarks and brand artwork. See [Copyright and brand](../COPYRIGHT.md) and the repository's [README](../README.md) for the stated boundaries.
+Follow the [repository README](../README.md) for source installation and the [documentation index](README.md) for provider-specific setup and verification. Run the acceptance suite for the exact database provider and version being deployed. A successful build or unit test does not establish that every provider has passed live acceptance.
+
+## Supported database systems
+
+The provider catalogue contains PostgreSQL, MySQL, MariaDB, CockroachDB, MongoDB, Redis, Microsoft SQL Server, SQLite, Oracle Database, Amazon DynamoDB, Apache Cassandra, Elasticsearch and OpenSearch. Provider behavior and limitations are documented independently in each provider guide.
