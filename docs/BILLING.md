@@ -34,4 +34,4 @@ See [Cloud control-plane boundary](CLOUD_CONTROL_PLANE.md) and [Open-source scop
 
 ## Support
 
-For hosted account and billing assistance, use the contact route published on [agataproxima.com](https://agataproxima.com). Do not send payment-card data, API secrets, tenant records, or passwords by email.
+For hosted account and billing assistance, use the support contact supplied by your organization's administrator. Do not send payment-card data, API secrets, tenant records, or passwords by email.
