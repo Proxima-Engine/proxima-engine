@@ -18,5 +18,4 @@ A source-code license cannot make copying technically impossible or override app
 
 The hosted Cloud control plane and private application are separate from this public repository. Their source code, internal APIs, credentials, customer information, and private operational materials are not licensed or disclosed here. Third-party dependencies and separately identified assets may have their own license terms.
 
-Official website: [https://agataproxima.com](https://agataproxima.com)  
 GitHub organization: [https://github.com/Agata-Proxima](https://github.com/Agata-Proxima)
