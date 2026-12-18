@@ -1,66 +1,97 @@
 # Agata Proxima Tenant Isolation Technical Specification (AP-TIS) v1.0
 
-**Document status:** Technical specification  
-**Specification owner:** Agata Proxima  
-**Scope:** Tenant isolation at the application-to-database access boundary
+**Document type:** Technical specification  
+**Owner:** Agata Proxima  
+**Applies to:** Application-to-database tenant identity, authorization and runtime enforcement
 
-## 1. Scope and conformance profile
+## 1. Purpose
 
-This specification defines testable requirements for an Agata Proxima deployment that enforces tenant isolation at a database access boundary. A conformance profile identifies the database provider and version, enforcement mode, identity source, tenant binding, revocation behavior, test suite and evidence provenance.
+AP-TIS defines the tenant-isolation requirements implemented by Agata Proxima Cloud and Proxima Engine. It gives engineering teams one provider-aware model for tenant identity, database authorization, policy deployment, credential revocation and evidence.
 
-A profile is evaluated against the requirements in this specification and the provider-specific capabilities available in the declared deployment. Provider profiles are not interchangeable.
+A conformance profile records the database provider and version, runtime model, identity source, tenant boundary, revocation behavior, test suite and evidence set.
 
-## 2. Normative requirements
+## 2. System model
 
-- **AP-TIS-001 — Authenticated context:** Every admitted request or session MUST resolve to one authenticated organization and one tenant.
-- **AP-TIS-002 — Fail-closed admission:** Missing, malformed, expired, revoked or mismatched tenant context MUST be rejected.
-- **AP-TIS-003 — Tenant separation:** A principal MUST NOT read or modify data assigned to another tenant.
-- **AP-TIS-004 — Trusted tenant resolution:** Tenant ownership MUST be derived from verified server-side identity and membership state, not solely from client-controlled input.
-- **AP-TIS-005 — Least privilege:** Provider credentials and principals MUST be tenant-scoped and least-privileged where the provider supports those controls.
-- **AP-TIS-006 — Policy compilation:** Unsupported or untranslatable requirements MUST be rejected. The compiler MUST NOT silently weaken the policy.
-- **AP-TIS-007 — Revocation:** Revocation MUST block new admission within the declared authorization lease. Existing-session termination guarantees MUST be specified and tested per provider.
-- **AP-TIS-008 — Revision integrity:** Policy and runtime revisions MUST be bound to deployment acknowledgements and evidence.
-- **AP-TIS-009 — Evidence integrity:** Audit and attestation evidence MUST be integrity-protected, timestamped and attributable to a node/key identity.
-- **AP-TIS-010 — Provider validation:** Positive and negative tenant-isolation tests MUST be executed for each provider/version profile claimed as verified.
-- **AP-TIS-011 — Result integrity:** Tests that were skipped or not implemented MUST NOT be represented as passing.
-- **AP-TIS-012 — Evidence provenance:** Evidence exports MUST include source version, provider/version, test command, outcome, digest and limitations.
+```mermaid
+flowchart LR
+  User[Authenticated application user] --> App[Application backend]
+  App --> Engine[Proxima Engine]
+  Cloud[Agata Proxima Cloud] -->|Signed identity, policy and target state| Engine
+  Engine --> Auth[Provider tenant identity]
+  Auth --> DB[(Database provider)]
+  Engine --> Evidence[Signed runtime evidence]
+```
 
-## 3. Provider enforcement profiles
+Cloud manages organization resources, target assignments, tenant bindings and signed desired state. Engine applies the assigned provider profile and enforces the tenant boundary beside the customer's database.
 
-- **PostgreSQL and CockroachDB:** Tenant roles, grants and supported row-level policies, subject to exact server-version capability checks.
-- **MySQL and MariaDB:** Tenant-specific database/principal/grant boundary. Do not claim row-level security by default.
-- **MongoDB:** Database/collection roles and permitted actions.
-- **Redis:** ACL user, key patterns and command allowlist.
-- **Microsoft SQL Server:** Database/login assignment and optional security predicates.
-- **SQLite:** Private file, process and filesystem boundary; SQLite has no server-side user/role model.
-- **Oracle Database:** Schema owner, least-privilege grants and optional VPD.
-- **Amazon DynamoDB:** IAM resource scope and tenant LeadingKeys conditions.
-- **Apache Cassandra:** Keyspace, role and permission boundary.
-- **Elasticsearch:** Index namespace, Elasticsearch security role and optional document-level controls.
-- **OpenSearch:** Index namespace, OpenSearch Security role and optional document-level controls.
+## 3. Normative requirements
 
-## 4. Evidence outcomes
+| ID | Requirement |
+|---|---|
+| AP-TIS-001 | Every admitted request or session resolves to one authenticated organization and one tenant. |
+| AP-TIS-002 | Missing, malformed, expired, revoked or mismatched tenant context is rejected. |
+| AP-TIS-003 | A tenant principal can access data assigned to that tenant only. |
+| AP-TIS-004 | Tenant ownership is derived from verified server-side identity and membership state. |
+| AP-TIS-005 | Provider credentials and principals use tenant-scoped least-privilege permissions. |
+| AP-TIS-006 | Policy compilation validates provider capability and preserves the requested enforcement strength. |
+| AP-TIS-007 | Revocation blocks new admission within the declared authorization lease; existing-session behavior is specified per provider. |
+| AP-TIS-008 | Policy and runtime revisions are bound to authenticated deployment acknowledgements. |
+| AP-TIS-009 | Audit and attestation evidence is integrity-protected, timestamped and attributable to a node/key identity. |
+| AP-TIS-010 | Each provider/version conformance profile executes positive and negative tenant-isolation tests. |
+| AP-TIS-011 | Evidence records distinguish PASS, FAIL, SKIP, NOT_IMPLEMENTED and REVIEW outcomes. |
+| AP-TIS-012 | Evidence records include source revision, provider/version, test command, outcome and digest. |
 
-- **PASS:** The declared test executed successfully and has reproducible evidence.
-- **FAIL:** The declared test demonstrated a violation or unmet requirement.
-- **SKIP:** Required service, credentials or permissions were unavailable. SKIP is unverified and is not a pass.
-- **NOT_IMPLEMENTED:** The declared control or test is not implemented.
-- **REVIEW:** Manual assessment is required and its reviewer and rationale must be recorded.
+## 4. Thirteen provider profiles
 
-## 5. Proxima Verified assessment levels
+| Provider | Tenant boundary | Primary enforcement |
+|---|---|---|
+| PostgreSQL | Tenant role and row-level security | Role grants, signed tenant context and RLS |
+| MySQL | Tenant database and account | MySQL gateway and database grants |
+| MariaDB | Tenant database and account | MySQL-compatible gateway and MariaDB grants |
+| CockroachDB | Tenant role and row policies | PostgreSQL-wire runtime and native authorization |
+| MongoDB | Tenant database and collection | OP_MSG gateway and SCRAM authorization |
+| Redis | Tenant key namespace | RESP2 gateway and ACL command policy |
+| Microsoft SQL Server | Tenant login and database | TDS gateway and SQL Server permissions |
+| SQLite | Private database file | Tenant-bound adapter and filesystem controls |
+| Oracle Database | Tenant schema and application account | Schema ownership and least-privilege grants |
+| Amazon DynamoDB | Tenant partition and IAM role | STS role and `dynamodb:LeadingKeys` |
+| Apache Cassandra | Tenant keyspace and role | CQL executor and native permissions |
+| Elasticsearch | Tenant index namespace | Elasticsearch roles and index permissions |
+| OpenSearch | Tenant index namespace | OpenSearch Security roles and index permissions |
 
-Proxima Verified is Agata Proxima's provider-scoped database verification and certificate programme.
+## 5. Evidence outcomes
 
-- **PV Basic:** documented provider profile and core negative isolation tests.
-- **PV Advanced:** provider-specific adversarial coverage, revocation tests and evidence integrity.
-- **PV Enterprise:** repeatability across environments, operational controls and independent review.
+| Outcome | Meaning |
+|---|---|
+| PASS | The declared test ran successfully and has reproducible evidence. |
+| FAIL | The test identified a security or functional failure. |
+| SKIP | The required service, credential or permission was unavailable. |
+| NOT_IMPLEMENTED | The declared control or test has no implementation in the assessed revision. |
+| REVIEW | An authorised reviewer must record a decision and rationale. |
 
-Every certificate identifies the product version, provider/version, profile, test-suite version, evidence digest, scope, exclusions, authorised issuer, issue date and expiry date. The certificate number and public verification record are generated when the assessment is awarded.
+## 6. Proxima Verified
 
-## 6. Renewal and withdrawal
+Proxima Verified assesses the Engine and provider profile against AP-TIS requirements.
 
-Reassessment is required after a material security change, provider major-version change, relevant vulnerability, significant configuration change or expiry. A failed critical isolation requirement suspends the affected provider profile until remediation and retest are complete.
+| Level | Assessment coverage |
+|---|---|
+| PV Basic | Core tenant identity, authorization and cross-tenant isolation tests |
+| PV Advanced | Provider-specific adversarial tests, credential revocation and evidence integrity |
+| PV Enterprise | Repeatability across environments, operational controls and independent review |
 
-## 7. Certificate scope
+Each awarded certificate records product version, provider/version, conformance profile, test-suite version, evidence digest, scope, issuer, issue date, expiry date and public verification identifier.
 
-Each Proxima Verified certificate applies to the database provider, provider version, product version, deployment scope and evidence set recorded on the certificate. Each additional provider/version profile is evaluated and recorded separately.
+## 7. Renewal and profile updates
+
+Create a new assessment when a certificate approaches expiry or when a material change affects the assessed provider profile, Engine release, tenant boundary or security controls. The new assessment links to its predecessor and records fresh evidence.
+
+A critical isolation finding places the affected profile into remediation and retest. The certificate lifecycle records issuance, renewal, suspension, reinstatement, expiry and revocation.
+
+## 8. Related implementation references
+
+- [Universal tenant isolation](../UNIVERSAL_TENANT_ISOLATION.md)
+- [Tenant isolation security model](../TENANT_ISOLATION_SECURITY_MODEL.md)
+- [Tenant credential revocation](../TENANT_CREDENTIAL_REVOCATION.md)
+- [Custom operation enforcement](../policies/CUSTOM-OPERATION-ENFORCEMENT.md)
+- [Signed policy deployment](../policies/SIGNED-POLICY-DEPLOYMENT.md)
+- [Provider verification](../DATABASE_PRODUCTION_VERIFICATION.md)
