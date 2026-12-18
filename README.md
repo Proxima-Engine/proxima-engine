@@ -10,8 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Proxima-Engine/proxima-engine">Source code</a> ·
-  <a href="https://agataproxima.com">Agata Proxima platform</a> ·
-  <a href="https://agataproxima.com/developers/downloads">SDK and CLI downloads</a>
+  <a href="docs/README.md">Engine documentation</a>
 </p>
 
 Proxima Engine connects applications to existing database services and enforces provider-aware tenant identity and isolation. It does not replace your database or require you to rewrite your existing application driver. The public Engine repository contains the customer-side data plane; the Agata Proxima management workspace is accessed separately through the platform website.
