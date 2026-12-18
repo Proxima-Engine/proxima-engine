@@ -32,7 +32,7 @@ The catalogue contains thirteen provider keys. Elasticsearch and OpenSearch are 
 | Elasticsearch | Native roles and tenant index namespaces | [Elasticsearch](ELASTICSEARCH_TENANCY.md) | [Quickstart](QUICKSTART-ELASTICSEARCH.md) |
 | OpenSearch | OpenSearch Security roles and tenant index namespaces | [OpenSearch](OPENSEARCH_TENANCY.md) | [Quickstart](QUICKSTART-OPENSEARCH.md) |
 
-Each guide identifies its actual enforcement mechanism. A protocol gateway, native database authorization profile, embedded adapter and cloud IAM policy are different integration models and must not be represented as interchangeable.
+Each guide describes the provider protocol, tenant identity model and enforcement path used by that integration.
 
 ## Architecture and security
 
@@ -59,7 +59,7 @@ Applications retain their existing database drivers. Use the matching provider e
 - [Gateway authentication reference](MYSQL_GATEWAY_AUTH.md)
 - [Engine CLI](CLI.md)
 
-This repository documents and distributes the Engine runtime. It does not contain the source code or private documentation for separately operated hosted management services.
+This repository contains the customer-deployed Proxima Engine runtime and its public technical documentation.
 
 ## Verification and release
 
