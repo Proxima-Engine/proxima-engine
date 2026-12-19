@@ -854,22 +854,6 @@ async fn apply_tenant_secret_bindings(
         return Ok(());
     }
 
-    let token_path = std::env::var_os("PROXIMA_SECRET_MANAGER_WORKLOAD_TOKEN_FILE")
-        .map(std::path::PathBuf::from)
-        .ok_or_else(|| io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "secret-manager bindings are configured but PROXIMA_SECRET_MANAGER_WORKLOAD_TOKEN_FILE is missing",
-        ))?;
-    let node_token = std::fs::read_to_string(token_path)?;
-    let node_token = node_token.trim();
-    if node_token.is_empty() || node_token.len() > 32 * 1024 {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "node secret-manager workload token is empty or oversized",
-        )
-        .into());
-    }
-
     let rows = workload_bindings.as_array().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,
@@ -920,7 +904,6 @@ async fn apply_tenant_secret_bindings(
         let secret = proxima_engine::secret_manager::resolve_for_signed_binding(
             provider_key,
             binding,
-            node_token,
         )
         .await
         .map_err(io::Error::other)?;
