@@ -302,6 +302,59 @@ pub async fn resolve_secret(
 }
 
 
+/// Resolve a credential from a binding delivered in the authenticated, signed
+/// Cloud configuration. Secret-manager authentication is performed by the
+/// Engine host's native identity (or the configured Vault service token);
+/// the Cloud workload token is not a secret-manager credential.
+pub async fn resolve_for_signed_binding(
+    provider: &str,
+    binding: &Value,
+) -> Result<Zeroizing<String>, SecretManagerError> {
+    if !matches!(provider, "mysql" | "mariadb" | "redis") {
+        return Err(SecretManagerError::InvalidReference);
+    }
+
+    let tenant_id = binding
+        .get("tenant_id")
+        .and_then(Value::as_str)
+        .filter(|value| uuid::Uuid::parse_str(value).is_ok())
+        .ok_or(SecretManagerError::InvalidReference)?;
+    let _ = tenant_id;
+
+    if binding.get("enabled").and_then(Value::as_bool) != Some(true)
+        || binding.get("verification_status").and_then(Value::as_str) != Some("verified")
+    {
+        return Err(SecretManagerError::MissingRuntimeCredential);
+    }
+
+    if let Some(scoped_provider) = binding
+        .get("database_provider_key")
+        .or_else(|| binding.get("runtime_provider"))
+        .and_then(Value::as_str)
+    {
+        if scoped_provider != provider {
+            return Err(SecretManagerError::InvalidReference);
+        }
+    }
+
+    let manager = binding
+        .get("secret_manager")
+        .and_then(Value::as_str)
+        .ok_or(SecretManagerError::InvalidReference)?;
+    let reference = binding
+        .get("secret_reference")
+        .and_then(Value::as_str)
+        .ok_or(SecretManagerError::InvalidReference)?;
+    let secret = resolve_secret(manager, reference).await?;
+    let value = String::from_utf8(secret.expose().to_vec())
+        .map_err(|_| SecretManagerError::InvalidProviderResponse)?;
+    if value.is_empty() {
+        return Err(SecretManagerError::InvalidProviderResponse);
+    }
+    Ok(Zeroizing::new(value))
+}
+
+
 /// Resolve an optional tenant-bound database credential from the signed
 /// workload identity registry. The caller must authenticate the workload
 /// token before invoking this function. Provider scope is enforced when the
