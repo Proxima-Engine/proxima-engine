@@ -105,7 +105,7 @@ SQLite is opened in-process through the Rust tenant module. The trusted backend 
 Run from the repository root after the provider service and required credentials described above are ready:
 
 ~~~bash
-cargo test --locked -p proxima-engine sqlite
+cargo test --locked -p proxima-engine sqlite_tenant
 ~~~
 
 ## Troubleshooting
