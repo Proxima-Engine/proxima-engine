@@ -99,7 +99,54 @@ docker compose -f compose.dev.yaml down -v
 
 The quickstart starts with tenant-token enforcement disabled so the first SQL connection is straightforward.
 
-Continue with the [Tenant isolation guide](TENANT_ISOLATION.md). It creates two PostgreSQL roles, enables RLS, configures signed tenant context, and tests permitted and denied cross-tenant operations. The local stack routes Engine traffic through PgBouncer transaction pooling, so the guide also gives you the same topology used by the repository's [recorded pooling evidence](../evidence/pgbouncer-transaction-pooling.txt).
+Continue with the [Tenant isolation guide](TENANT_ISOLATION.md). It creates two PostgreSQL roles, enables RLS, configures signed tenant context, and tests permitted and denied cross-tenant operations. The local stack routes Engine traffic through PgBouncer transaction pooling, so the guide also gives you the same topology used by the repository's [pooling validation script](../scripts/test-pgbouncer-pooling.sh).
+
+
+## PostgreSQL connection topology
+
+~~~mermaid
+flowchart LR
+  Client[PostgreSQL application driver] --> Engine[Proxima Engine listener :6432]
+  Engine --> Pool[PgBouncer transaction pool]
+  Pool --> DB[(PostgreSQL)]
+  Engine --> Token[Signed tenant context]
+  Pool --> Role[Tenant-specific PostgreSQL role]
+  Role --> RLS[Grants and Row-Level Security]
+~~~
+
+The client connects to the Engine listener. PgBouncer is the Engine upstream in this development profile. Tenant-aware deployments bind the verified tenant context to a PostgreSQL role; PostgreSQL grants and RLS enforce database permissions. PgBouncer pool identity must retain the tenant-specific role so transactions from different tenants do not share an upstream identity.
+
+## Troubleshooting: PostgreSQL
+
+| Error or symptom | Inspect | Corrective action |
+|---|---|---|
+| Port 6432 already allocated | docker compose ps; Get-NetTCPConnection or ss -ltnp | Stop only the process or Compose project owning the port, or change the published port. |
+| Engine health is failing | docker compose logs engine; docker compose logs pgbouncer | Confirm PgBouncer is healthy and the configured upstream credentials match. |
+| password authentication failed | PostgreSQL role password and pgbouncer-userlist.txt | Update both credential stores to the same value and recreate the local stack. |
+| SQL connects but table is missing | psql target database and schema | Create the table in appdb; the Engine forwards SQL and does not create the sample table. |
+| Tenant rows cross | current tenant token, role mapping, grants and RLS policy | Inspect current_user, role membership, BYPASSRLS and FORCE ROW LEVEL SECURITY. |
+
+Run tenant security verification after provisioning the two tenant roles and row policies:
+
+~~~bash
+bash scripts/verify-tenant-security.sh --database postgres
+~~~
+
+A PASS applies to the scenarios executed by that command. SKIP and NOT_IMPLEMENTED are not successful test results.
+
+## Provider acceptance and release checks
+
+Run the PostgreSQL tenant-security suite after the tenant roles, grants, signed tenant context and RLS policies are provisioned:
+
+~~~bash
+bash scripts/verify-tenant-security.sh --database postgres
+~~~
+
+Record the source commit, PostgreSQL server version, Engine build, PgBouncer version, tenant-role configuration and test output. A PASS applies to the scenarios executed. SKIP and NOT_IMPLEMENTED remain unverified. Run the pooling check when validating transaction-pool role separation:
+
+~~~bash
+bash scripts/test-pgbouncer-pooling.sh
+~~~
 
 ## Run natively without Docker
 
@@ -172,7 +219,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\install-customer.ps1
 ```
 
-The installer creates `.env` and `secrets/node_enrollment_token` from the copied node configuration. For the PostgreSQL reference profile, it asks for the upstream host and port if `PROXIMA_UPSTREAM_ADDR` is not already set. Other provider profiles use their provider-specific runtime configuration and secret paths. It validates Docker Desktop's Linux-container mode and Compose v2, validates the Compose configuration, builds and starts the Engine, and waits up to 120 seconds for the actual Docker health state. On success, it prints the configured Engine health and connection endpoints for the selected deployment profile.
+The installer creates `.env` and `secrets/node_enrollment_token` from the copied node configuration. For the default PostgreSQL connection profile, it asks for the upstream host and port if `PROXIMA_UPSTREAM_ADDR` is not already set. Other provider profiles use their provider-specific runtime configuration and secret paths. It validates Docker Desktop's Linux-container mode and Compose v2, validates the Compose configuration, builds and starts the Engine, and waits up to 120 seconds for the actual Docker health state. On success, it prints the configured Engine health and connection endpoints for the selected deployment profile.
 
 ### Linux
 
@@ -190,7 +237,7 @@ chmod +x ./install-customer.sh
 ./install-customer.sh
 ```
 
-The Bash installer creates `.env` and the one-time enrollment token file, applies the selected provider profile (prompting for PostgreSQL host and port only for the PostgreSQL reference profile), validates Compose, builds and starts the Engine, and waits for the Docker health check.
+The Bash installer creates `.env` and the one-time enrollment token file, applies the selected provider profile (prompting for PostgreSQL host and port only for the default PostgreSQL connection profile), validates Compose, builds and starts the Engine, and waits for the Docker health check.
 
 ### After installation
 

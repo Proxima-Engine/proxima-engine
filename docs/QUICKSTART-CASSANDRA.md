@@ -73,42 +73,38 @@ if ($LASTEXITCODE -ne 0) { throw "Proxima build failed" }
 
 Run the command from the repository root. If you already cloned the repository, use `Set-Location` to enter the extracted `proxima-engine` directory instead of cloning a second copy. Keep generated credentials, certificates and local environment files outside Git.
 
-## Configuration review before starting
+## Apache Cassandra 5 topology
 
-Before launching this provider, verify all of the following against the full provider guide:
+~~~mermaid
+flowchart LR
+ App[Trusted application] --> Exec[ScyllaCassandraExecutor]
+ Exec -->|TLS / tenant role / operation allow-list| C[(Cassandra 5 cluster)]
+ C --> A[(tenant A keyspace)]
+ C --> B[(tenant B keyspace)]
+~~~
 
-1. The provider endpoint, port and distribution/version identify the intended disposable or customer database.
-2. Tenant IDs are resolved by the trusted application backend and are not accepted as authorization claims from a browser.
-3. Each tenant has its own database/schema/keyspace/index namespace or IAM identity, as applicable to this provider.
-4. Provisioning credentials are separate from tenant application credentials and are not stored in the client registry as plaintext.
-5. Certificate authorities, server names and client certificates are configured for every network TLS leg.
-6. Listener exposure is limited to the application network. Keep local tests on loopback.
-7. Registry files and private keys have restrictive permissions and are excluded from source control.
+The acceptance runner starts Cassandra 5, enables PasswordAuthenticator, CassandraAuthorizer and CassandraRoleManager, provisions separate tenant roles and keyspaces, then checks tenant-local operations and cross-keyspace denial. Application statements use ScyllaCassandraExecutor::connect_tenant_tls and execute_tenant_statement or execute_tenant_prepared. Cassandra's native MODIFY permission covers both writes and deletes; the Engine adapter enforces separate write and delete operation policy. Direct general-purpose driver connections bypass that operation-policy layer.
 
-## Runtime diagnostics
+## Reproducible acceptance run
 
-Start the provider process in a dedicated terminal and keep its logs visible while connecting a test client. Confirm the process is listening on the configured address before running application queries. If the client cannot connect, check the process output, port binding, upstream reachability and the database service's readiness before changing tenant policy.
+~~~bash
+bash scripts/test-cassandra-tenant-isolation-ci.sh
+~~~
 
-If authentication fails, compare the client principal and tenant mapping with the registry or native provider identity. If a certificate error occurs, validate the configured CA and server name; do not disable certificate verification to make the connection succeed. If a cross-tenant test succeeds unexpectedly, stop the test and review the provider-native grants, namespace mapping and trusted tenant-resolution path before continuing.
+## Troubleshooting
 
-## Production handover checklist
+If cqlsh initially connects without authentication, the container is still in its bootstrap phase; wait for the script to enable authentication and restart Cassandra. If authentication fails after restart, verify the generated tenant password and that PasswordAuthenticator is active. Permission errors should be traced to the tenant role's keyspace grants. For multi-node deployments, check NetworkTopologyStrategy replication settings and use the actual datacenter names.
 
-- Repeat the acceptance suite against a disposable instance matching the intended provider version.
-- Record the exact provider version, Engine release, configuration revision and test result.
-- Test allowed tenant operations and denied cross-tenant reads and writes.
-- Verify backup/restore and credential rotation for the provider's isolation model.
-- Move secrets into the deployment secret manager and enable verified TLS.
-- Restrict network access to the Engine and database endpoints.
-- Monitor Engine health, provider errors, rejected sessions and credential lifecycle.
-- Use the linked complete provider guide for deployment-specific settings and operational procedures.
+## Release checks
 
-
-## Scope boundary
-
-This quickstart covers the open-source Engine runtime and provider-side tenant isolation. Hosted Cloud organization management, API credentials, billing and Cloud SDK/CLI workflows are separate services; they are not required for direct Engine operation and their private documentation is not linked from this repository.
+- Record the Engine commit, provider product/version and runtime configuration used by the test.
+- Run the acceptance procedure against a disposable instance matching the deployment version.
+- Verify tenant-local operations and cross-tenant denial using distinct tenant identities.
+- Confirm native roles, policies, TLS settings and credential mappings survive restart.
+- Keep credentials and private keys in a secret manager; do not commit test secrets.
 
 ## Further reading
 
-- [Engine provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
+- [Provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
 - [Tenant isolation security model](TENANT_ISOLATION_SECURITY_MODEL.md)
 - [Verification and test guide](VERIFICATION.md)

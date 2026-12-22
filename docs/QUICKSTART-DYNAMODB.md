@@ -81,42 +81,45 @@ if ($LASTEXITCODE -ne 0) { throw "Proxima build failed" }
 
 Run the command from the repository root. If you already cloned the repository, use `Set-Location` to enter the extracted `proxima-engine` directory instead of cloning a second copy. Keep generated credentials, certificates and local environment files outside Git.
 
-## Configuration review before starting
+## Amazon DynamoDB IAM isolation topology
 
-Before launching this provider, verify all of the following against the full provider guide:
+~~~mermaid
+flowchart LR
+ App[Trusted application backend] --> STS[AWS STS AssumeRole]
+ STS --> A[IAM role: tenant A]
+ STS --> B[IAM role: tenant B]
+ A -->|LeadingKeys = tenant-a| D[(DynamoDB table)]
+ B -->|LeadingKeys = tenant-b| D
+~~~
 
-1. The provider endpoint, port and distribution/version identify the intended disposable or customer database.
-2. Tenant IDs are resolved by the trusted application backend and are not accepted as authorization claims from a browser.
-3. Each tenant has its own database/schema/keyspace/index namespace or IAM identity, as applicable to this provider.
-4. Provisioning credentials are separate from tenant application credentials and are not stored in the client registry as plaintext.
-5. Certificate authorities, server names and client certificates are configured for every network TLS leg.
-6. Listener exposure is limited to the application network. Keep local tests on loopback.
-7. Registry files and private keys have restrictive permissions and are excluded from source control.
+The acceptance script uses two distinct IAM profiles in the same dedicated AWS account and a disposable table with tenant_id as the partition key and record_id as the sort key. It checks caller identities, table ARN and key schema before writing uniquely named canary items. AWS evaluates dynamodb:LeadingKeys against the partition-key value for the assumed tenant role. The script requires AWS CLI v2 and jq. DynamoDB Local does not evaluate AWS IAM policy conditions and cannot establish LeadingKeys enforcement.
 
-## Runtime diagnostics
+## Reproducible acceptance run
 
-Start the provider process in a dedicated terminal and keep its logs visible while connecting a test client. Confirm the process is listening on the configured address before running application queries. If the client cannot connect, check the process output, port binding, upstream reachability and the database service's readiness before changing tenant policy.
+~~~bash
+export AWS_REGION=us-east-1
+export AWS_PROFILE_TENANT_A=proxima-tenant-a
+export AWS_PROFILE_TENANT_B=proxima-tenant-b
+export DYNAMODB_TEST_TABLE=proxima-tenant-acceptance
+export DYNAMODB_PARTITION_KEY=tenant_id
+export DYNAMODB_SORT_KEY=record_id
+bash scripts/test-dynamodb-leading-keys-aws.sh
+~~~
 
-If authentication fails, compare the client principal and tenant mapping with the registry or native provider identity. If a certificate error occurs, validate the configured CA and server name; do not disable certificate verification to make the connection succeed. If a cross-tenant test succeeds unexpectedly, stop the test and review the provider-native grants, namespace mapping and trusted tenant-resolution path before continuing.
+## Troubleshooting
 
-## Production handover checklist
+An AccessDenied response requires checking the active AWS profile, role trust relationship, exact table ARN, region, permissions boundary and organization SCP. A table schema error means the configured partition or sort key names do not match DescribeTable. If both profiles resolve to the same ARN, the test has not established distinct tenant identities and will stop. Do not grant Scan or wildcard table access to bypass a failed Query or GetItem test.
 
-- Repeat the acceptance suite against a disposable instance matching the intended provider version.
-- Record the exact provider version, Engine release, configuration revision and test result.
-- Test allowed tenant operations and denied cross-tenant reads and writes.
-- Verify backup/restore and credential rotation for the provider's isolation model.
-- Move secrets into the deployment secret manager and enable verified TLS.
-- Restrict network access to the Engine and database endpoints.
-- Monitor Engine health, provider errors, rejected sessions and credential lifecycle.
-- Use the linked complete provider guide for deployment-specific settings and operational procedures.
+## Release checks
 
-
-## Scope boundary
-
-This quickstart covers the open-source Engine runtime and provider-side tenant isolation. Hosted Cloud organization management, API credentials, billing and Cloud SDK/CLI workflows are separate services; they are not required for direct Engine operation and their private documentation is not linked from this repository.
+- Record the Engine commit, provider product/version and runtime configuration used by the test.
+- Run the acceptance procedure against a disposable instance matching the deployment version.
+- Verify tenant-local operations and cross-tenant denial using distinct tenant identities.
+- Confirm native roles, policies, TLS settings and credential mappings survive restart.
+- Keep credentials and private keys in a secret manager; do not commit test secrets.
 
 ## Further reading
 
-- [Engine provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
+- [Provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
 - [Tenant isolation security model](TENANT_ISOLATION_SECURITY_MODEL.md)
 - [Verification and test guide](VERIFICATION.md)
