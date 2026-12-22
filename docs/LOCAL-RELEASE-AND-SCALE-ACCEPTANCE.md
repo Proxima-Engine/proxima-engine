@@ -51,7 +51,7 @@ A 50,000-worker run can exhaust memory, process limits, database connection limi
 
 Use the dedicated real-provider scripts for deeper acceptance, including:
 
-- PostgreSQL reference tenant isolation and session revocation.
+- PostgreSQL tenant isolation and session revocation.
 - MySQL and MariaDB gateway isolation.
 - CockroachDB version-aware RLS.
 - MongoDB tenant roles and collection boundaries.
