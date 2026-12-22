@@ -75,42 +75,41 @@ if ($LASTEXITCODE -ne 0) { throw "Proxima build failed" }
 
 Run the command from the repository root. If you already cloned the repository, use `Set-Location` to enter the extracted `proxima-engine` directory instead of cloning a second copy. Keep generated credentials, certificates and local environment files outside Git.
 
-## Configuration review before starting
+## Redis 7.4 RESP2 gateway topology
 
-Before launching this provider, verify all of the following against the full provider guide:
+~~~mermaid
+flowchart LR
+  App[Redis client] -->|RESP2 / TLS| GW[Proxima Redis gateway]
+  GW --> REG[Tenant identity registry]
+  GW -->|tenant ACL user / TLS| R[(Redis 7.4)]
+  GW --> NS[Per-tenant key namespace]
+~~~
 
-1. The provider endpoint, port and distribution/version identify the intended disposable or customer database.
-2. Tenant IDs are resolved by the trusted application backend and are not accepted as authorization claims from a browser.
-3. Each tenant has its own database/schema/keyspace/index namespace or IAM identity, as applicable to this provider.
-4. Provisioning credentials are separate from tenant application credentials and are not stored in the client registry as plaintext.
-5. Certificate authorities, server names and client certificates are configured for every network TLS leg.
-6. Listener exposure is limited to the application network. Keep local tests on loopback.
-7. Registry files and private keys have restrictive permissions and are excluded from source control.
+The acceptance runner creates a disposable Redis 7.4 TLS service, provisions tenant_a and tenant_b ACL users, generates client identities and starts the gateway. The client listener is 127.0.0.1:6380 and the upstream Redis listener is 127.0.0.1:6389. Tests cover tenant key rewriting, isolated GET/SET behavior, multi-key MGET/MSET, BITOP handling, invalid credentials and denial of FLUSHALL.
 
-## Runtime diagnostics
+## Reproducible acceptance run
 
-Start the provider process in a dedicated terminal and keep its logs visible while connecting a test client. Confirm the process is listening on the configured address before running application queries. If the client cannot connect, check the process output, port binding, upstream reachability and the database service's readiness before changing tenant policy.
+Run from the repository root after the provider service and required credentials described above are ready:
 
-If authentication fails, compare the client principal and tenant mapping with the registry or native provider identity. If a certificate error occurs, validate the configured CA and server name; do not disable certificate verification to make the connection succeed. If a cross-tenant test succeeds unexpectedly, stop the test and review the provider-native grants, namespace mapping and trusted tenant-resolution path before continuing.
+~~~bash
+cargo build --locked -p proxima-engine --bin proxima-redis-gateway
+bash scripts/test-redis-tenant-gateway-ci.sh
+~~~
 
-## Production handover checklist
+## Troubleshooting
 
-- Repeat the acceptance suite against a disposable instance matching the intended provider version.
-- Record the exact provider version, Engine release, configuration revision and test result.
-- Test allowed tenant operations and denied cross-tenant reads and writes.
-- Verify backup/restore and credential rotation for the provider's isolation model.
-- Move secrets into the deployment secret manager and enable verified TLS.
-- Restrict network access to the Engine and database endpoints.
-- Monitor Engine health, provider errors, rejected sessions and credential lifecycle.
-- Use the linked complete provider guide for deployment-specific settings and operational procedures.
+A TLS connection failure requires checking the configured CA, gateway certificate and upstream server name. A refused connection on 6380 indicates the gateway did not start; inspect its log and identity registry. If a key appears under the wrong tenant, inspect the namespace hash and ACL key patterns. If a command returns an error, check whether the command is in the gateway's admitted command set and whether the upstream ACL grants it.
 
+## Release checks
 
-## Scope boundary
-
-This quickstart covers the open-source Engine runtime and provider-side tenant isolation. Hosted Cloud organization management, API credentials, billing and Cloud SDK/CLI workflows are separate services; they are not required for direct Engine operation and their private documentation is not linked from this repository.
+- Record the Engine commit, provider product/version and runtime configuration used by the test.
+- Run the acceptance procedure against a disposable instance matching the deployment version.
+- Verify tenant-local operations and cross-tenant denial using distinct tenant identities.
+- Confirm the provider's native grants, roles, policies and TLS settings are active after restart.
+- Store credentials and private keys in the deployment secret manager; keep local files out of source control.
 
 ## Further reading
 
-- [Engine provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
+- [Provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
 - [Tenant isolation security model](TENANT_ISOLATION_SECURITY_MODEL.md)
 - [Verification and test guide](VERIFICATION.md)
