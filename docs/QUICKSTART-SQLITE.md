@@ -23,6 +23,7 @@ let db = SqliteTenantDatabase::open_with_operations(
 db.query("SELECT id, payload FROM records", [], |row| {
     Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
 })?;
+let payload = "tenant-scoped sample";
 db.execute("INSERT INTO records(payload) VALUES (?1)", [&payload])?;
 ```
 
