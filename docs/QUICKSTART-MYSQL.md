@@ -86,42 +86,42 @@ if ($LASTEXITCODE -ne 0) { throw "Proxima build failed" }
 
 Run the command from the repository root. If you already cloned the repository, use `Set-Location` to enter the extracted `proxima-engine` directory instead of cloning a second copy. Keep generated credentials, certificates and local environment files outside Git.
 
-## Configuration review before starting
+## MySQL 8 gateway topology
 
-Before launching this provider, verify all of the following against the full provider guide:
+~~~mermaid
+flowchart LR
+  App[MySQL application driver] -->|TLS / MySQL protocol| GW[Proxima MySQL gateway]
+  GW --> REG[Identity registry]
+  GW -->|tenant-specific upstream account| DB[(MySQL 8)]
+  DB --> A[(tenant_a)]
+  DB --> B[(tenant_b)]
+~~~
 
-1. The provider endpoint, port and distribution/version identify the intended disposable or customer database.
-2. Tenant IDs are resolved by the trusted application backend and are not accepted as authorization claims from a browser.
-3. Each tenant has its own database/schema/keyspace/index namespace or IAM identity, as applicable to this provider.
-4. Provisioning credentials are separate from tenant application credentials and are not stored in the client registry as plaintext.
-5. Certificate authorities, server names and client certificates are configured for every network TLS leg.
-6. Listener exposure is limited to the application network. Keep local tests on loopback.
-7. Registry files and private keys have restrictive permissions and are excluded from source control.
+The gateway authenticates the client username and password verifier, resolves the immutable tenant and database mapping, and opens the upstream session with that tenant's dedicated MySQL account. The requested database must match the registry entry. The acceptance runner expects MySQL on 127.0.0.1:3306 and starts the gateway on 127.0.0.1:3307. It exercises invalid authentication, cross-database reads and writes, USE denial, session binding and prepared statements.
 
-## Runtime diagnostics
+## Reproducible acceptance run
 
-Start the provider process in a dedicated terminal and keep its logs visible while connecting a test client. Confirm the process is listening on the configured address before running application queries. If the client cannot connect, check the process output, port binding, upstream reachability and the database service's readiness before changing tenant policy.
+Run from the repository root after the provider service and required credentials described above are ready:
 
-If authentication fails, compare the client principal and tenant mapping with the registry or native provider identity. If a certificate error occurs, validate the configured CA and server name; do not disable certificate verification to make the connection succeed. If a cross-tenant test succeeds unexpectedly, stop the test and review the provider-native grants, namespace mapping and trusted tenant-resolution path before continuing.
+~~~bash
+cargo build --locked -p proxima-engine --bin proxima-mysql-gateway
+PROXIMA_MYSQL_GATEWAY_SELECTION=mysql bash scripts/test-mysql-gateways-ci.sh
+~~~
 
-## Production handover checklist
+## Troubleshooting
 
-- Repeat the acceptance suite against a disposable instance matching the intended provider version.
-- Record the exact provider version, Engine release, configuration revision and test result.
-- Test allowed tenant operations and denied cross-tenant reads and writes.
-- Verify backup/restore and credential rotation for the provider's isolation model.
-- Move secrets into the deployment secret manager and enable verified TLS.
-- Restrict network access to the Engine and database endpoints.
-- Monitor Engine health, provider errors, rejected sessions and credential lifecycle.
-- Use the linked complete provider guide for deployment-specific settings and operational procedures.
+A connection refusal on 3307 means the gateway did not start or the listener address differs from PROXIMA_MYSQL_LISTEN_ADDR. Check the gateway log and registry path. A failure to reach 3306 means the MySQL container is not ready or its published port is occupied. An authentication failure usually means the client verifier, auth plugin or upstream account password does not match the registry. A cross-database failure must be investigated in the registry mapping and upstream grants; do not solve it by granting global privileges.
 
+## Release checks
 
-## Scope boundary
-
-This quickstart covers the open-source Engine runtime and provider-side tenant isolation. Hosted Cloud organization management, API credentials, billing and Cloud SDK/CLI workflows are separate services; they are not required for direct Engine operation and their private documentation is not linked from this repository.
+- Record the Engine commit, provider product/version and runtime configuration used by the test.
+- Run the acceptance procedure against a disposable instance matching the deployment version.
+- Verify tenant-local operations and cross-tenant denial using distinct tenant identities.
+- Confirm the provider's native grants, roles, policies and TLS settings are active after restart.
+- Store credentials and private keys in the deployment secret manager; keep local files out of source control.
 
 ## Further reading
 
-- [Engine provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
+- [Provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
 - [Tenant isolation security model](TENANT_ISOLATION_SECURITY_MODEL.md)
 - [Verification and test guide](VERIFICATION.md)
