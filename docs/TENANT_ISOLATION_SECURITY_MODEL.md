@@ -52,7 +52,7 @@ PostgreSQL grants and Row-Level Security (RLS) enforce the role's database permi
 
 Each accepted client connection remains bound to its own upstream session. When PgBouncer transaction pooling is used, the tenant-specific PostgreSQL role forms part of the pool identity so sessions for different tenant roles are not mixed.
 
-PostgreSQL is the reference implementation for the signed tenant-token session protocol described in [Tenant Credential Revocation and Session Enforcement](TENANT_CREDENTIAL_REVOCATION.md). This protocol does not replace provider-native authorization on the other database integrations.
+The signed tenant-token session protocol described in [Tenant Credential Revocation and Session Enforcement](TENANT_CREDENTIAL_REVOCATION.md) governs enrolled PostgreSQL sessions. The other database integrations enforce tenant identity through their provider-specific authorization mechanisms and session controls.
 
 See [PostgreSQL deployment](POSTGRESQL.md), [Tenant isolation walkthrough](TENANT_ISOLATION.md) and [Security architecture](SECURITY.md) for configuration and SQL examples.
 
