@@ -99,7 +99,7 @@ docker compose -f compose.dev.yaml down -v
 
 The quickstart starts with tenant-token enforcement disabled so the first SQL connection is straightforward.
 
-Continue with the [Tenant isolation guide](TENANT_ISOLATION.md). It creates two PostgreSQL roles, enables RLS, configures signed tenant context, and tests permitted and denied cross-tenant operations. The local stack routes Engine traffic through PgBouncer transaction pooling, so the guide also gives you the same topology used by the repository's [recorded pooling evidence](../evidence/pgbouncer-transaction-pooling.txt).
+Continue with the [Tenant isolation guide](TENANT_ISOLATION.md). It creates two PostgreSQL roles, enables RLS, configures signed tenant context, and tests permitted and denied cross-tenant operations. The local stack routes Engine traffic through PgBouncer transaction pooling, so the guide also gives you the same topology used by the repository's [pooling validation script](../scripts/test-pgbouncer-pooling.sh).
 
 
 ## PostgreSQL connection topology
