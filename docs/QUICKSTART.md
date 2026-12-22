@@ -134,6 +134,20 @@ bash scripts/verify-tenant-security.sh --database postgres
 
 A PASS applies to the scenarios executed by that command. SKIP and NOT_IMPLEMENTED are not successful test results.
 
+## Provider acceptance and release checks
+
+Run the PostgreSQL tenant-security suite after the tenant roles, grants, signed tenant context and RLS policies are provisioned:
+
+~~~bash
+bash scripts/verify-tenant-security.sh --database postgres
+~~~
+
+Record the source commit, PostgreSQL server version, Engine build, PgBouncer version, tenant-role configuration and test output. A PASS applies to the scenarios executed. SKIP and NOT_IMPLEMENTED remain unverified. Run the pooling check when validating transaction-pool role separation:
+
+~~~bash
+bash scripts/test-pgbouncer-pooling.sh
+~~~
+
 ## Run natively without Docker
 
 If PostgreSQL is available at `127.0.0.1:5432`:
