@@ -76,6 +76,7 @@ The acceptance script requires a secured HTTPS Elasticsearch cluster with the se
 export ELASTICSEARCH_URL='https://REPLACE_WITH_DISPOSABLE_CLUSTER'
 export ELASTICSEARCH_ADMIN_USER='REPLACE_WITH_TEST_ADMIN'
 export ELASTICSEARCH_ADMIN_PASSWORD='REPLACE_WITH_SECRET'
+# Optional: set when the issuing CA is not in the system trust store.
 export ELASTICSEARCH_CA_CERT="$PWD/certs/elastic-ca.crt"
 bash scripts/test-elasticsearch-tenant-isolation.sh
 ~~~
