@@ -62,6 +62,7 @@ The acceptance script requires a secured HTTPS OpenSearch cluster with the Secur
 export OPENSEARCH_URL='https://REPLACE_WITH_DISPOSABLE_CLUSTER'
 export OPENSEARCH_ADMIN_USER='REPLACE_WITH_TEST_ADMIN'
 export OPENSEARCH_ADMIN_PASSWORD='REPLACE_WITH_SECRET'
+# Optional: set when the issuing CA is not in the system trust store.
 export OPENSEARCH_CA_CERT="$PWD/certs/root-ca.pem"
 bash scripts/test-opensearch-tenant-isolation.sh
 ~~~
