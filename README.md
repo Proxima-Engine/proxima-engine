@@ -98,7 +98,7 @@ Run a provider's dedicated integration script against a disposable instance of t
 
 ### 4. Run locally
 
-For the PostgreSQL reference profile, use the repository's quickstart and customer Compose definition:
+For a local PostgreSQL deployment, use the repository's quickstart and customer Compose definition:
 
 ```bash
 docker compose -f compose.customer.yaml up -d
