@@ -75,42 +75,43 @@ if ($LASTEXITCODE -ne 0) { throw "Proxima build failed" }
 
 Run the command from the repository root. If you already cloned the repository, use `Set-Location` to enter the extracted `proxima-engine` directory instead of cloning a second copy. Keep generated credentials, certificates and local environment files outside Git.
 
-## Configuration review before starting
+## Oracle Database 23 Free topology
 
-Before launching this provider, verify all of the following against the full provider guide:
+~~~mermaid
+flowchart LR
+ App[Trusted application backend] --> Pool[Per-tenant connection pool]
+ Pool -->|APP login| DB[(Oracle Free 23 / PDB)]
+ DB --> A[Schema owner A]
+ DB --> B[Schema owner B]
+ Admin[Provisioning identity] -->|DDL and grants| DB
+~~~
 
-1. The provider endpoint, port and distribution/version identify the intended disposable or customer database.
-2. Tenant IDs are resolved by the trusted application backend and are not accepted as authorization claims from a browser.
-3. Each tenant has its own database/schema/keyspace/index namespace or IAM identity, as applicable to this provider.
-4. Provisioning credentials are separate from tenant application credentials and are not stored in the client registry as plaintext.
-5. Certificate authorities, server names and client certificates are configured for every network TLS leg.
-6. Listener exposure is limited to the application network. Keep local tests on loopback.
-7. Registry files and private keys have restrictive permissions and are excluded from source control.
+The acceptance scripts start disposable Oracle Free 23 containers and connect to FREEPDB1. The isolation suite creates separate tenant schema owners and checks own-schema access, cross-schema data denial, role activation and effective privileges. The operation-enforcement suite separately verifies write-only and delete-only application identities. Application pools must use the tenant APP login, not the schema owner. Run both suites to cover schema isolation and operation-level grants.
 
-## Runtime diagnostics
+## Reproducible acceptance run
 
-Start the provider process in a dedicated terminal and keep its logs visible while connecting a test client. Confirm the process is listening on the configured address before running application queries. If the client cannot connect, check the process output, port binding, upstream reachability and the database service's readiness before changing tenant policy.
+Run from the repository root after the provider service and required credentials described above are ready:
 
-If authentication fails, compare the client principal and tenant mapping with the registry or native provider identity. If a certificate error occurs, validate the configured CA and server name; do not disable certificate verification to make the connection succeed. If a cross-tenant test succeeds unexpectedly, stop the test and review the provider-native grants, namespace mapping and trusted tenant-resolution path before continuing.
+~~~bash
+export ORACLE_PASSWORD='REPLACE_WITH_DISPOSABLE_STRONG_PASSWORD'
+bash scripts/test-oracle-tenant-isolation-ci.sh
+bash scripts/test-oracle-operation-enforcement-ci.sh
+~~~
 
-## Production handover checklist
+## Troubleshooting
 
-- Repeat the acceptance suite against a disposable instance matching the intended provider version.
-- Record the exact provider version, Engine release, configuration revision and test result.
-- Test allowed tenant operations and denied cross-tenant reads and writes.
-- Verify backup/restore and credential rotation for the provider's isolation model.
-- Move secrets into the deployment secret manager and enable verified TLS.
-- Restrict network access to the Engine and database endpoints.
-- Monitor Engine health, provider errors, rejected sessions and credential lifecycle.
-- Use the linked complete provider guide for deployment-specific settings and operational procedures.
+If Oracle Free does not become ready, inspect container logs and allow the first database initialization to finish. ORA-01017 indicates a username/password or service-name mismatch; verify the FREEPDB1 connect string and secret. Tablespace or quota errors require checking USERS tablespace availability and owner quota. If an application login can read another schema, inspect DBA_TAB_PRIVS, DBA_SYS_PRIVS, DBA_ROLE_PRIVS and PUBLIC grants.
 
+## Release checks
 
-## Scope boundary
-
-This quickstart covers the open-source Engine runtime and provider-side tenant isolation. Hosted Cloud organization management, API credentials, billing and Cloud SDK/CLI workflows are separate services; they are not required for direct Engine operation and their private documentation is not linked from this repository.
+- Record the Engine commit, provider product/version and runtime configuration used by the test.
+- Run the acceptance procedure against a disposable instance matching the deployment version.
+- Verify tenant-local operations and cross-tenant denial using distinct tenant identities.
+- Confirm native grants, roles, policies and TLS settings remain active after restart.
+- Store credentials and private keys in the deployment secret manager; keep local files out of source control.
 
 ## Further reading
 
-- [Engine provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
+- [Provider runtime reference](PROVIDER_RUNTIME_REFERENCE.md)
 - [Tenant isolation security model](TENANT_ISOLATION_SECURITY_MODEL.md)
 - [Verification and test guide](VERIFICATION.md)
