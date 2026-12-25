@@ -60,11 +60,11 @@ Select an individual database with `--database` when diagnosing a provider. The 
 
 [Open the Tenant Security Acceptance guide](docs/TENANT_SECURITY_ACCEPTANCE.md) for installation, provider-by-provider commands, environment variables, ports, cleanup and report details.
 
-## 13-database security and workload verification
+## Run Proxima Engine's 13-database security and workload tests
 
-**[Run the 13-database tenant-isolation and workload tests](docs/ENTERPRISE_DEMO.md)**
+**[RUN THE 13-DATABASE VERIFICATION SUITE](docs/ENTERPRISE_DEMO.md)**
 
-Run provider-specific tenant-isolation checks and live database workloads, then inspect the concurrency, throughput and latency results for each provider.
+Build Proxima Engine, execute provider-specific tenant-isolation checks, and run live database workloads across all 13 supported providers. The generated reports contain each provider's security results, concurrency, throughput and latency measurements.
 
 ## Quickstart
 
