@@ -13,16 +13,6 @@
   <a href="docs/README.md">Engine documentation</a>
 </p>
 
-## **RUN THE ENTERPRISE DEMO YOURSELF**
-
-**[OPEN THE ENTERPRISE DEMO GUIDE](docs/ENTERPRISE_DEMO.md)**
-
-**Explore the complete 13-database demonstration:** run tenant-isolation acceptance checks, inspect provider-specific results, and generate consolidated engineering reports. The guide includes setup, commands, configuration, and troubleshooting.
-
-**Need technical guidance or have a question? Contact [support@agataproxima.com](mailto:support@agataproxima.com).**
-
----
-
 Proxima Engine connects applications to existing database services and enforces provider-aware tenant identity and isolation. It does not replace your database or require you to rewrite your existing application driver. The public Engine repository contains the customer-side data plane; the Agata Proxima management workspace is accessed separately through the platform website.
 
 ## Why Agata Proxima?
@@ -70,9 +60,11 @@ Select an individual database with `--database` when diagnosing a provider. The 
 
 [Open the Tenant Security Acceptance guide](docs/TENANT_SECURITY_ACCEPTANCE.md) for installation, provider-by-provider commands, environment variables, ports, cleanup and report details.
 
-## Run the enterprise demonstration
+## 13-database security and workload verification
 
-Explore the complete, reproducible Proxima Engine demonstration across all 13 supported database providers. The workflow combines provider-specific tenant-isolation acceptance checks with separately reported live workloads, then produces consolidated HTML, Markdown and JSON evidence. Start with the [Enterprise Demo Guide](docs/ENTERPRISE_DEMO.md) for prerequisites, Docker and provider setup, tenant identity configuration, workload controls, security scenarios, report interpretation, cleanup and troubleshooting. You can run one provider first or select the full provider catalogue; performance results depend on the host, provider configuration and workload, so use the reports and recorded run conditions rather than treating a single local measurement as a universal capacity claim.
+**[Run the 13-database tenant-isolation and workload tests](docs/ENTERPRISE_DEMO.md)**
+
+Run provider-specific tenant-isolation checks and live database workloads, then inspect the concurrency, throughput and latency results for each provider.
 
 ## Quickstart
 
@@ -176,7 +168,7 @@ The [Universal Tenant Isolation Engineering and Operations Reference](docs/UNIVE
 
 ## Support
 
-**Need help integrating Proxima Engine or have a technical question? Contact [support@agataproxima.com](mailto:support@agataproxima.com).**
+**For technical questions or help integrating Proxima Engine, contact [support@agataproxima.com](mailto:support@agataproxima.com).**
 
 ## License
 
