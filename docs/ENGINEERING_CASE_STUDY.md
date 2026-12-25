@@ -1,6 +1,8 @@
-# Engineering case study: tenant isolation under real PostgreSQL conditions
+# Historical PostgreSQL validation record
 
 **Agata Proxima · Proxima Engine · 9 November 2026**
+
+This is a provider-specific record of a PostgreSQL validation run. It is not the current multi-provider enterprise demonstration or a universal performance benchmark. For the reproducible workflow across the supported database catalogue, use the [Enterprise Demo Guide](ENTERPRISE_DEMO.md).
 
 Proxima Engine places tenant identity at the PostgreSQL connection boundary. It validates signed tenant context, maps the verified identity to a dedicated PostgreSQL role, and establishes the upstream session under that role. PostgreSQL grants, role attributes, and Row-Level Security (RLS) enforce row-level access.
 

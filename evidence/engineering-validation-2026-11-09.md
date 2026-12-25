@@ -87,6 +87,6 @@ The authentication/recovery run connected directly to the Engine endpoint. The P
 
 ## Related documentation
 
-- [Engineering case study](../docs/ENGINEERING_CASE_STUDY.md)
+- [Historical PostgreSQL validation record](../docs/ENGINEERING_CASE_STUDY.md)
 - [Verification and test guide](../docs/VERIFICATION.md)
 - [Recorded PgBouncer evidence](pgbouncer-transaction-pooling.txt)
