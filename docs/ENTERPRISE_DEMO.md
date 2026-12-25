@@ -23,7 +23,17 @@ flowchart LR
 
 The acceptance suites create and test provider-specific security fixtures. The live workload uses the separately configured tenant connection profiles and persistent provider endpoints; it does not reuse the temporary acceptance containers.
 
-The verification covers:## 2. Supported database catalog
+The verification covers:
+
+- Tenant A and Tenant B identity and data separation.
+- Provider-native authorization and Proxima gateway enforcement for the selected provider.
+- Cross-tenant read and write attempts.
+- Invalid tenant identity and privilege-escalation attempts covered by the provider suite.
+- Shared Engine break-glass token validation and audit checks.
+- Provider-native live workload measurements, including active concurrency, completed and failed requests, throughput and latency.
+- Consolidated HTML, Markdown and JSON reports with provider results and run metadata.
+
+## 2. Supported database catalog
 
 | Provider | Test implementation | Main boundary exercised |
 |---|---|---|
@@ -191,7 +201,7 @@ rustup toolchain install stable
 rustup default stable
 ```
 
-For a Linux host running Ubuntu, install Docker Engine and the Compose v2 plugin from Docker's official APT repository:
+For a Linux host running Ubuntu, install Docker Engine and the Compose v2 plugin from [Docker's official Ubuntu APT instructions](https://docs.docker.com/engine/install/ubuntu/):
 
 ```bash
 sudo install -m 0755 -d /etc/apt/keyrings
