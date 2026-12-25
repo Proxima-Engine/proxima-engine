@@ -631,18 +631,22 @@ The provider matrix uses PASS, FAIL, INCOMPLETE and BLOCKED states. PASS require
 
 Keep the full local evidence directory for engineering review. The runner redacts recognized environment credential values from captured process output, but inspect every artifact before publishing it. Do not publish private connection configuration files, AWS profile data, API keys, passwords, tenant secrets or customer data.
 
-## 8. Run and inspect the results
+## 8. Recommended recording outline
 
-Run one provider first to verify its prerequisites and connection profile. Then run the full provider set when the required database services, client libraries, tenant identities and credentials are available.
+A clear 12–20 minute recording can follow this sequence:
 
-For each provider, inspect both outputs:
+1. Show the public repository and supported database catalog.
+2. Clone the repository into a clean working directory.
+3. Show the exact one-command entry point and environment checks.
+4. Run the full provider selection and show the provider result matrix.
+5. Open the relevant provider logs and demonstrate Tenant A/B isolation.
+6. Show representative invalid identity and unauthorized access attempts.
+7. Show the shared break-glass token and audit test results.
+8. Open each provider's live workload report and compare its latency distributions, throughput, tenant population and observed concurrency under the same requested settings.
+9. Open the consolidated HTML and JSON reports and show the run ID, commit and all-provider metric table.
+10. Explain the provider-specific connection profiles, prerequisites and how another engineer can reproduce each workload.
 
-- `provider-acceptance/`: tenant-isolation checks, including allowed Tenant A operations and denied cross-tenant access.
-- `provider-workloads/<provider>.json` and `.log`: the native workload operation, configured tenant population, requested and observed worker concurrency, completed and failed requests, throughput and latency distribution.
-
-Use the consolidated HTML, Markdown and JSON reports to compare providers from the same run. Check the run ID, commit, host metadata and workload settings before comparing measurements. A tenant-isolation PASS does not by itself mean the live workload passed; review both statuses.
-
-For a concurrency or latency measurement, record the provider version, host CPU and memory, container limits, connection-pool settings, TLS configuration, tenant population, worker target, warm-up period, measurement duration and ramp interval. Repeat the same configuration when comparing runs. Do not present a result from one host or provider configuration as a universal capacity figure.
+Keep the terminal output and report visible. Show the exact provider selected for each test and the actual outcome emitted by that test.
 
 ## 9. Ports and local services
 
