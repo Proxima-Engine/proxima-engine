@@ -4,11 +4,11 @@ Proxima Engine is an open-source Rust data plane that sits between applications 
 
 This guide provides the commands and provider configuration for running tenant-isolation checks and live database workloads across the 13 supported database systems. It also explains how to inspect the resulting concurrency, throughput, latency and security evidence.
 
-## 1. What the demonstration is designed to prove
+## 1. What the verification run checks
 
 Each run sends provider-native requests through the configured Proxima Engine path using disposable test data and provider-specific security controls. The commands below run the checks and workloads from a clean clone.
 
-The demonstration covers:
+The verification covers:
 
 - The complete supported database catalog.
 - Tenant A and Tenant B identity and data separation.
@@ -206,7 +206,7 @@ For Windows 11 with Docker Desktop:
 4. Install Rust, Python 3 and the provider command-line tools inside Ubuntu.
 5. Clone the repository inside the Ubuntu filesystem and run the Bash entry point there.
 
-### Run preflight checks before the full demonstration
+### Run preflight checks before the full provider set
 
 ```bash
 git status --short
@@ -266,7 +266,7 @@ The acceptance fixtures create and remove temporary database services. The live 
 
 ### Provider environment configuration
 
-Create a private shell environment file outside the repository, then source it before running the demo. Do not commit the file:
+Create a private shell environment file outside the repository, then source it before starting the workload. Do not commit the file:
 
 ```bash
 mkdir -p "$HOME/.config/proxima"
@@ -315,7 +315,7 @@ chmod 600 "$HOME/.config/proxima/provider-bench-config.json"
 
 The template contains two tenant entries per provider and uses environment-variable references for credentials. The runner expands those references from the current process environment. Keep the actual credentials in a private environment file or secret manager; do not commit the populated JSON or environment file.
 
-Install the native client libraries in the same Python environment that runs the demo:
+Install the native client libraries in the same Python environment that runs the workload:
 
 ~~~bash
 python3 -m pip install -r scripts/requirements-provider-bench.txt
@@ -631,22 +631,18 @@ The provider matrix uses PASS, FAIL, INCOMPLETE and BLOCKED states. PASS require
 
 Keep the full local evidence directory for engineering review. The runner redacts recognized environment credential values from captured process output, but inspect every artifact before publishing it. Do not publish private connection configuration files, AWS profile data, API keys, passwords, tenant secrets or customer data.
 
-## 8. Recommended recording outline
+## 8. Review tenant isolation and workload results
 
-A clear 12–20 minute recording can follow this sequence:
+1. Run the provider-specific tenant-isolation checks and confirm that Tenant A can access its own data while cross-tenant requests are denied.
+2. Review the provider acceptance logs for invalid tenant identities, unauthorized operations and provider-native permission checks.
+3. Review the shared Engine break-glass token and audit results.
+4. Run the live workload for the selected provider and inspect its configured tenant population and requested concurrency.
+5. Check the observed worker concurrency, peak in-flight operations, completed and failed requests, throughput, and p50, p95 and p99 latency.
+6. Open the provider's JSON report and log to confirm the measured operation and provider configuration.
+7. Use the consolidated HTML, Markdown and JSON reports to compare the selected providers from the same run.
+8. Repeat the same provider configuration on another host when comparing capacity or performance.
 
-1. Show the public repository and supported database catalog.
-2. Clone the repository into a clean working directory.
-3. Show the exact one-command entry point and environment checks.
-4. Run the full provider selection and show the provider result matrix.
-5. Open the relevant provider logs and demonstrate Tenant A/B isolation.
-6. Show representative invalid identity and unauthorized access attempts.
-7. Show the shared break-glass token and audit test results.
-8. Open each provider's live workload report and compare its latency distributions, throughput, tenant population and observed concurrency under the same requested settings.
-9. Open the consolidated HTML and JSON reports and show the run ID, commit and all-provider metric table.
-10. Explain the provider-specific connection profiles, prerequisites and how another engineer can reproduce each workload.
-
-Keep the terminal output and report visible. Show the exact provider selected for each test and the actual outcome emitted by that test.
+Keep the selected provider, exact command, run ID, host details and emitted result together. Share only sanitized reports; do not share credentials, private connection profiles or customer data.
 
 ## 9. Ports and local services
 
@@ -710,10 +706,10 @@ The --max-workers value is a host resource control. Increase it only after confi
 
 - Docker unavailable: start Docker Desktop or Docker Engine and verify docker info and docker compose version.
 - Rust build failure: install stable Rust and Cargo, then run cargo --version.
-- Python client import error: activate the demo virtual environment and install scripts/requirements-provider-bench.txt; install the operating-system driver required by pyodbc or other native modules.
+- Python client import error: activate the Python virtual environment and install scripts/requirements-provider-bench.txt; install the operating-system driver required by pyodbc or other native modules.
 - Benchmark configuration not found: pass the private JSON file through --config or set PROXIMA_PROVIDER_BENCH_CONFIG.
 - Tenant profile count too small: --tenants must not exceed the number of configured tenant entries under every selected provider. Provision the additional tenant identities and add their connection entries.
-- Missing environment variable: source the private environment file before launching the demo. The JSON template uses variable references that are expanded from the process environment.
+- Missing environment variable: source the private environment file before starting the workload. The JSON template uses variable references that are expanded from the process environment.
 - Provider authentication failure: verify that each tenant entry uses that tenant's own principal, endpoint, database, schema, keyspace, IAM profile, API key or search role.
 - Provider data probe fails: verify the configured read query, collection, Redis key, DynamoDB key, Cassandra query or search index exists and is readable by the selected tenant principal.
 - Workload INCOMPLETE: the configured worker safety cap is below the requested concurrency or the provider did not reach the requested in-flight worker count. Increase --max-workers only if host and database limits allow it.
