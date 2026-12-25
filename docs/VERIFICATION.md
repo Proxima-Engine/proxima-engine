@@ -107,9 +107,9 @@ The test uses an isolated Compose project and removes its own containers and vol
 
 The recorded [PgBouncer evidence](../evidence/pgbouncer-transaction-pooling.txt) contains the earlier local execution environment and observed backend PID values.
 
-## 4. Engineering validation: pooling, tenant scale, authentication, and recovery
+## 4. Historical PostgreSQL validation evidence
 
-The completed [engineering case study](ENGINEERING_CASE_STUDY.md) records the observed results and the [published validation evidence](../evidence/engineering-validation-2026-11-09.md) contains the run summaries.
+The [historical PostgreSQL validation record](ENGINEERING_CASE_STUDY.md) documents the provider-specific test environment and the [published validation evidence](../evidence/engineering-validation-2026-11-09.md) contains its run summaries. These results describe that PostgreSQL environment; use the [Enterprise Demo Guide](ENTERPRISE_DEMO.md) for the current multi-provider verification workflow.
 
 Run the repeatable suites from the repository root:
 
