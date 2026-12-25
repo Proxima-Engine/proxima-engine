@@ -567,13 +567,13 @@ A development laptop is useful for building the Engine, running provider accepta
 For a constrained development machine, begin with one provider and a small workload, then increase the target gradually:
 
 ~~~bash
-bash scripts/proxima-enterprise-demo.sh \\
-  --database postgres \\
-  --tenants 2 \\
-  --concurrency 4 \\
-  --max-workers 8 \\
-  --duration-seconds 30 \\
-  --warmup-seconds 5 \\
+bash scripts/proxima-enterprise-demo.sh \
+  --database postgres \
+  --tenants 2 \
+  --concurrency 4 \
+  --max-workers 8 \
+  --duration-seconds 30 \
+  --warmup-seconds 5 \
   --ramp-interval-ms 1000
 ~~~
 
