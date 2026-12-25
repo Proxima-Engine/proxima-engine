@@ -70,7 +70,7 @@ This repository contains the customer-deployed Proxima Engine runtime and its pu
 - [Elasticsearch acceptance script](../scripts/test-elasticsearch-tenant-isolation.sh) — native API-key, DLS, FLS and cluster-privilege checks.
 - [OpenSearch acceptance script](../scripts/test-opensearch-tenant-isolation.sh) — Security-plugin roles, backend mappings, DLS, FLS and cluster-privilege checks.
 - [Local release and scale acceptance](LOCAL-RELEASE-AND-SCALE-ACCEPTANCE.md) — release checks and measured capacity evidence.
-- [Engineering validation case study](ENGINEERING_CASE_STUDY.md) — recorded test conditions and results.
+- [Historical PostgreSQL validation record](ENGINEERING_CASE_STUDY.md) — provider-specific test conditions and results from the recorded PostgreSQL environment; not a cross-provider benchmark.
 - [Security demonstration](DEVELOPER_SECURITY_DEMO.md) — reproducible demonstration setup.
 
 ## Operations
