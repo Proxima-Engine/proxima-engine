@@ -1,12 +1,12 @@
-# Proxima Engine Enterprise Demo
+# Proxima Engine: 13-Database Security and Workload Verification
 
-A reproducible, provider-by-provider demonstration of Proxima Engine tenant security, provider-native authorization, emergency access controls and measured workload behavior.
+Proxima Engine is an open-source Rust data plane that sits between applications and existing database services. It enforces tenant identity and provider-specific isolation without replacing the database or requiring changes to an application's existing database driver.
 
-This is the primary self-service guide for running, inspecting and reproducing the engineering demonstration. It is designed for CTOs, platform teams, security engineers and database developers; a screen recording is optional and is not required to evaluate the repository.
+This guide provides the commands and provider configuration for running tenant-isolation checks and live database workloads across the 13 supported database systems. It also explains how to inspect the resulting concurrency, throughput, latency and security evidence.
 
 ## 1. What the demonstration is designed to prove
 
-The demonstration follows an application request through Proxima Engine to the selected database provider. It uses disposable test data and provider-specific security controls. The intended viewer should be able to inspect the commands, observe the requests, see the authorization outcomes and reproduce the run from a clean clone.
+Each run sends provider-native requests through the configured Proxima Engine path using disposable test data and provider-specific security controls. The commands below run the checks and workloads from a clean clone.
 
 The demonstration covers:
 
@@ -631,22 +631,18 @@ The provider matrix uses PASS, FAIL, INCOMPLETE and BLOCKED states. PASS require
 
 Keep the full local evidence directory for engineering review. The runner redacts recognized environment credential values from captured process output, but inspect every artifact before publishing it. Do not publish private connection configuration files, AWS profile data, API keys, passwords, tenant secrets or customer data.
 
-## 8. Recommended engineering review walkthrough
+## 8. Run and inspect the results
 
-Use this sequence for a self-review or an independent engineering evaluation. No video or screen recording is required; the repository, commands and generated evidence are the demonstration.
+Run one provider first to verify its prerequisites and connection profile. Then run the full provider set when the required database services, client libraries, tenant identities and credentials are available.
 
-1. Open the public repository and review the supported database catalogue and architecture overview.
-2. Clone the repository into a clean working directory and inspect the current commit.
-3. Complete the environment preflight checks before starting any provider fixture.
-4. Run one provider first to validate local prerequisites, then select the full provider catalogue when its external services and credentials are ready.
-5. Review the provider acceptance logs for Tenant A/B isolation, invalid identity handling and denied cross-tenant operations.
-6. Review the shared Engine break-glass token and audit checks.
-7. Open each provider's live workload report and inspect the operation, tenant population, requested and observed concurrency, request counts, throughput and latency distribution.
-8. Open the consolidated HTML, Markdown and JSON reports and compare their run ID, commit, host metadata and provider result matrix.
-9. Review incomplete or failed providers individually; do not interpret a missing workload profile as a successful measurement.
-10. Reproduce the same provider configuration on another host when validating capacity or comparing performance.
+For each provider, inspect both outputs:
 
-Keep the exact command, selected provider, environment details and emitted outcome together. Share only sanitized reports; never share credentials, private connection profiles or customer data.
+- `provider-acceptance/`: tenant-isolation checks, including allowed Tenant A operations and denied cross-tenant access.
+- `provider-workloads/<provider>.json` and `.log`: the native workload operation, configured tenant population, requested and observed worker concurrency, completed and failed requests, throughput and latency distribution.
+
+Use the consolidated HTML, Markdown and JSON reports to compare providers from the same run. Check the run ID, commit, host metadata and workload settings before comparing measurements. A tenant-isolation PASS does not by itself mean the live workload passed; review both statuses.
+
+For a concurrency or latency measurement, record the provider version, host CPU and memory, container limits, connection-pool settings, TLS configuration, tenant population, worker target, warm-up period, measurement duration and ramp interval. Repeat the same configuration when comparing runs. Do not present a result from one host or provider configuration as a universal capacity figure.
 
 ## 9. Ports and local services
 
