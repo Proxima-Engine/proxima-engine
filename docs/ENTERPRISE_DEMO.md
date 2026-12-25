@@ -2,7 +2,7 @@
 
 A reproducible, provider-by-provider demonstration of Proxima Engine tenant security, provider-native authorization, emergency access controls and measured workload behavior.
 
-This is the primary guide for recording and sharing an engineering demonstration with CTOs, platform teams, security engineers and database developers.
+This is the primary self-service guide for running, inspecting and reproducing the engineering demonstration. It is designed for CTOs, platform teams, security engineers and database developers; a screen recording is optional and is not required to evaluate the repository.
 
 ## 1. What the demonstration is designed to prove
 
@@ -558,6 +558,31 @@ Use the provider's own workload report and acceptance log when reviewing its res
 
 A provider can have a passing acceptance suite and a failed or incomplete live workload. The report shows those outcomes separately. The overall run is PASS only when every selected provider's acceptance suite and live workload pass and the shared Engine checks pass. Missing credentials, missing client libraries, missing tenant entries or a worker cap below the requested concurrency prevent a PASS result.
 
+### Host sizing and benchmark discipline
+
+Latency and throughput are measurements of a complete test environment, not fixed properties of Proxima Engine. Results can change with CPU availability and thermal behavior, physical memory and swap pressure, operating-system scheduling, container CPU/memory limits, storage and cache state, network placement, TLS, database version and configuration, connection-pool limits, indexes and data volume, native client drivers, query shape, tenant population, concurrency, warm-up and ramp-up settings. Record these conditions with every run.
+
+A development laptop is useful for building the Engine, running provider acceptance checks and exercising small workloads. Its live-workload numbers are directional measurements of that laptop and its local topology; they are not a production capacity guarantee and should not be presented as a universal latency or throughput claim. A different host, provider configuration or network path can produce materially different results without either run being inherently incorrect.
+
+For a constrained development machine, begin with one provider and a small workload, then increase the target gradually:
+
+~~~bash
+bash scripts/proxima-enterprise-demo.sh \\
+  --database postgres \\
+  --tenants 2 \\
+  --concurrency 4 \\
+  --max-workers 8 \\
+  --duration-seconds 30 \\
+  --warmup-seconds 5 \\
+  --ramp-interval-ms 1000
+~~~
+
+Increase concurrency in controlled steps only while the host, Engine, database and connection limits remain healthy. Avoid running a screen recorder or unrelated CPU/memory-heavy tasks during a measurement. If the purpose is production capacity planning, run the load generator on a dedicated host and keep the Engine and database placement representative of the intended deployment. Monitor CPU, memory, swap, file descriptors, connection-pool queues and database-side resource use alongside the report.
+
+Tenant population and simultaneous concurrency are separate dimensions. A configuration containing 50,000 tenant identities does not mean 50,000 requests or connections are active at once. The `--tenants` option selects the identity population; `--concurrency` requests active workers. A 50,000-worker run is a separate, resource-intensive target that requires sufficient client-host resources, Engine capacity and provider connection capacity. Never infer it from a 50,000-tenant correctness or provisioning check.
+
+For meaningful comparisons, keep the provider version, operation, data shape, tenant profile, TLS and pool settings, host placement, warm-up, duration and ramp interval consistent. Repeat the same configuration and retain each run's ID and raw report; investigate large run-to-run variation rather than selecting only the most favorable result.
+
 ### Provider-by-provider measurement artifacts
 
 Each provider writes provider-workloads/<provider>.json and provider-workloads/<provider>.log. The JSON contains its latency distribution, throughput, request counts, configured and exercised tenant identities, configured concurrency, effective worker limit, active worker concurrency and peak in-flight operations. The acceptance suite logs remain under provider-acceptance/. The consolidated HTML, Markdown and JSON reports combine these provider-specific artifacts without substituting one provider's metrics for another's.
@@ -606,22 +631,22 @@ The provider matrix uses PASS, FAIL, INCOMPLETE and BLOCKED states. PASS require
 
 Keep the full local evidence directory for engineering review. The runner redacts recognized environment credential values from captured process output, but inspect every artifact before publishing it. Do not publish private connection configuration files, AWS profile data, API keys, passwords, tenant secrets or customer data.
 
-## 8. Recommended recording outline
+## 8. Recommended engineering review walkthrough
 
-A clear 12–20 minute recording can follow this sequence:
+Use this sequence for a self-review or an independent engineering evaluation. No video or screen recording is required; the repository, commands and generated evidence are the demonstration.
 
-1. Show the public repository and supported database catalog.
-2. Clone the repository into a clean working directory.
-3. Show the exact one-command entry point and environment checks.
-4. Run the full provider selection and show the provider result matrix.
-5. Open the relevant provider logs and demonstrate Tenant A/B isolation.
-6. Show representative invalid identity and unauthorized access attempts.
-7. Show the shared break-glass token and audit test results.
-8. Open each provider's live workload report and compare its latency distributions, throughput, tenant population and observed concurrency under the same requested settings.
-9. Open the consolidated HTML and JSON reports and show the run ID, commit and all-provider metric table.
-10. Explain the provider-specific connection profiles, prerequisites and how another engineer can reproduce each workload.
+1. Open the public repository and review the supported database catalogue and architecture overview.
+2. Clone the repository into a clean working directory and inspect the current commit.
+3. Complete the environment preflight checks before starting any provider fixture.
+4. Run one provider first to validate local prerequisites, then select the full provider catalogue when its external services and credentials are ready.
+5. Review the provider acceptance logs for Tenant A/B isolation, invalid identity handling and denied cross-tenant operations.
+6. Review the shared Engine break-glass token and audit checks.
+7. Open each provider's live workload report and inspect the operation, tenant population, requested and observed concurrency, request counts, throughput and latency distribution.
+8. Open the consolidated HTML, Markdown and JSON reports and compare their run ID, commit, host metadata and provider result matrix.
+9. Review incomplete or failed providers individually; do not interpret a missing workload profile as a successful measurement.
+10. Reproduce the same provider configuration on another host when validating capacity or comparing performance.
 
-Keep the terminal output and report visible. Show the exact provider selected for each test and the actual outcome emitted by that test.
+Keep the exact command, selected provider, environment details and emitted outcome together. Share only sanitized reports; never share credentials, private connection profiles or customer data.
 
 ## 9. Ports and local services
 

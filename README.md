@@ -60,11 +60,9 @@ Select an individual database with `--database` when diagnosing a provider. The 
 
 [Open the Tenant Security Acceptance guide](docs/TENANT_SECURITY_ACCEPTANCE.md) for installation, provider-by-provider commands, environment variables, ports, cleanup and report details.
 
-## PostgreSQL demonstration
+## Run the enterprise demonstration
 
-[Watch the PostgreSQL demonstration](https://github.com/user-attachments/assets/bca488eb-829c-4672-bbe9-b25878e5401c)
-
-**Run the enterprise demo yourself:** Follow the [Enterprise Demo Guide](docs/ENTERPRISE_DEMO.md) to configure and run the live multi-database demonstration.
+Explore the complete, reproducible Proxima Engine demonstration across all 13 supported database providers. The workflow combines provider-specific tenant-isolation acceptance checks with separately reported live workloads, then produces consolidated HTML, Markdown and JSON evidence. Start with the [Enterprise Demo Guide](docs/ENTERPRISE_DEMO.md) for prerequisites, Docker and provider setup, tenant identity configuration, workload controls, security scenarios, report interpretation, cleanup and troubleshooting. You can run one provider first or select the full provider catalogue; performance results depend on the host, provider configuration and workload, so use the reports and recorded run conditions rather than treating a single local measurement as a universal capacity claim.
 
 ## Quickstart
 
@@ -165,6 +163,10 @@ The Engine binds authenticated identity, organization membership, tenant assignm
 ## Universal tenant isolation architecture
 
 The [Universal Tenant Isolation Engineering and Operations Reference](docs/UNIVERSAL_TENANT_ISOLATION.md) defines the Cloud/Engine authority boundary, provider-specific enforcement profiles, workload identity, policy compilation, developer integrations, security verification and evidence lifecycle. The [AP-TIS v1.0 technical specification](docs/standard/AGATA-TENANT-ISOLATION-STANDARD-v1.md) defines the normative provider-scoped requirements. The [Workload identity and secret-manager integration](docs/SECRET-MANAGER-INTEGRATION.md) reference documents tenant-bound workload token admission and external secret retrieval. The [Custom Operation Enforcement](docs/policies/CUSTOM-OPERATION-ENFORCEMENT.md) guide defines the provider-aware read, write and delete allow-list contract, while [Signed Policy Deployment](docs/policies/SIGNED-POLICY-DEPLOYMENT.md) documents Engine validation and acknowledgement.
+
+## Support
+
+Need help integrating Proxima Engine or have a technical question? Contact [support@agataproxima.com](mailto:support@agataproxima.com).
 
 ## License
 
