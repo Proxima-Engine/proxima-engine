@@ -568,12 +568,12 @@ For a constrained development machine, begin with one provider and a small workl
 
 ~~~bash
 bash scripts/proxima-enterprise-demo.sh \
-  --database postgres \\
-  --tenants 2 \\
-  --concurrency 4 \\
-  --max-workers 8 \\
-  --duration-seconds 30 \\
-  --warmup-seconds 5 \\
+  --database postgres \
+  --tenants 2 \
+  --concurrency 4 \
+  --max-workers 8 \
+  --duration-seconds 30 \
+  --warmup-seconds 5 \
   --ramp-interval-ms 1000
 ~~~
 
