@@ -168,7 +168,7 @@ The [Universal Tenant Isolation Engineering and Operations Reference](docs/UNIVE
 
 ## Support
 
-For technical questions or help integrating Proxima Engine, contact [support@agataproxima.com](mailto:support@agataproxima.com).
+**For technical questions or help integrating Proxima Engine, contact [support@agataproxima.com](mailto:support@agataproxima.com).**
 
 ## License
 
