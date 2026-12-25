@@ -11,7 +11,7 @@ Each run sends provider-native requests through the configured Proxima Engine pa
 ```mermaid
 flowchart LR
   subgraph Acceptance["Tenant security acceptance"]
-    A["Disposable provider fixtures"] --> B["Tenant A / Tenant B security checks"]
+    A["Disposable provider fixtures and test resources"] --> B["Tenant A / Tenant B security checks"]
     B --> C["Provider acceptance results"]
   end
   subgraph Workload["Live provider workload"]
@@ -47,7 +47,7 @@ Each provider keeps its native security model. A PostgreSQL RLS result is not re
 
 ### Linux, Ubuntu and WSL 2
 
-Install Git, Python 3, Rust stable with Cargo, Docker Engine or Docker Desktop with Compose v2, and the native client tools required by the selected provider suites. The Ubuntu package, Rust and Docker setup commands are in [Prepare a clean Ubuntu / WSL 2 machine](#prepare-a-clean-ubuntu--wsl-2-machine).
+Install Git, Python 3, Rust stable with Cargo, Docker Engine or Docker Desktop with Compose v2, and the native client tools required by the selected provider suites. The Ubuntu package, Rust and Docker setup commands are in Section 4, under **Prepare a clean Ubuntu / WSL 2 machine**.
 
 ~~~bash
 git clone https://github.com/Proxima-Engine/proxima-engine.git
@@ -191,7 +191,40 @@ rustup toolchain install stable
 rustup default stable
 ```
 
-Install Docker Engine with the Docker Compose v2 plugin using Docker's official Ubuntu installation instructions, or use Docker Desktop with WSL integration. Start the Docker service where applicable, then verify that the current user can access the daemon:
+For a Linux host running Ubuntu, install Docker Engine and the Compose v2 plugin from Docker's official APT repository:
+
+```bash
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker
+sudo docker run hello-world
+```
+
+If Docker commands require root on a dedicated development machine, add your account to the Docker group and start a new login session:
+
+```bash
+sudo usermod -aG docker "$USER"
+newgrp docker
+docker info
+docker compose version
+```
+
+Membership in the Docker group grants root-equivalent control of the host. Use it only for a trusted development account. For Windows 11, do not install a second Docker Engine inside WSL when using Docker Desktop; enable Docker Desktop's WSL integration for Ubuntu and verify `docker info` from that Ubuntu shell.
+
+Start the Docker service where applicable, then verify that the current user can access the daemon:
 
 ```bash
 docker --version
@@ -518,11 +551,7 @@ The runner processes providers sequentially. A provider with missing credentials
 
 ### Open the generated reports
 
-~~~bash
-xdg-open verification-results/enterprise-demo-*/report.html
-~~~
-
-The HTML report gives the provider summary. Use `report.md` for the comparison table, `report.json` for the complete machine-readable results, and each file under `provider-workloads/` for provider-specific measurements and logs.
+Open `verification-results/enterprise-demo-<run-id>/report.html` in a browser. The HTML report gives the provider summary. Use `report.md` for the comparison table, `report.json` for the complete machine-readable results, and each file under `provider-workloads/` for provider-specific measurements and logs.
 
 ## 5. Security scenarios shown
 
