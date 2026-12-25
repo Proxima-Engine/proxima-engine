@@ -1,25 +1,29 @@
-# Proxima Engine: 13-Database Security and Workload Verification
+# Proxima Engine: Tenant Database Security and Workload Verification
 
-Proxima Engine is an open-source Rust data plane that sits between applications and existing database services. It enforces tenant identity and provider-specific isolation without replacing the database or requiring changes to an application's existing database driver.
+Proxima Engine is an open-source Rust data plane for tenant identity, database access control and isolation across 13 database systems. It works alongside existing applications and databases without replacing either.
 
-This guide provides the commands and provider configuration for running tenant-isolation checks and live database workloads across the 13 supported database systems. It also explains how to inspect the resulting concurrency, throughput, latency and security evidence.
+Run the provider-specific tenant-isolation suites and live database workloads from this repository. The commands build the Engine, test Tenant A/B access boundaries, and produce per-provider reports containing security outcomes, active concurrency, throughput and request latency.
 
 ## 1. What the verification run checks
 
-Each run sends provider-native requests through the configured Proxima Engine path using disposable test data and provider-specific security controls. The commands below run the checks and workloads from a clean clone.
+Each run sends provider-native requests through the configured Proxima Engine path using disposable test data and provider-specific security controls. The commands below build the Engine, run the provider checks and produce the reports.
 
-The verification covers:
+```mermaid
+flowchart LR
+  subgraph Acceptance["Tenant security acceptance"]
+    A["Disposable provider fixtures"] --> B["Tenant A / Tenant B security checks"]
+    B --> C["Provider acceptance results"]
+  end
+  subgraph Workload["Live provider workload"]
+    D["Private tenant connection profiles"] --> E["Proxima Engine gateway or native provider path"]
+    E --> F["Database service"]
+    F --> G["Concurrency, throughput and latency reports"]
+  end
+```
 
-- The complete supported database catalog.
-- Tenant A and Tenant B identity and data separation.
-- Provider-native authorization and Proxima gateway enforcement where implemented.
-- Cross-tenant read and write attempts.
-- Invalid identity and privilege-escalation attempts covered by each provider suite.
-- Shared Engine break-glass token and audit tests.
-- An independent live workload profile for every supported provider, with provider-native request latency, throughput, achieved concurrency and request counts.
-- A consolidated report containing provider results and run metadata.
+The acceptance suites create and test provider-specific security fixtures. The live workload uses the separately configured tenant connection profiles and persistent provider endpoints; it does not reuse the temporary acceptance containers.
 
-## 2. Supported database catalog
+The verification covers:## 2. Supported database catalog
 
 | Provider | Test implementation | Main boundary exercised |
 |---|---|---|
@@ -43,7 +47,7 @@ Each provider keeps its native security model. A PostgreSQL RLS result is not re
 
 ### Linux, Ubuntu and WSL 2
 
-Install Git, Python 3, Rust stable with Cargo, Docker Engine or Docker Desktop with Compose v2, and the native client tools required by the provider acceptance suites.
+Install Git, Python 3, Rust stable with Cargo, Docker Engine or Docker Desktop with Compose v2, and the native client tools required by the selected provider suites. The Ubuntu package, Rust and Docker setup commands are in [Prepare a clean Ubuntu / WSL 2 machine](#prepare-a-clean-ubuntu--wsl-2-machine).
 
 ~~~bash
 git clone https://github.com/Proxima-Engine/proxima-engine.git
@@ -52,14 +56,15 @@ python3 -m venv .venv
 source .venv/bin/activate
 python3 -m pip install --upgrade pip
 python3 -m pip install -r scripts/requirements-provider-bench.txt
-bash scripts/proxima-enterprise-demo.sh
 ~~~
 
-The default selection is all 13 providers. The runner builds the workspace, runs each provider's acceptance suite, then runs a provider-native live workload for every selected database. Each provider has its own report under provider-workloads/; the consolidated HTML, Markdown and JSON reports present the same measurement fields for every provider.
+The runner builds the workspace, runs the selected provider's tenant-security acceptance suite, then runs its provider-native live workload. Each provider writes a separate report under `provider-workloads/`; the consolidated HTML, Markdown and JSON reports contain the security and workload results for the selected providers.
+
+The full 13-provider run is `--database all`. It requires the services, provider credentials, tenant connection profiles and native client tools described in Sections 4 and 4A. Start with one configured provider before selecting all 13.
 
 ### Windows 11
 
-Use WSL 2 with Ubuntu and Docker Desktop WSL integration enabled. Install the Python benchmark dependencies inside Ubuntu, not only in Windows:
+Use WSL 2 with Ubuntu and Docker Desktop WSL integration enabled. Clone the repository and install Rust, Python, Docker integration and the Python benchmark dependencies inside Ubuntu, not only in Windows:
 
 ~~~powershell
 git clone https://github.com/Proxima-Engine/proxima-engine.git
@@ -460,6 +465,64 @@ For Cassandra, create `proxima_bench_probe` in each tenant keyspace with a `tena
 The checked-in example JSON uses tenant-returning probes. The live runner rejects a missing canary, a mismatched tenant value, a missing read-only query or a provider response that cannot be tied to the configured tenant. Do not replace these probes with `SELECT 1`, an unfiltered search or a shared administrator connection.
 
 The acceptance scripts continue to run their own isolation assertions. Configure the live workload's connection profiles with the same tenant boundary that the acceptance suite verifies. Use only disposable test records and read-only benchmark statements; do not put destructive SQL, update, delete, index, or administrative commands in a query field.
+
+## 4B. First run: one provider, then the full set
+
+The acceptance suite and the live workload are separate checks. The acceptance command starts the provider's test fixtures and verifies its tenant-security rules. The workload command uses the private tenant connection profiles and the persistent Engine/provider endpoints configured in Section 4A.
+
+### Run the PostgreSQL tenant-isolation checks
+
+From the repository root, with Docker, Rust and the required tools available:
+
+~~~bash
+bash scripts/verify-tenant-security.sh --database postgres
+~~~
+
+This runs the PostgreSQL security suite without requiring the live workload connection-profile file.
+
+### Run a PostgreSQL workload through the configured Engine path
+
+The PostgreSQL tenant entries in `$HOME/.config/proxima/provider-bench-config.json` must point to the running Proxima PostgreSQL listener and use separate tenant credentials. The configured canary table must contain the matching tenant ID for each entry.
+
+~~~bash
+bash scripts/proxima-enterprise-demo.sh \
+  --database postgres \
+  --config "$HOME/.config/proxima/provider-bench-config.json" \
+  --tenants 2 \
+  --concurrency 4 \
+  --max-workers 8 \
+  --duration-seconds 30 \
+  --warmup-seconds 5 \
+  --ramp-interval-ms 1000
+~~~
+
+The run repeats the selected provider's acceptance checks, executes the live workload, and writes the combined report under `verification-results/enterprise-demo-<run-id>/`.
+
+### Run all 13 providers
+
+After all 13 provider paths, tenant identities, read probes and credentials are configured, run:
+
+~~~bash
+bash scripts/proxima-enterprise-demo.sh \
+  --database all \
+  --config "$HOME/.config/proxima/provider-bench-config.json" \
+  --tenants 2 \
+  --concurrency 64 \
+  --max-workers 64 \
+  --duration-seconds 60 \
+  --warmup-seconds 10 \
+  --ramp-interval-ms 5000
+~~~
+
+The runner processes providers sequentially. A provider with missing credentials, unavailable services, insufficient tenant entries or an unreachable Engine/provider endpoint is reported as BLOCKED, FAIL or INCOMPLETE; it is not counted as a successful workload.
+
+### Open the generated reports
+
+~~~bash
+xdg-open verification-results/enterprise-demo-*/report.html
+~~~
+
+The HTML report gives the provider summary. Use `report.md` for the comparison table, `report.json` for the complete machine-readable results, and each file under `provider-workloads/` for provider-specific measurements and logs.
 
 ## 5. Security scenarios shown
 
