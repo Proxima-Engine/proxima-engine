@@ -13,6 +13,16 @@
   <a href="docs/README.md">Engine documentation</a>
 </p>
 
+## **RUN THE ENTERPRISE DEMO YOURSELF**
+
+**[OPEN THE ENTERPRISE DEMO GUIDE](docs/ENTERPRISE_DEMO.md)**
+
+**Explore the complete 13-database demonstration:** run tenant-isolation acceptance checks, inspect provider-specific results, and generate consolidated engineering reports. The guide includes setup, commands, configuration, and troubleshooting.
+
+**Need technical guidance or have a question? Contact [support@agataproxima.com](mailto:support@agataproxima.com).**
+
+---
+
 Proxima Engine connects applications to existing database services and enforces provider-aware tenant identity and isolation. It does not replace your database or require you to rewrite your existing application driver. The public Engine repository contains the customer-side data plane; the Agata Proxima management workspace is accessed separately through the platform website.
 
 ## Why Agata Proxima?
@@ -166,7 +176,7 @@ The [Universal Tenant Isolation Engineering and Operations Reference](docs/UNIVE
 
 ## Support
 
-Need help integrating Proxima Engine or have a technical question? Contact [support@agataproxima.com](mailto:support@agataproxima.com).
+**Need help integrating Proxima Engine or have a technical question? Contact [support@agataproxima.com](mailto:support@agataproxima.com).**
 
 ## License
 
