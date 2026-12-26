@@ -15,19 +15,19 @@ Proxima Engine integrates tenant workload identity with external secret managers
 
 | Provider | Identity and credential integration |
 |---|---|
-| PostgreSQL | Tenant role, signed tenant context and protected credential handoff |
-| MySQL | Tenant-bound workload identity and runtime secret resolution for the upstream account |
-| MariaDB | Tenant-bound workload identity and runtime secret resolution for the upstream account |
-| CockroachDB | Tenant role, signed tenant context and protected credential handoff |
-| MongoDB | Tenant SCRAM identity and provider-native credential configuration |
-| Redis | Tenant-bound workload identity and runtime secret resolution for the tenant ACL credential |
-| Microsoft SQL Server | Tenant-bound workload-token validation through the TDS gateway |
-| SQLite | Private tenant database-file identity and operating-system access |
-| Oracle Database | Tenant schema owner and separate application account |
 | Amazon DynamoDB | Tenant IAM role and SigV4 credentials |
 | Apache Cassandra | Tenant login role and keyspace permissions |
+| CockroachDB | Tenant role, signed tenant context and protected credential handoff |
 | Elasticsearch | Tenant user, role and index namespace |
+| MariaDB | Tenant-bound workload identity and runtime secret resolution for the upstream account |
+| Microsoft SQL Server | Tenant-bound workload-token validation through the TDS gateway |
+| MongoDB | Tenant SCRAM identity and provider-native credential configuration |
+| MySQL | Tenant-bound workload identity and runtime secret resolution for the upstream account |
 | OpenSearch | Tenant user, Security role and index namespace |
+| Oracle Database | Tenant schema owner and separate application account |
+| PostgreSQL | Tenant role, signed tenant context and protected credential handoff |
+| Redis | Tenant-bound workload identity and runtime secret resolution for the tenant ACL credential |
+| SQLite | Private tenant database-file identity and operating-system access |
 
 Google Cloud and Microsoft Entra workload tokens are validated against the verified tenant workload registry on the supported gateway paths. AWS IAM uses the Engine node's STS identity attestation. Secret-manager retrieval uses the Engine host's cloud identity or the configured Vault service token.
 
