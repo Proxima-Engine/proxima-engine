@@ -37,19 +37,19 @@ The verification covers:
 
 | Provider | Test implementation | Main boundary exercised |
 |---|---|---|
-| PostgreSQL | Disposable PostgreSQL, PgBouncer and Proxima Engine integration | Signed tenant identity, PostgreSQL roles and RLS |
-| MySQL 8 | Disposable MySQL and Proxima MySQL gateway integration | Tenant identity mapping and least-privilege upstream accounts |
-| MariaDB | Disposable MariaDB and Proxima MySQL-compatible gateway integration | Tenant identity mapping and MariaDB permissions |
-| CockroachDB | Disposable secure CockroachDB cluster and Proxima Engine | Tenant roles and row-level policies |
-| MongoDB | Disposable MongoDB and Proxima MongoDB gateway integration | SCRAM identity and tenant database mapping |
-| Redis | Disposable Redis TLS/ACL service and Proxima Redis gateway | Tenant key namespace, TLS and ACL identity |
-| Microsoft SQL Server | Disposable SQL Server 2022 | Database/login separation and least privilege |
-| SQLite | Local Rust provider tests | Tenant file, path and symlink boundaries |
-| Oracle Database | Disposable Oracle Free 23 | Schema ownership and least-privilege grants |
 | Amazon DynamoDB | Real AWS IAM principals and disposable table | IAM LeadingKeys partition isolation |
 | Apache Cassandra | Disposable Cassandra 5 | Keyspace-per-tenant roles and grants |
+| CockroachDB | Disposable secure CockroachDB cluster and Proxima Engine | Tenant roles and row-level policies |
 | Elasticsearch | Secured HTTPS Elasticsearch cluster | Native roles, document-level and field-level security |
+| MariaDB | Disposable MariaDB and Proxima MySQL-compatible gateway integration | Tenant identity mapping and MariaDB permissions |
+| Microsoft SQL Server | Disposable SQL Server 2022 | Database/login separation and least privilege |
+| MongoDB | Disposable MongoDB and Proxima MongoDB gateway integration | SCRAM identity and tenant database mapping |
+| MySQL 8 | Disposable MySQL and Proxima MySQL gateway integration | Tenant identity mapping and least-privilege upstream accounts |
 | OpenSearch | Secured HTTPS OpenSearch cluster | Security plugin roles, document-level and field-level security |
+| Oracle Database | Disposable Oracle Free 23 | Schema ownership and least-privilege grants |
+| PostgreSQL | Disposable PostgreSQL, PgBouncer and Proxima Engine integration | Signed tenant identity, PostgreSQL roles and RLS |
+| Redis | Disposable Redis TLS/ACL service and Proxima Redis gateway | Tenant key namespace, TLS and ACL identity |
+| SQLite | Local Rust provider tests | Tenant file, path and symlink boundaries |
 
 Each provider keeps its native security model. A PostgreSQL RLS result is not reused as a MongoDB, Redis, DynamoDB or search-cluster result.
 
