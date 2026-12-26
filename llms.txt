@@ -33,7 +33,7 @@ The repository maintains thirteen distinct provider profiles. Elasticsearch and 
 - [SQLite](docs/SQLITE_TENANCY.md)
 ## Installation and provider quickstarts
 
-- [General quickstart](docs/QUICKSTART.md)
+- [PostgreSQL quickstart](docs/QUICKSTART.md)
 - [Cassandra quickstart](docs/QUICKSTART-CASSANDRA.md)
 - [CockroachDB quickstart](docs/QUICKSTART-COCKROACHDB.md)
 - [DynamoDB quickstart](docs/QUICKSTART-DYNAMODB.md)
