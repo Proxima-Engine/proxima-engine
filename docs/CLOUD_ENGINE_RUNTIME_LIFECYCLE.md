@@ -97,19 +97,19 @@ The Engine uses provider-specific runtime contracts. A provider's native securit
 
 | Provider | Runtime and tenant boundary |
 |---|---|
-| PostgreSQL | Native Proxima PostgreSQL-wire Engine runtime with PostgreSQL roles, grants and RLS. |
+| Cassandra | Keyspace-per-tenant roles and native authorization; not a CQL proxy. |
 | CockroachDB | PostgreSQL-wire Engine runtime with CockroachDB-native roles, grants and forced RLS behavior. |
-| MySQL | Dedicated MySQL-compatible gateway, tenant-specific upstream identities and database bindings. |
+| DynamoDB | AWS IAM policy construction using exact table resources and `dynamodb:LeadingKeys`; AWS IAM enforces the policy. |
+| Elasticsearch | Elasticsearch-native role and index policy integration using the Elasticsearch security API. |
 | MariaDB | MySQL-compatible gateway with MariaDB-specific client authentication and tenant database bindings. |
 | MongoDB | Separate restricted OP_MSG gateway, SCRAM-SHA-256 identity mapping, TLS and database-per-tenant authorization. |
+| MySQL | Dedicated MySQL-compatible gateway, tenant-specific upstream identities and database bindings. |
+| OpenSearch | OpenSearch Security role and index policy integration using the OpenSearch Security API. |
+| Oracle | Schema-per-tenant profile with dedicated schema owners and least-privilege grants. |
+| PostgreSQL | Native Proxima PostgreSQL-wire Engine runtime with PostgreSQL roles, grants and RLS. |
 | Redis | Separate restricted RESP2 gateway, tenant-bound sessions, key namespace enforcement and upstream ACL identities. |
 | SQL Server | Proxima TDS 7.4 gateway with LOGIN7 principal binding, assigned database enforcement, dedicated SQL logins and verified upstream TLS. |
 | SQLite | Embedded database-file-per-tenant profile with path and filesystem protections. |
-| Oracle | Schema-per-tenant profile with dedicated schema owners and least-privilege grants. |
-| DynamoDB | AWS IAM policy construction using exact table resources and `dynamodb:LeadingKeys`; AWS IAM enforces the policy. |
-| Cassandra | Keyspace-per-tenant roles and native authorization; not a CQL proxy. |
-| Elasticsearch | Elasticsearch-native role and index policy integration using the Elasticsearch security API. |
-| OpenSearch | OpenSearch Security role and index policy integration using the OpenSearch Security API. |
 
 For supervised process activation, the executable, identity registry format, listener and health check must match the provider contract. The MySQL/MariaDB preparation path validates exactly one identity for each assigned tenant binding, writes the registry privately, starts the packaged gateway and checks authenticated upstream connectivity. MongoDB validates exact tenant/database coverage and checks TLS plus the upstream hello command; it does not claim the hello probe proves each SCRAM identity. Redis validates exact tenant coverage and checks every upstream ACL identity with authenticated TLS sessions. Native, file and API integrations use their provider-native security boundary rather than being launched as generic TCP gateways.
 
