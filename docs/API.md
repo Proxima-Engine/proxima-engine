@@ -1,6 +1,6 @@
 # Proxima Engine API, health, and metrics
 
-Proxima Engine is a PostgreSQL wire-protocol proxy with a local HTTP status and observability surface. Applications send SQL through the PostgreSQL endpoint; operators use the HTTP routes for health, status, and Prometheus metrics.
+Proxima Engine is a customer-deployed data plane with provider-specific protocol gateways and native database integrations. Its local HTTP status and observability surface provides health, runtime status and Prometheus metrics independently of the selected database provider. The PostgreSQL endpoint described below is one provider path; other integrations use their corresponding gateway or native runtime.
 
 ## Local HTTP routes
 
@@ -75,7 +75,7 @@ The Engine removes this private option before forwarding startup to PostgreSQL, 
 
 ## Select the correct interface
 
-- **PostgreSQL endpoint:** application SQL and database sessions.
+- **Provider database endpoint:** application database traffic through the selected provider's gateway or native runtime.
 - **Health routes:** process-level HTTP health.
 - **Status page and `/api/status`:** private runtime diagnostics.
 - **`/metrics`:** Prometheus telemetry for trusted monitoring.
