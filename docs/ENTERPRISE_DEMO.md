@@ -87,22 +87,22 @@ The PowerShell entry point delegates to the same Bash/Python runner through WSL 
 ### Select one provider
 
 ~~~bash
-bash scripts/proxima-enterprise-demo.sh --database postgres
-bash scripts/proxima-enterprise-demo.sh --database mysql
-bash scripts/proxima-enterprise-demo.sh --database mariadb
-bash scripts/proxima-enterprise-demo.sh --database cockroach
-bash scripts/proxima-enterprise-demo.sh --database mongodb
-bash scripts/proxima-enterprise-demo.sh --database redis
-bash scripts/proxima-enterprise-demo.sh --database sqlserver
-bash scripts/proxima-enterprise-demo.sh --database sqlite
-bash scripts/proxima-enterprise-demo.sh --database oracle
 bash scripts/proxima-enterprise-demo.sh --database dynamodb
 bash scripts/proxima-enterprise-demo.sh --database cassandra
+bash scripts/proxima-enterprise-demo.sh --database cockroach
 bash scripts/proxima-enterprise-demo.sh --database elasticsearch
+bash scripts/proxima-enterprise-demo.sh --database mariadb
+bash scripts/proxima-enterprise-demo.sh --database sqlserver
+bash scripts/proxima-enterprise-demo.sh --database mongodb
+bash scripts/proxima-enterprise-demo.sh --database mysql
 bash scripts/proxima-enterprise-demo.sh --database opensearch
+bash scripts/proxima-enterprise-demo.sh --database oracle
+bash scripts/proxima-enterprise-demo.sh --database postgres
+bash scripts/proxima-enterprise-demo.sh --database redis
+bash scripts/proxima-enterprise-demo.sh --database sqlite
 ~~~
 
-Supported selectors: all, postgres, mysql, mariadb, cockroach, mongodb, redis, sqlserver, sqlite, oracle, dynamodb, cassandra, elasticsearch, opensearch.
+Supported selectors: all, dynamodb, cassandra, cockroach, elasticsearch, mariadb, sqlserver, mongodb, mysql, opensearch, oracle, postgres, redis, sqlite.
 
 ### Workload controls
 
@@ -706,19 +706,19 @@ verification-results/
     │       ├── report.json
     │       └── provider-specific logs
     └── provider-workloads/
-        ├── postgres.json and postgres.log
-        ├── mysql.json and mysql.log
-        ├── mariadb.json and mariadb.log
-        ├── cockroach.json and cockroach.log
-        ├── mongodb.json and mongodb.log
-        ├── redis.json and redis.log
-        ├── sqlserver.json and sqlserver.log
-        ├── sqlite.json and sqlite.log
-        ├── oracle.json and oracle.log
         ├── dynamodb.json and dynamodb.log
         ├── cassandra.json and cassandra.log
+        ├── cockroach.json and cockroach.log
         ├── elasticsearch.json and elasticsearch.log
-        └── opensearch.json and opensearch.log
+        ├── mariadb.json and mariadb.log
+        ├── sqlserver.json and sqlserver.log
+        ├── mongodb.json and mongodb.log
+        ├── mysql.json and mysql.log
+        ├── opensearch.json and opensearch.log
+        ├── oracle.json and oracle.log
+        ├── postgres.json and postgres.log
+        ├── redis.json and redis.log
+        └── sqlite.json and sqlite.log
 ~~~
 
 - report.html: shareable all-provider overview with acceptance status, workload status, exercised tenant identities, active worker concurrency, peak in-flight operations, completed/failed request counts, throughput and min/mean/p50/p90/p95/p99/max latency.
