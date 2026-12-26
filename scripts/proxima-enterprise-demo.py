@@ -2,7 +2,7 @@
 """Run equal acceptance and live workload profiles for the complete provider catalog."""
 import argparse, datetime as dt, html, json, os, pathlib, platform, re, subprocess, sys, time, uuid
 ROOT=pathlib.Path(__file__).resolve().parents[1]
-PROVIDERS=("postgres","mysql","mariadb","cockroach","mongodb","redis","sqlserver","sqlite","oracle","dynamodb","cassandra","elasticsearch","opensearch")
+PROVIDERS=("dynamodb","cassandra","cockroach","elasticsearch","mariadb","sqlserver","mongodb","mysql","opensearch","oracle","postgres","redis","sqlite")
 NAMES={"postgres":"PostgreSQL","mysql":"MySQL 8","mariadb":"MariaDB","cockroach":"CockroachDB","mongodb":"MongoDB","redis":"Redis","sqlserver":"Microsoft SQL Server","sqlite":"SQLite","oracle":"Oracle Database","dynamodb":"Amazon DynamoDB","cassandra":"Apache Cassandra","elasticsearch":"Elasticsearch","opensearch":"OpenSearch"}
 SUITES={"postgres":"postgres","mysql":"mysql","mariadb":"mariadb","cockroach":"cockroach","mongodb":"mongodb","redis":"redis","sqlserver":"sqlserver","sqlite":"sqlite","oracle":"oracle","dynamodb":"dynamodb","cassandra":"cassandra","elasticsearch":"elasticsearch","opensearch":"opensearch"}
 def redact(s,env):
