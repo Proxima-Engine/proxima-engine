@@ -6,7 +6,7 @@ This is a provider-specific record of a PostgreSQL validation run. It is not the
 
 Proxima Engine places tenant identity at the PostgreSQL connection boundary. It validates signed tenant context, maps the verified identity to a dedicated PostgreSQL role, and establishes the upstream session under that role. PostgreSQL grants, role attributes, and Row-Level Security (RLS) enforce row-level access.
 
-This case study records the completed engineering validation using real PostgreSQL processes, real SQL statements, Docker Compose services, signed tenant tokens, PgBouncer transaction pooling, and synthetic tenant records.
+This historical record documents the PostgreSQL validation run using real PostgreSQL processes, SQL statements, Docker Compose services, signed tenant tokens, PgBouncer transaction pooling, and synthetic tenant records.
 
 ## Results
 
