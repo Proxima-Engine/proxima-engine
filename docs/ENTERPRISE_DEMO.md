@@ -157,19 +157,19 @@ The runner checks local tools, credentials and ports before executing each profi
 
 | Provider | Local tools / services | Configuration |
 |---|---|---|
-| PostgreSQL | Docker Compose v2, curl, Python 3, Cargo | Uses disposable local PostgreSQL/PgBouncer fixture |
-| MySQL 8 | Docker, mysql, mysqladmin, OpenSSL, Cargo, Python 3 | Disposable MySQL 8 fixture and MySQL gateway tenant suite |
-| MariaDB | Docker, mysql, mysqladmin, OpenSSL, Cargo, Python 3 | Disposable MariaDB 11.4 fixture and MariaDB gateway tenant suite |
+| Cassandra | Docker, OpenSSL, Python 3 | Disposable Cassandra 5 fixture |
 | CockroachDB | Docker, psql, timeout, OpenSSL, Python 3, Cargo | Disposable CockroachDB 25.2 secure cluster |
+| DynamoDB | AWS CLI v2, jq | Set `AWS_REGION`, `AWS_PROFILE_TENANT_A`, `AWS_PROFILE_TENANT_B`, `DYNAMODB_TEST_TABLE`, and `DYNAMODB_SORT_KEY`; optionally set `DYNAMODB_PARTITION_KEY` (default `tenant_id`) |
+| Elasticsearch | curl, jq, secured HTTPS cluster | Set `ELASTICSEARCH_URL`, `ELASTICSEARCH_ADMIN_USER`, `ELASTICSEARCH_ADMIN_PASSWORD` |
+| MariaDB | Docker, mysql, mysqladmin, OpenSSL, Cargo, Python 3 | Disposable MariaDB 11.4 fixture and MariaDB gateway tenant suite |
 | MongoDB | Docker, OpenSSL, nc, Cargo, Python 3 | Disposable MongoDB 8 fixture |
+| MySQL 8 | Docker, mysql, mysqladmin, OpenSSL, Cargo, Python 3 | Disposable MySQL 8 fixture and MySQL gateway tenant suite |
+| OpenSearch | curl, jq, OpenSSL, secured HTTPS cluster with Security plugin | Set `OPENSEARCH_URL`, `OPENSEARCH_ADMIN_USER`, `OPENSEARCH_ADMIN_PASSWORD` |
+| Oracle | Docker, OpenSSL, Python 3 | Set `ORACLE_PASSWORD` to a strong disposable test password |
+| PostgreSQL | Docker Compose v2, curl, Python 3, Cargo | Uses disposable local PostgreSQL/PgBouncer fixture |
 | Redis | Docker, OpenSSL, redis-cli, Cargo, Python 3 | Disposable Redis TLS/ACL fixture |
 | SQL Server | Docker, OpenSSL, Python 3, sqlcmd 18 | Set `MSSQL_SA_PASSWORD` to a strong disposable test password |
 | SQLite | Cargo | Runs the SQLite tenant file/path/symlink test suite |
-| Oracle | Docker, OpenSSL, Python 3 | Set `ORACLE_PASSWORD` to a strong disposable test password |
-| DynamoDB | AWS CLI v2, jq | Set `AWS_REGION`, `AWS_PROFILE_TENANT_A`, `AWS_PROFILE_TENANT_B`, `DYNAMODB_TEST_TABLE`, and `DYNAMODB_SORT_KEY`; optionally set `DYNAMODB_PARTITION_KEY` (default `tenant_id`) |
-| Cassandra | Docker, OpenSSL, Python 3 | Disposable Cassandra 5 fixture |
-| Elasticsearch | curl, jq, secured HTTPS cluster | Set `ELASTICSEARCH_URL`, `ELASTICSEARCH_ADMIN_USER`, `ELASTICSEARCH_ADMIN_PASSWORD` |
-| OpenSearch | curl, jq, OpenSSL, secured HTTPS cluster with Security plugin | Set `OPENSEARCH_URL`, `OPENSEARCH_ADMIN_USER`, `OPENSEARCH_ADMIN_PASSWORD` |
 
 ### DynamoDB IAM setup
 
@@ -286,27 +286,27 @@ done
 
 | Provider / service | Host port | Purpose |
 |---|---:|---|
-| PostgreSQL Engine listener | 6432 | PostgreSQL wire-protocol entry point |
-| PostgreSQL service | 15432 | Disposable database service |
-| PgBouncer upstream | 16432 | Transaction-pooling upstream |
-| PostgreSQL metrics | 19090 | Local metrics and health endpoint |
-| PostgreSQL dashboard | 19080 | Local dashboard endpoint |
-| PostgreSQL acceptance metrics | 9090 | Acceptance Compose metrics mapping |
-| PostgreSQL acceptance dashboard | 9080 | Acceptance Compose dashboard mapping |
-| MySQL 8 upstream | 3306 | Disposable MySQL service |
-| MySQL gateway | 3307 | Proxima MySQL protocol listener |
-| MariaDB upstream | 3308 | Disposable MariaDB service |
-| MariaDB gateway | 3309 | Proxima MySQL-compatible listener |
-| CockroachDB service | 26257 | Secure SQL endpoint |
+| Apache Cassandra | 19042 | Cassandra native transport |
 | CockroachDB Engine listener | 16433 | PostgreSQL-compatible Proxima listener |
 | CockroachDB metrics | 19091 | Local metrics endpoint |
-| MongoDB service | 27017 | Disposable MongoDB service |
+| CockroachDB service | 26257 | Secure SQL endpoint |
+| MariaDB gateway | 3309 | Proxima MySQL-compatible listener |
+| MariaDB upstream | 3308 | Disposable MariaDB service |
+| Microsoft SQL Server | 1433 | SQL Server service |
 | MongoDB gateway | 27018 | Proxima OP_MSG listener |
+| MongoDB service | 27017 | Disposable MongoDB service |
+| MySQL 8 upstream | 3306 | Disposable MySQL service |
+| MySQL gateway | 3307 | Proxima MySQL protocol listener |
+| Oracle Database | 1521 | Oracle service |
+| PgBouncer upstream | 16432 | Transaction-pooling upstream |
+| PostgreSQL acceptance dashboard | 9080 | Acceptance Compose dashboard mapping |
+| PostgreSQL acceptance metrics | 9090 | Acceptance Compose metrics mapping |
+| PostgreSQL dashboard | 19080 | Local dashboard endpoint |
+| PostgreSQL Engine listener | 6432 | PostgreSQL wire-protocol entry point |
+| PostgreSQL metrics | 19090 | Local metrics and health endpoint |
+| PostgreSQL service | 15432 | Disposable database service |
 | Redis gateway | 6380 | Proxima Redis TLS listener |
 | Redis upstream | 6389 | Redis TLS/ACL service |
-| Microsoft SQL Server | 1433 | SQL Server service |
-| Oracle Database | 1521 | Oracle service |
-| Apache Cassandra | 19042 | Cassandra native transport |
 
 SQLite uses local files. DynamoDB uses the configured AWS endpoint and region. Elasticsearch and OpenSearch use their secured HTTPS cluster endpoints.
 
@@ -377,19 +377,19 @@ For protocol-gateway providers, tenant connection entries must point to the corr
 
 | Provider | Benchmark connection target | Path |
 |---|---|---|
-| PostgreSQL | Proxima PostgreSQL listener, normally 127.0.0.1:6432 | PostgreSQL wire gateway and signed tenant context |
-| CockroachDB | Proxima PostgreSQL-compatible listener, normally 127.0.0.1:16433 in the local acceptance fixture | PostgreSQL wire compatibility and CockroachDB tenant roles/RLS |
-| MySQL 8 | Proxima MySQL gateway, normally 127.0.0.1:3307 | MySQL protocol gateway |
-| MariaDB | Proxima MySQL-compatible gateway, normally 127.0.0.1:3309 | MySQL-compatible protocol gateway |
-| MongoDB | Proxima MongoDB gateway, normally 127.0.0.1:27018 | OP_MSG gateway |
-| Redis | Proxima Redis TLS gateway, normally 127.0.0.1:6380 | RESP2 gateway and tenant key namespace |
-| Microsoft SQL Server | Address configured by the SQL Server TDS gateway registry | TDS 7.4 gateway and LOGIN7 tenant/database binding |
-| SQLite | Tenant-specific file path managed by the local Engine runtime | Embedded provider and filesystem boundary |
-| Oracle Database | Tenant-specific Oracle schema identity on the configured Oracle service | Native provider authorization |
 | Amazon DynamoDB | AWS regional endpoint using the tenant IAM profile | Native IAM and LeadingKeys partition authorization |
 | Apache Cassandra | Tenant-specific Cassandra role and keyspace on the configured cluster | Native keyspace and role authorization |
+| CockroachDB | Proxima PostgreSQL-compatible listener, normally 127.0.0.1:16433 in the local acceptance fixture | PostgreSQL wire compatibility and CockroachDB tenant roles/RLS |
 | Elasticsearch | Secured HTTPS endpoint using the tenant API key/role | Native role, DLS and FLS authorization |
+| MariaDB | Proxima MySQL-compatible gateway, normally 127.0.0.1:3309 | MySQL-compatible protocol gateway |
+| Microsoft SQL Server | Address configured by the SQL Server TDS gateway registry | TDS 7.4 gateway and LOGIN7 tenant/database binding |
+| MongoDB | Proxima MongoDB gateway, normally 127.0.0.1:27018 | OP_MSG gateway |
+| MySQL 8 | Proxima MySQL gateway, normally 127.0.0.1:3307 | MySQL protocol gateway |
 | OpenSearch | Secured HTTPS endpoint using the tenant role credentials | Security plugin role, DLS and FLS authorization |
+| Oracle Database | Tenant-specific Oracle schema identity on the configured Oracle service | Native provider authorization |
+| PostgreSQL | Proxima PostgreSQL listener, normally 127.0.0.1:6432 | PostgreSQL wire gateway and signed tenant context |
+| Redis | Proxima Redis TLS gateway, normally 127.0.0.1:6380 | RESP2 gateway and tenant key namespace |
+| SQLite | Tenant-specific file path managed by the local Engine runtime | Embedded provider and filesystem boundary |
 
 The gateway ports above are local defaults, not universal fixed ports. Use the listener address configured on the Engine node. Native provider profiles use their own tenant-scoped provider principals and namespaces as provisioned by the corresponding runtime. Do not replace a gateway address with an upstream database address for a provider whose runtime is configured to enforce access through a gateway.
 
@@ -397,19 +397,19 @@ The gateway ports above are local defaults, not universal fixed ports. Use the l
 
 | Provider | Required fields per tenant entry | Live operation |
 |---|---|---|
-| PostgreSQL | dsn | Configured read-only SQL query; defaults to SELECT 1 |
-| CockroachDB | dsn | Configured read-only SQL query; defaults to SELECT 1 |
-| MySQL 8 | host, username, password, optional port and database | Configured read-only SQL query; defaults to SELECT 1 |
-| MariaDB | host, username, password, optional port and database | Configured read-only SQL query; defaults to SELECT 1 |
-| MongoDB | uri, database, collection | Tenant-filtered find_one against the required tenant collection |
-| Redis | url | GET for the required tenant-scoped probe_key |
-| Microsoft SQL Server | connection_string | Configured read-only SQL query; defaults to SELECT 1 |
-| SQLite | path | Configured read-only SQL query; defaults to SELECT 1 |
-| Oracle Database | username, password, dsn | Configured read-only SQL query; defaults to SELECT 1 FROM DUAL |
 | Amazon DynamoDB | profile, region, table, key | GetItem using the tenant IAM profile |
 | Apache Cassandra | username, password, keyspace and optional hosts / port | Required read-only probe_query in the tenant keyspace |
+| CockroachDB | dsn | Configured read-only SQL query; defaults to SELECT 1 |
 | Elasticsearch | url, api_key or username / password, and tenant index | Search request against the tenant's configured index |
+| MariaDB | host, username, password, optional port and database | Configured read-only SQL query; defaults to SELECT 1 |
+| Microsoft SQL Server | connection_string | Configured read-only SQL query; defaults to SELECT 1 |
+| MongoDB | uri, database, collection | Tenant-filtered find_one against the required tenant collection |
+| MySQL 8 | host, username, password, optional port and database | Configured read-only SQL query; defaults to SELECT 1 |
 | OpenSearch | url, username, password, optional CA file and required tenant index | Search request against the tenant's configured index |
+| Oracle Database | username, password, dsn | Configured read-only SQL query; defaults to SELECT 1 FROM DUAL |
+| PostgreSQL | dsn | Configured read-only SQL query; defaults to SELECT 1 |
+| Redis | url | GET for the required tenant-scoped probe_key |
+| SQLite | path | Configured read-only SQL query; defaults to SELECT 1 |
 
 The example file at scripts/provider-bench-config.example.json shows the exact JSON shape and environment variable names for all 13 providers. It includes tenant A and tenant B connection entries for each provider. Add the remaining tenant objects when increasing the tenant target. For PostgreSQL, CockroachDB, MySQL, MariaDB, SQL Server, SQLite and Oracle, each tenant entry must include a read-only query whose first selected column is that tenant's tenant_id. For MongoDB, configure the tenant's collection and optional tenant filter. For Redis, configure a tenant-scoped probe_key. For Cassandra, configure a read-only probe_query. For Elasticsearch and OpenSearch, configure the tenant index and a tenant-scoped search query.
 
@@ -417,19 +417,19 @@ The example file at scripts/provider-bench-config.example.json shows the exact J
 
 | Provider | Environment variables |
 |---|---|
-| PostgreSQL | PROXIMA_BENCH_POSTGRES_DSN_A, PROXIMA_BENCH_POSTGRES_DSN_B |
-| CockroachDB | PROXIMA_BENCH_COCKROACH_DSN_A, PROXIMA_BENCH_COCKROACH_DSN_B |
-| MySQL | PROXIMA_BENCH_MYSQL_HOST, PROXIMA_BENCH_MYSQL_PORT, PROXIMA_BENCH_MYSQL_USER_A/B, PROXIMA_BENCH_MYSQL_PASSWORD_A/B, PROXIMA_BENCH_MYSQL_DATABASE_A/B |
-| MariaDB | PROXIMA_BENCH_MARIADB_HOST, PROXIMA_BENCH_MARIADB_PORT, PROXIMA_BENCH_MARIADB_USER_A/B, PROXIMA_BENCH_MARIADB_PASSWORD_A/B, PROXIMA_BENCH_MARIADB_DATABASE_A/B |
-| MongoDB | PROXIMA_BENCH_MONGODB_URI_A/B, PROXIMA_BENCH_MONGODB_DATABASE_A/B |
-| Redis | PROXIMA_BENCH_REDIS_URL_A/B |
-| Microsoft SQL Server | PROXIMA_BENCH_SQLSERVER_CONNECTION_A/B |
-| SQLite | PROXIMA_BENCH_SQLITE_PATH_A/B |
-| Oracle Database | PROXIMA_BENCH_ORACLE_USER_A/B, PROXIMA_BENCH_ORACLE_PASSWORD_A/B, PROXIMA_BENCH_ORACLE_DSN |
 | Amazon DynamoDB | PROXIMA_BENCH_DYNAMODB_PROFILE_A/B, PROXIMA_BENCH_DYNAMODB_TABLE, AWS_REGION |
 | Apache Cassandra | PROXIMA_BENCH_CASSANDRA_HOST, PROXIMA_BENCH_CASSANDRA_USER_A/B, PROXIMA_BENCH_CASSANDRA_PASSWORD_A/B, PROXIMA_BENCH_CASSANDRA_KEYSPACE_A/B |
+| CockroachDB | PROXIMA_BENCH_COCKROACH_DSN_A, PROXIMA_BENCH_COCKROACH_DSN_B |
 | Elasticsearch | PROXIMA_BENCH_ELASTICSEARCH_URL, PROXIMA_BENCH_ELASTICSEARCH_API_KEY_A/B |
+| MariaDB | PROXIMA_BENCH_MARIADB_HOST, PROXIMA_BENCH_MARIADB_PORT, PROXIMA_BENCH_MARIADB_USER_A/B, PROXIMA_BENCH_MARIADB_PASSWORD_A/B, PROXIMA_BENCH_MARIADB_DATABASE_A/B |
+| Microsoft SQL Server | PROXIMA_BENCH_SQLSERVER_CONNECTION_A/B |
+| MongoDB | PROXIMA_BENCH_MONGODB_URI_A/B, PROXIMA_BENCH_MONGODB_DATABASE_A/B |
+| MySQL | PROXIMA_BENCH_MYSQL_HOST, PROXIMA_BENCH_MYSQL_PORT, PROXIMA_BENCH_MYSQL_USER_A/B, PROXIMA_BENCH_MYSQL_PASSWORD_A/B, PROXIMA_BENCH_MYSQL_DATABASE_A/B |
 | OpenSearch | PROXIMA_BENCH_OPENSEARCH_URL, PROXIMA_BENCH_OPENSEARCH_USER_A/B, PROXIMA_BENCH_OPENSEARCH_PASSWORD_A/B, PROXIMA_BENCH_OPENSEARCH_CA_FILE |
+| Oracle Database | PROXIMA_BENCH_ORACLE_USER_A/B, PROXIMA_BENCH_ORACLE_PASSWORD_A/B, PROXIMA_BENCH_ORACLE_DSN |
+| PostgreSQL | PROXIMA_BENCH_POSTGRES_DSN_A, PROXIMA_BENCH_POSTGRES_DSN_B |
+| Redis | PROXIMA_BENCH_REDIS_URL_A/B |
+| SQLite | PROXIMA_BENCH_SQLITE_PATH_A/B |
 
 Example private environment setup:
 
@@ -584,19 +584,19 @@ The provider suites use the following concrete checks in the current repository:
 
 | Provider | Own-tenant operation | Cross-tenant boundary | Additional checks |
 |---|---|---|---|
-| PostgreSQL | Signed tenant sessions and own-row reads | Cross-tenant read filtering and write/update/delete rejection | Missing, invalid, expired and tampered identity cases; live concurrency and durable break-glass audit |
-| MySQL 8 | Own-database reads and prepared writes through the gateway | Cross-database read/write and database-switch rejection | Invalid password and post-denial tenant binding |
-| MariaDB | Own-database reads and prepared writes through the gateway | Cross-database read/write and database-switch rejection | Invalid password and post-denial tenant binding |
-| CockroachDB | Tenant-role reads through Proxima | RLS-filtered reads and denied cross-tenant writes | Signed tenant tokens and provider role policies |
-| MongoDB | Own database reads through the gateway | Cross-database reads/writes and cross-database lookup rejection | Database enumeration, transaction admission and topology-field checks |
-| Redis | Own-namespace reads and writes through TLS gateway | Tenant key namespace separation | Unsupported administrative command denial and invalid credential rejection |
-| Microsoft SQL Server | Separate tenant database read/write | Cross-database access and tenant database switching | Elevated-role, impersonation and invalid-password checks |
-| SQLite | Tenant file access under native provider tests | File path and symlink boundary checks | Local embedded-provider path handling |
-| Oracle Database | Separate schema owner access | Cross-schema data visibility checks | Privilege and role inspection, including elevated privilege checks |
 | Amazon DynamoDB | Own-partition GetItem access | Cross-partition GetItem and Query denial | Scan denial and distinct AWS IAM principal verification |
 | Apache Cassandra | Own-keyspace reads and writes | Cross-keyspace read denial | Role grants and unauthorized schema operation denial |
+| CockroachDB | Tenant-role reads through Proxima | RLS-filtered reads and denied cross-tenant writes | Signed tenant tokens and provider role policies |
 | Elasticsearch | Tenant document search | DLS filtering and cross-index denial | FLS field restriction and cluster privilege denial |
+| MariaDB | Own-database reads and prepared writes through the gateway | Cross-database read/write and database-switch rejection | Invalid password and post-denial tenant binding |
+| Microsoft SQL Server | Separate tenant database read/write | Cross-database access and tenant database switching | Elevated-role, impersonation and invalid-password checks |
+| MongoDB | Own database reads through the gateway | Cross-database reads/writes and cross-database lookup rejection | Database enumeration, transaction admission and topology-field checks |
+| MySQL 8 | Own-database reads and prepared writes through the gateway | Cross-database read/write and database-switch rejection | Invalid password and post-denial tenant binding |
 | OpenSearch | Tenant document search | DLS filtering and cross-index denial | FLS field restriction and cluster privilege denial |
+| Oracle Database | Separate schema owner access | Cross-schema data visibility checks | Privilege and role inspection, including elevated privilege checks |
+| PostgreSQL | Signed tenant sessions and own-row reads | Cross-tenant read filtering and write/update/delete rejection | Missing, invalid, expired and tampered identity cases; live concurrency and durable break-glass audit |
+| Redis | Own-namespace reads and writes through TLS gateway | Tenant key namespace separation | Unsupported administrative command denial and invalid credential rejection |
+| SQLite | Tenant file access under native provider tests | File path and symlink boundary checks | Local embedded-provider path handling |
 
 The shared Engine test group separately exercises emergency token validation and durable audit outbox persistence/acknowledgement. Each provider's acceptance suite retains its provider-specific security checks, and each provider's live workload produces an independent latency and throughput report.
 
@@ -752,27 +752,27 @@ The provider acceptance fixtures bind to loopback interfaces where they create l
 
 | Provider / service | Host port | Purpose |
 |---|---:|---|
-| PostgreSQL acceptance fixture — Proxima Engine | 6432 | PostgreSQL wire-protocol entry point |
-| PostgreSQL acceptance fixture — PostgreSQL | 15432 | Disposable database service |
-| PostgreSQL acceptance fixture — PgBouncer | 16432 | Transaction-pooling upstream |
-| PostgreSQL acceptance fixture — metrics | 19090 | Metrics and health endpoint |
-| PostgreSQL acceptance fixture — dashboard | 19080 | Local dashboard endpoint |
-| PostgreSQL acceptance Compose dashboard | 9080 | Acceptance Compose dashboard mapping |
-| PostgreSQL acceptance Compose metrics | 9090 | Acceptance Compose metrics mapping |
-| MySQL 8 upstream | 3306 | Disposable MySQL service |
-| MySQL gateway | 3307 | Proxima MySQL protocol listener used by the benchmark configuration |
+| Apache Cassandra | 19042 | Cassandra native transport |
+| CockroachDB | 26257 | Secure SQL endpoint |
+| CockroachDB metrics | 19091 | Local metrics endpoint |
+| CockroachDB Proxima listener | 16433 | PostgreSQL-compatible Engine listener |
 | MariaDB 11.4 upstream | 3308 | Disposable MariaDB service |
 | MariaDB gateway | 3309 | Proxima MySQL-compatible listener used by the benchmark configuration |
-| CockroachDB | 26257 | Secure SQL endpoint |
-| CockroachDB Proxima listener | 16433 | PostgreSQL-compatible Engine listener |
-| CockroachDB metrics | 19091 | Local metrics endpoint |
-| MongoDB upstream | 27017 | Disposable MongoDB service |
+| Microsoft SQL Server | 1433 | SQL Server service; use the configured TDS gateway address for Engine-path tests |
 | MongoDB gateway | 27018 | Proxima OP_MSG gateway endpoint |
+| MongoDB upstream | 27017 | Disposable MongoDB service |
+| MySQL 8 upstream | 3306 | Disposable MySQL service |
+| MySQL gateway | 3307 | Proxima MySQL protocol listener used by the benchmark configuration |
+| Oracle Database | 1521 | Oracle Free listener |
+| PostgreSQL acceptance Compose dashboard | 9080 | Acceptance Compose dashboard mapping |
+| PostgreSQL acceptance Compose metrics | 9090 | Acceptance Compose metrics mapping |
+| PostgreSQL acceptance fixture — dashboard | 19080 | Local dashboard endpoint |
+| PostgreSQL acceptance fixture — metrics | 19090 | Metrics and health endpoint |
+| PostgreSQL acceptance fixture — PgBouncer | 16432 | Transaction-pooling upstream |
+| PostgreSQL acceptance fixture — PostgreSQL | 15432 | Disposable database service |
+| PostgreSQL acceptance fixture — Proxima Engine | 6432 | PostgreSQL wire-protocol entry point |
 | Redis gateway | 6380 | Proxima Redis TLS gateway |
 | Redis upstream | 6389 | Redis TLS/ACL service |
-| Microsoft SQL Server | 1433 | SQL Server service; use the configured TDS gateway address for Engine-path tests |
-| Oracle Database | 1521 | Oracle Free listener |
-| Apache Cassandra | 19042 | Cassandra native transport |
 
 Check ports before running local acceptance fixtures or starting persistent gateway listeners:
 
