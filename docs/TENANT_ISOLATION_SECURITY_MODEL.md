@@ -98,18 +98,18 @@ Each integration retains its native authorization model. The PostgreSQL signed t
 
 | Provider | Tenant boundary |
 |---|---|
-| PostgreSQL | Tenant roles, grants, signed tenant context and Row-Level Security |
-| MySQL / MariaDB | Tenant-specific upstream identities and database grants |
-| CockroachDB | Native tenant roles, grants and version-supported row policies |
-| MongoDB | Database/collection-scoped identities and native authorization |
-| Redis | Tenant ACL identities, key namespaces and command restrictions |
-| Microsoft SQL Server | Tenant login and database assignment with native permissions |
-| SQLite | Protected database file, process and filesystem boundary |
-| Oracle Database | Dedicated schema owner and least-privilege grants; optional VPD |
 | Amazon DynamoDB | IAM resource scope and tenant partition-key conditions |
 | Apache Cassandra | Keyspace-scoped roles and permissions |
+| CockroachDB | Native tenant roles, grants and version-supported row policies |
 | Elasticsearch | Provider-native roles and tenant index authorization |
+| Microsoft SQL Server | Tenant login and database assignment with native permissions |
+| MongoDB | Database/collection-scoped identities and native authorization |
+| MySQL / MariaDB | Tenant-specific upstream identities and database grants |
 | OpenSearch | OpenSearch Security roles and tenant index authorization |
+| Oracle Database | Dedicated schema owner and least-privilege grants; optional VPD |
+| PostgreSQL | Tenant roles, grants, signed tenant context and Row-Level Security |
+| Redis | Tenant ACL identities, key namespaces and command restrictions |
+| SQLite | Protected database file, process and filesystem boundary |
 
 Revocation and existing-session behavior differ by provider. The exact action, acknowledgement condition and residual session behavior are defined in [Tenant Credential Revocation and Session Enforcement](TENANT_CREDENTIAL_REVOCATION.md).
 

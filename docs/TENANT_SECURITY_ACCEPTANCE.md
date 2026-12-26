@@ -35,19 +35,19 @@ The runner is a Bash workflow, not a native PowerShell implementation. From Powe
 | Provider | Command |
 |---|---|
 | All providers | `bash scripts/verify-tenant-security.sh` |
-| PostgreSQL | `bash scripts/verify-tenant-security.sh --database postgres` |
-| MySQL | `bash scripts/verify-tenant-security.sh --database mysql` |
-| MariaDB | `bash scripts/verify-tenant-security.sh --database mariadb` |
-| CockroachDB | `bash scripts/verify-tenant-security.sh --database cockroach` |
-| MongoDB | `bash scripts/verify-tenant-security.sh --database mongodb` |
-| Redis | `bash scripts/verify-tenant-security.sh --database redis` |
-| Microsoft SQL Server | `bash scripts/verify-tenant-security.sh --database sqlserver` |
-| SQLite | `bash scripts/verify-tenant-security.sh --database sqlite` |
-| Oracle Database | `bash scripts/verify-tenant-security.sh --database oracle` |
 | Amazon DynamoDB | `bash scripts/verify-tenant-security.sh --database dynamodb` |
 | Apache Cassandra | `bash scripts/verify-tenant-security.sh --database cassandra` |
+| CockroachDB | `bash scripts/verify-tenant-security.sh --database cockroach` |
 | Elasticsearch | `bash scripts/verify-tenant-security.sh --database elasticsearch` |
+| MariaDB | `bash scripts/verify-tenant-security.sh --database mariadb` |
+| Microsoft SQL Server | `bash scripts/verify-tenant-security.sh --database sqlserver` |
+| MongoDB | `bash scripts/verify-tenant-security.sh --database mongodb` |
+| MySQL | `bash scripts/verify-tenant-security.sh --database mysql` |
 | OpenSearch | `bash scripts/verify-tenant-security.sh --database opensearch` |
+| Oracle Database | `bash scripts/verify-tenant-security.sh --database oracle` |
+| PostgreSQL | `bash scripts/verify-tenant-security.sh --database postgres` |
+| Redis | `bash scripts/verify-tenant-security.sh --database redis` |
+| SQLite | `bash scripts/verify-tenant-security.sh --database sqlite` |
 
 Options:
 
@@ -80,18 +80,18 @@ The PostgreSQL output describes the scenarios and responses actually exercised b
 
 | Provider | Existing suite invoked | Fixture and prerequisites |
 |---|---|---|
-| PostgreSQL | scripts/test-pgbouncer-pooling.sh | Starts isolated PostgreSQL/PgBouncer/Engine Compose stack. Uses configurable host ports PROXIMA_ENGINE_HOST_PORT (6432), PROXIMA_METRICS_HOST_PORT (9090), PROXIMA_DASHBOARD_HOST_PORT (9080), PROXIMA_PGBOUNCER_HOST_PORT (16432) and PROXIMA_POSTGRES_HOST_PORT (15432) by default. The Compose project name is unique per run; set PROXIMA_PGBOUNCER_PROJECT to override it. |
-| MySQL and MariaDB | scripts/test-mysql-gateways-ci.sh | Starts disposable MySQL 8 and MariaDB 11.4 containers on 127.0.0.1:3306 and :3308, waits for database readiness, then runs the gateway suites. Requires Docker, mysql client tools, OpenSSL and built gateway binaries. |
+| Cassandra | scripts/test-cassandra-tenant-isolation-ci.sh | Starts Cassandra 5 on port 19042. Requires Docker and OpenSSL. |
 | CockroachDB | scripts/test-cockroachdb-tenant-isolation-ci.sh | Starts CockroachDB 25.2; uses host networking and ports 26257, 16433 and 19091. Requires Docker, psql, timeout, OpenSSL and built Engine binary. |
+| DynamoDB | scripts/test-dynamodb-leading-keys-aws.sh | Requires real AWS IAM, AWS CLI v2, jq, two distinct least-privilege profiles and a dedicated table. DynamoDB Local is not IAM evidence. |
+| Elasticsearch | scripts/test-elasticsearch-tenant-isolation.sh | Requires a disposable HTTPS cluster, security feature entitlement and administrator credentials. |
 | MongoDB | scripts/test-mongodb-tenant-isolation-ci.sh | Starts a disposable MongoDB 8 container with test-only root credentials on 127.0.0.1:27017, waits for readiness, and runs the gateway suite on 27018. Requires Docker, mongosh in the container, nc and OpenSSL. |
+| MySQL and MariaDB | scripts/test-mysql-gateways-ci.sh | Starts disposable MySQL 8 and MariaDB 11.4 containers on 127.0.0.1:3306 and :3308, waits for database readiness, then runs the gateway suites. Requires Docker, mysql client tools, OpenSSL and built gateway binaries. |
+| OpenSearch | scripts/test-opensearch-tenant-isolation.sh | Requires a disposable HTTPS cluster, Security plugin and administrator credentials. |
+| Oracle | scripts/test-oracle-tenant-isolation-ci.sh | Starts Oracle Free 23 on port 1521. Requires ORACLE_PASSWORD, Docker and OpenSSL. |
+| PostgreSQL | scripts/test-pgbouncer-pooling.sh | Starts isolated PostgreSQL/PgBouncer/Engine Compose stack. Uses configurable host ports PROXIMA_ENGINE_HOST_PORT (6432), PROXIMA_METRICS_HOST_PORT (9090), PROXIMA_DASHBOARD_HOST_PORT (9080), PROXIMA_PGBOUNCER_HOST_PORT (16432) and PROXIMA_POSTGRES_HOST_PORT (15432) by default. The Compose project name is unique per run; set PROXIMA_PGBOUNCER_PROJECT to override it. |
 | Redis | scripts/test-redis-tenant-gateway-ci.sh | Starts Redis 7.4 with TLS and ACLs. Uses ports 6380 and 6389. Requires Docker, redis-cli and OpenSSL. |
 | SQL Server | scripts/test-sqlserver-tenant-isolation-ci.sh | Starts SQL Server 2022 on 1433. Requires MSSQL_SA_PASSWORD, Docker, OpenSSL and sqlcmd 18. The TDS gateway compatibility suite is separate. |
 | SQLite | cargo test -p proxima-engine sqlite_tenant | Runs embedded tenant-file, path traversal and symlink boundary tests. |
-| Oracle | scripts/test-oracle-tenant-isolation-ci.sh | Starts Oracle Free 23 on port 1521. Requires ORACLE_PASSWORD, Docker and OpenSSL. |
-| DynamoDB | scripts/test-dynamodb-leading-keys-aws.sh | Requires real AWS IAM, AWS CLI v2, jq, two distinct least-privilege profiles and a dedicated table. DynamoDB Local is not IAM evidence. |
-| Cassandra | scripts/test-cassandra-tenant-isolation-ci.sh | Starts Cassandra 5 on port 19042. Requires Docker and OpenSSL. |
-| Elasticsearch | scripts/test-elasticsearch-tenant-isolation.sh | Requires a disposable HTTPS cluster, security feature entitlement and administrator credentials. |
-| OpenSearch | scripts/test-opensearch-tenant-isolation.sh | Requires a disposable HTTPS cluster, Security plugin and administrator credentials. |
 
 The runner checks known fixed ports before starting the affected suites. If a required port is occupied, that suite is SKIP rather than stopping or reconfiguring an unrelated service. Some existing fixtures require a developer-supplied test service or credentials. Their status remains SKIP until the prerequisites are supplied.
 

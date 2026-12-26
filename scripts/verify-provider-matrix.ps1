@@ -57,10 +57,10 @@ try {
     $binOk = Invoke-CargoCheck 'engine-unit-tests' @('test', '-p', 'proxima-engine', '--bin', 'proxima-engine')
 
     $providerSpecs = @(
-        @{ Name='PostgreSQL'; Env='PROXIMA_RUN_POSTGRESQL_ACCEPTANCE'; Test=@('test','-p','proxima-engine','--test','postgres_integration','--','--ignored') },
-        @{ Name='MySQL 8'; Env='PROXIMA_RUN_MYSQL_ACCEPTANCE'; Test=@('test','-p','proxima-engine','--test','mysql_gateway_integration','--','--ignored') },
         @{ Name='MariaDB'; Env='PROXIMA_RUN_MARIADB_ACCEPTANCE'; Test=@('test','-p','proxima-engine','--test','mariadb_gateway_integration','--','--ignored') },
         @{ Name='MongoDB 8'; Env='PROXIMA_RUN_MONGODB_ACCEPTANCE'; Test=@('test','-p','proxima-engine','--test','mongodb_tenant_isolation','--','--ignored') },
+        @{ Name='MySQL 8'; Env='PROXIMA_RUN_MYSQL_ACCEPTANCE'; Test=@('test','-p','proxima-engine','--test','mysql_gateway_integration','--','--ignored') },
+        @{ Name='PostgreSQL'; Env='PROXIMA_RUN_POSTGRESQL_ACCEPTANCE'; Test=@('test','-p','proxima-engine','--test','postgres_integration','--','--ignored') },
         @{ Name='SQL Server native lifecycle acceptance'; Env='PROXIMA_RUN_SQLSERVER_ACCEPTANCE'; Test=@('test','-p','proxima-engine','--test','sqlserver_native_integration','--','--ignored') }
     )
     foreach ($spec in $providerSpecs) {

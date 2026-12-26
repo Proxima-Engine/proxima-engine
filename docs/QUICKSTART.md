@@ -1,4 +1,4 @@
-# Quickstart: run Proxima Engine and query PostgreSQL
+# PostgreSQL quickstart: run Proxima Engine and query PostgreSQL
 
 Start a local PostgreSQL database, PgBouncer transaction pool, and Proxima Engine. Send a SQL query through the PostgreSQL wire-protocol proxy and inspect health and Prometheus metrics. This local path requires no hosted account and no pre-existing database.
 

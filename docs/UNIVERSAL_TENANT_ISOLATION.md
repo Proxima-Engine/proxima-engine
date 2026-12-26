@@ -29,18 +29,18 @@ A common policy interface does not make provider behavior interchangeable. Each 
 
 | Provider | Enforcement profile | Deployment boundary |
 |---|---|---|
-| PostgreSQL | Tenant roles, grants, signed tenant context and Row-Level Security | Verify role attributes, policy predicates and FORCE RLS requirements. Signed tenant-token revocation is documented for the PostgreSQL protocol path. |
-| MySQL | Tenant-specific upstream identities and grants | This profile uses account/database permissions; it does not imply native row-level security. |
-| MariaDB | Tenant-specific upstream identities and MariaDB grants | Validate the exact server version and grant scope. |
-| CockroachDB | Native tenant roles, grants and supported row policies | Verify the exact CockroachDB version and supported capability set. |
-| MongoDB | Database/collection roles and OP_MSG gateway identity mapping | Validate database and action scope; SQL row-policy semantics do not apply. |
-| Redis | ACL identities, command allowlists and tenant key patterns | Key-pattern and command restrictions are both part of the tenant boundary. |
-| Microsoft SQL Server | TDS gateway, login/database assignment and native permissions | Validate login mapping, database scope and verified TLS. |
-| SQLite | Private database file per tenant with process/filesystem isolation | SQLite has no server-side user/role model; filesystem and process controls are required. |
-| Oracle Database | Dedicated schema owner and least-privilege grants; optional VPD | Validate schema ownership, grants and any configured VPD policies. |
 | Amazon DynamoDB | IAM resource scope and tenant partition-key conditions | Validate the effective IAM principal and LeadingKeys condition; AWS account policy remains an external prerequisite. |
 | Apache Cassandra | Keyspace-scoped role and permission boundary | Validate keyspace scope and actual role grants. |
+| CockroachDB | Native tenant roles, grants and supported row policies | Verify the exact CockroachDB version and supported capability set. |
 | Elasticsearch / OpenSearch | Tenant index namespaces and native roles; optional document-level controls | Validate index patterns, cluster permissions and document-level controls separately. |
+| MariaDB | Tenant-specific upstream identities and MariaDB grants | Validate the exact server version and grant scope. |
+| Microsoft SQL Server | TDS gateway, login/database assignment and native permissions | Validate login mapping, database scope and verified TLS. |
+| MongoDB | Database/collection roles and OP_MSG gateway identity mapping | Validate database and action scope; SQL row-policy semantics do not apply. |
+| MySQL | Tenant-specific upstream identities and grants | This profile uses account/database permissions; it does not imply native row-level security. |
+| Oracle Database | Dedicated schema owner and least-privilege grants; optional VPD | Validate schema ownership, grants and any configured VPD policies. |
+| PostgreSQL | Tenant roles, grants, signed tenant context and Row-Level Security | Verify role attributes, policy predicates and FORCE RLS requirements. Signed tenant-token revocation is documented for the PostgreSQL protocol path. |
+| Redis | ACL identities, command allowlists and tenant key patterns | Key-pattern and command restrictions are both part of the tenant boundary. |
+| SQLite | Private database file per tenant with process/filesystem isolation | SQLite has no server-side user/role model; filesystem and process controls are required. |
 
 Unsupported requirements must be rejected. A compiler must not silently drop a required control or substitute a weaker provider feature. Every provider plan must preserve the provider version, capability decision, configuration revision and known exclusions.
 

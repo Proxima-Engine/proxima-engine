@@ -25,19 +25,19 @@ Agata Proxima provides a unified, multi-database security and tenant-isolation l
 
 | Database | Runtime integration | Tenant boundary |
 |---|---|---|
-| PostgreSQL | PostgreSQL wire gateway | Signed tenant context, tenant roles and row-level security |
-| MySQL | MySQL protocol gateway | Tenant identity binding and least-privilege upstream accounts |
-| MariaDB | MySQL-compatible protocol gateway | Tenant identity binding and MariaDB permissions |
-| CockroachDB | PostgreSQL wire compatibility | Tenant roles and CockroachDB row-level security |
-| MongoDB | OP_MSG gateway | SCRAM-SHA-256 identity and database-per-tenant mapping |
-| Redis | RESP2 gateway | Tenant key namespace and Redis ACL identity |
-| Microsoft SQL Server | TDS 7.4 gateway | LOGIN7 tenant/database assignment and SQL Server login permissions |
-| SQLite | Native embedded provider | Database file per tenant with path and filesystem controls |
-| Oracle Database | Native provider | Dedicated schema owner and least-privilege grants |
 | Amazon DynamoDB | AWS-native provider integration | IAM policy using tenant partition-key conditions |
 | Apache Cassandra | Native provider | Keyspace-per-tenant roles and grants |
+| CockroachDB | PostgreSQL wire compatibility | Tenant roles and CockroachDB row-level security |
 | Elasticsearch | Native provider integration | Tenant index namespaces and provider-native roles |
+| MariaDB | MySQL-compatible protocol gateway | Tenant identity binding and MariaDB permissions |
+| Microsoft SQL Server | TDS 7.4 gateway | LOGIN7 tenant/database assignment and SQL Server login permissions |
+| MongoDB | OP_MSG gateway | SCRAM-SHA-256 identity and database-per-tenant mapping |
+| MySQL | MySQL protocol gateway | Tenant identity binding and least-privilege upstream accounts |
 | OpenSearch | Native provider integration | OpenSearch Security roles and tenant index namespaces |
+| Oracle Database | Native provider | Dedicated schema owner and least-privilege grants |
+| PostgreSQL | PostgreSQL wire gateway | Signed tenant context, tenant roles and row-level security |
+| Redis | RESP2 gateway | Tenant key namespace and Redis ACL identity |
+| SQLite | Native embedded provider | Database file per tenant with path and filesystem controls |
 
 The integrations retain each provider's protocol and authorization model. Use the linked provider guide for its setup, configuration and operations.
 

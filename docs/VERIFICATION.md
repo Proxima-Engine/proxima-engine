@@ -24,9 +24,8 @@ For the developer-facing one-command tenant A/B, cross-tenant attack, break-glas
 ```mermaid
 flowchart TD
   Source[Engine source and configuration] --> Rust[Unit and integration tests]
-  Rust --> PG[PostgreSQL-backed tenant tests]
-  PG --> Pool[PgBouncer tenant-pool test]
-  Pool --> Runtime[Health, metrics and SQL checks]
+  Rust --> Provider[Provider-specific tenant acceptance tests]
+  Provider --> Runtime[Provider runtime, health and metrics checks]
   Runtime --> Evidence[Attestation and recorded evidence]
   Evidence --> Review[Review commit, configuration and results]
 ```

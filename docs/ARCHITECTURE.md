@@ -38,17 +38,17 @@ flowchart TB
 
 | Provider group | Runtime path | Tenant boundary |
 |---|---|---|
-| PostgreSQL, CockroachDB | PostgreSQL wire gateway | Signed tenant context, tenant roles and database row-level policies |
-| MySQL, MariaDB | MySQL protocol gateway | Authenticated tenant principal, fixed database mapping and restricted upstream account |
-| MongoDB | OP_MSG gateway | SCRAM-SHA-256 principal bound to one tenant database |
-| Redis | RESP2 gateway | Authenticated tenant principal, tenant key namespace and Redis ACL identity |
-| Microsoft SQL Server | TDS 7.4 gateway | LOGIN7 principal bound to its assigned database and SQL Server login |
-| SQLite | Native embedded module | Private database file per tenant, protected by filesystem and path controls |
-| Oracle Database | Native provisioning module | Dedicated schema owner and least-privilege grants |
 | Amazon DynamoDB | Native IAM policy integration | Exact table resource and tenant partition-key condition |
 | Apache Cassandra | Native provisioning module | Keyspace-per-tenant role and restricted grants |
 | Elasticsearch | Elasticsearch security API integration | Tenant index namespace and Elasticsearch-native role permissions |
+| Microsoft SQL Server | TDS 7.4 gateway | LOGIN7 principal bound to its assigned database and SQL Server login |
+| MongoDB | OP_MSG gateway | SCRAM-SHA-256 principal bound to one tenant database |
+| MySQL, MariaDB | MySQL protocol gateway | Authenticated tenant principal, fixed database mapping and restricted upstream account |
 | OpenSearch | OpenSearch Security API integration | Tenant index namespace and OpenSearch Security role permissions |
+| Oracle Database | Native provisioning module | Dedicated schema owner and least-privilege grants |
+| PostgreSQL, CockroachDB | PostgreSQL wire gateway | Signed tenant context, tenant roles and database row-level policies |
+| Redis | RESP2 gateway | Authenticated tenant principal, tenant key namespace and Redis ACL identity |
+| SQLite | Native embedded module | Private database file per tenant, protected by filesystem and path controls |
 
 ## Request and enforcement flow
 

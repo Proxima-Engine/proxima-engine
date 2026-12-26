@@ -18,19 +18,19 @@ The catalogue contains thirteen provider keys. Elasticsearch and OpenSearch are 
 
 | Provider | Runtime model | Integration guide | Quickstart |
 |---|---|---|---|
-| PostgreSQL | PostgreSQL wire protocol, tenant roles and row-level security | [PostgreSQL](POSTGRESQL.md) | [Quickstart](QUICKSTART.md) |
-| MySQL | MySQL protocol gateway and tenant identities | [MySQL](MYSQL.md) | [Quickstart](QUICKSTART-MYSQL.md) |
-| MariaDB | MySQL-compatible gateway and MariaDB tenant controls | [MariaDB](MARIADB.md) | [Quickstart](QUICKSTART-MARIADB.md) |
-| CockroachDB | PostgreSQL wire compatibility and native tenant roles/policies | [CockroachDB](COCKROACHDB_COMPATIBILITY.md) | [Quickstart](QUICKSTART-COCKROACHDB.md) |
-| MongoDB | OP_MSG gateway, SCRAM-SHA-256 and database-per-tenant binding | [MongoDB](MONGODB_TENANT_ISOLATION.md) | [Quickstart](QUICKSTART-MONGODB.md) |
-| Redis | RESP2 TLS gateway, command restrictions and tenant key namespaces | [Redis](REDIS_TENANT_GATEWAY.md) | [Quickstart](QUICKSTART-REDIS.md) |
-| Microsoft SQL Server | TDS gateway and native database-per-tenant profile | [SQL Server](SQLSERVER_NATIVE_TENANCY.md) | [Quickstart](QUICKSTART-SQLSERVER.md) |
-| SQLite | Embedded runtime and private database file per tenant | [SQLite](SQLITE_TENANCY.md) | [Quickstart](QUICKSTART-SQLITE.md) |
-| Oracle Database | Dedicated schema owner and least-privilege application grants | [Oracle](ORACLE_TENANCY.md) | [Quickstart](QUICKSTART-ORACLE.md) |
 | Amazon DynamoDB | AWS-native IAM policy and tenant partition-key conditions | [DynamoDB](DYNAMODB_TENANCY.md) | [Quickstart](QUICKSTART-DYNAMODB.md) |
 | Apache Cassandra | Keyspace-per-tenant roles and restricted permissions | [Cassandra](CASSANDRA_TENANCY.md) | [Quickstart](QUICKSTART-CASSANDRA.md) |
+| CockroachDB | PostgreSQL wire compatibility and native tenant roles/policies | [CockroachDB](COCKROACHDB_COMPATIBILITY.md) | [Quickstart](QUICKSTART-COCKROACHDB.md) |
 | Elasticsearch | Native roles and tenant index namespaces | [Elasticsearch](ELASTICSEARCH_TENANCY.md) | [Quickstart](QUICKSTART-ELASTICSEARCH.md) |
+| MariaDB | MySQL-compatible gateway and MariaDB tenant controls | [MariaDB](MARIADB.md) | [Quickstart](QUICKSTART-MARIADB.md) |
+| Microsoft SQL Server | TDS gateway and native database-per-tenant profile | [SQL Server](SQLSERVER_NATIVE_TENANCY.md) | [Quickstart](QUICKSTART-SQLSERVER.md) |
+| MongoDB | OP_MSG gateway, SCRAM-SHA-256 and database-per-tenant binding | [MongoDB](MONGODB_TENANT_ISOLATION.md) | [Quickstart](QUICKSTART-MONGODB.md) |
+| MySQL | MySQL protocol gateway and tenant identities | [MySQL](MYSQL.md) | [Quickstart](QUICKSTART-MYSQL.md) |
 | OpenSearch | OpenSearch Security roles and tenant index namespaces | [OpenSearch](OPENSEARCH_TENANCY.md) | [Quickstart](QUICKSTART-OPENSEARCH.md) |
+| Oracle Database | Dedicated schema owner and least-privilege application grants | [Oracle](ORACLE_TENANCY.md) | [Quickstart](QUICKSTART-ORACLE.md) |
+| PostgreSQL | PostgreSQL wire protocol, tenant roles and row-level security | [PostgreSQL](POSTGRESQL.md) | [Quickstart](QUICKSTART.md) |
+| Redis | RESP2 TLS gateway, command restrictions and tenant key namespaces | [Redis](REDIS_TENANT_GATEWAY.md) | [Quickstart](QUICKSTART-REDIS.md) |
+| SQLite | Embedded runtime and private database file per tenant | [SQLite](SQLITE_TENANCY.md) | [Quickstart](QUICKSTART-SQLITE.md) |
 
 Each guide describes the provider protocol, tenant identity model and enforcement path used by that integration.
 

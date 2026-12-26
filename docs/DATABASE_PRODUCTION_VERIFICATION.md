@@ -41,19 +41,19 @@ The exact flags may change during implementation, but the one-command and per-da
 
 | Database | Real service | Required acceptance coverage |
 |---|---|---|
-| PostgreSQL | Supported pinned PostgreSQL image | Signed tenant context, role routing, RLS, cross-tenant read/write denial, pooling, token expiry and recovery |
+| Apache Cassandra | Pinned disposable Cassandra cluster with authentication enabled | Separate keyspace and login role per tenant, SELECT/MODIFY-only privileges, cross-keyspace denial, credential rotation/revocation and TLS; execute generated CQL through a separate admin session |
 | CockroachDB | Supported pinned CockroachDB 25.2 image | PostgreSQL wire compatibility, tenant roles, forced RLS, transaction retry and isolation |
-| MySQL | Supported pinned MySQL 8 image | Identity registry, dedicated upstream accounts, database binding, prepared statements and cross-tenant denial |
+| DynamoDB | Real AWS account and isolated test table | IAM `dynamodb:LeadingKeys` for exact tenant partition keys; run `scripts/test-dynamodb-leading-keys-aws.sh` to verify own-partition success, cross-tenant GetItem/Query denial and Scan denial; DynamoDB Local is not sufficient IAM evidence |
+| Elasticsearch | Pinned Elasticsearch cluster with the exact security feature entitlement | Dedicated index namespace, role and API key per tenant; DLS/FLS where supported; test aliases, data streams, bulk, reindex, aggregations and forbidden cluster privileges |
 | MariaDB | Supported pinned MariaDB 11.4 image | Separate MariaDB compatibility run, auth behavior, prepared statements and cross-tenant denial |
 | MongoDB | Supported pinned MongoDB 8 image | SCRAM, TLS, OP_MSG command allowlist, database-per-tenant isolation, unsupported-command rejection |
-| SQL Server | Supported pinned SQL Server Linux image | TDS/TLS/login compatibility, tenant principals, RLS, cross-tenant denial, prepared/RPC/transaction scope and session isolation |
-| Redis | Supported pinned Redis image with ACL support | RESP framing, tenant key namespace, native ACLs, multi-key validation, command deny-list, pipelining and session binding |
-| SQLite | Bundled SQLite library and isolated temporary filesystem root | Separate tenant database files, tenant-ID validation, path traversal and symlink rejection, owner-only permissions, WAL and independent tenant data |
-| Oracle Database | Disposable Oracle Free 23 container | Dedicated schema owners, tenant-local DDL and CRUD, cross-schema read denial, no DBA role activation, and restricted grants |
-| DynamoDB | Real AWS account and isolated test table | IAM `dynamodb:LeadingKeys` for exact tenant partition keys; run `scripts/test-dynamodb-leading-keys-aws.sh` to verify own-partition success, cross-tenant GetItem/Query denial and Scan denial; DynamoDB Local is not sufficient IAM evidence |
-| Apache Cassandra | Pinned disposable Cassandra cluster with authentication enabled | Separate keyspace and login role per tenant, SELECT/MODIFY-only privileges, cross-keyspace denial, credential rotation/revocation and TLS; execute generated CQL through a separate admin session |
-| Elasticsearch | Pinned Elasticsearch cluster with the exact security feature entitlement | Dedicated index namespace, role and API key per tenant; DLS/FLS where supported; test aliases, data streams, bulk, reindex, aggregations and forbidden cluster privileges |
+| MySQL | Supported pinned MySQL 8 image | Identity registry, dedicated upstream accounts, database binding, prepared statements and cross-tenant denial |
 | OpenSearch | Pinned OpenSearch cluster with Security plugin enabled | Separate Security-plugin role/backend-role path; index namespace, DLS/FLS where supported; run `scripts/test-opensearch-tenant-isolation.sh` and independently test aliases, data streams, bulk, reindex, aggregations and forbidden cluster privileges |
+| Oracle Database | Disposable Oracle Free 23 container | Dedicated schema owners, tenant-local DDL and CRUD, cross-schema read denial, no DBA role activation, and restricted grants |
+| PostgreSQL | Supported pinned PostgreSQL image | Signed tenant context, role routing, RLS, cross-tenant read/write denial, pooling, token expiry and recovery |
+| Redis | Supported pinned Redis image with ACL support | RESP framing, tenant key namespace, native ACLs, multi-key validation, command deny-list, pipelining and session binding |
+| SQL Server | Supported pinned SQL Server Linux image | TDS/TLS/login compatibility, tenant principals, RLS, cross-tenant denial, prepared/RPC/transaction scope and session isolation |
+| SQLite | Bundled SQLite library and isolated temporary filesystem root | Separate tenant database files, tenant-ID validation, path traversal and symlink rejection, owner-only permissions, WAL and independent tenant data |
 
 The runner must clearly distinguish PASS, FAIL, SKIP, and NOT_IMPLEMENTED. A not-yet-implemented database must never be silently counted as a pass.
 

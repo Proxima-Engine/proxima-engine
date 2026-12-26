@@ -7,7 +7,7 @@ worker owns its provider clients; measured operations use tenant-scoped read pat
 from __future__ import annotations
 import argparse, concurrent.futures, datetime as dt, importlib, json, math, os, pathlib, platform, re, statistics, threading, time, uuid, sys
 
-PROVIDERS=("postgres","mysql","mariadb","cockroach","mongodb","redis","sqlserver","sqlite","oracle","dynamodb","cassandra","elasticsearch","opensearch")
+PROVIDERS=("dynamodb","cassandra","cockroach","elasticsearch","mariadb","sqlserver","mongodb","mysql","opensearch","oracle","postgres","redis","sqlite")
 NAMES={"postgres":"PostgreSQL","mysql":"MySQL 8","mariadb":"MariaDB","cockroach":"CockroachDB","mongodb":"MongoDB","redis":"Redis","sqlserver":"Microsoft SQL Server","sqlite":"SQLite","oracle":"Oracle Database","dynamodb":"Amazon DynamoDB","cassandra":"Apache Cassandra","elasticsearch":"Elasticsearch","opensearch":"OpenSearch"}
 
 def percentile(values,p):

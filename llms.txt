@@ -18,23 +18,22 @@
 
 The repository maintains thirteen distinct provider profiles. Elasticsearch and OpenSearch are separate providers with separate runtime and authorization documentation.
 
-- [PostgreSQL](docs/POSTGRESQL.md)
-- [MySQL](docs/MYSQL.md)
-- [MariaDB](docs/MARIADB.md)
-- [CockroachDB](docs/COCKROACHDB_COMPATIBILITY.md)
-- [MongoDB](docs/MONGODB_TENANT_ISOLATION.md)
-- [Redis](docs/REDIS_TENANT_GATEWAY.md)
-- [Microsoft SQL Server](docs/SQLSERVER_NATIVE_TENANCY.md)
-- [SQLite](docs/SQLITE_TENANCY.md)
-- [Oracle Database](docs/ORACLE_TENANCY.md)
 - [Amazon DynamoDB](docs/DYNAMODB_TENANCY.md)
 - [Apache Cassandra](docs/CASSANDRA_TENANCY.md)
+- [CockroachDB](docs/COCKROACHDB_COMPATIBILITY.md)
 - [Elasticsearch](docs/ELASTICSEARCH_TENANCY.md)
+- [MariaDB](docs/MARIADB.md)
+- [Microsoft SQL Server](docs/SQLSERVER_NATIVE_TENANCY.md)
+- [MongoDB](docs/MONGODB_TENANT_ISOLATION.md)
+- [MySQL](docs/MYSQL.md)
 - [OpenSearch](docs/OPENSEARCH_TENANCY.md)
-
+- [Oracle Database](docs/ORACLE_TENANCY.md)
+- [PostgreSQL](docs/POSTGRESQL.md)
+- [Redis](docs/REDIS_TENANT_GATEWAY.md)
+- [SQLite](docs/SQLITE_TENANCY.md)
 ## Installation and provider quickstarts
 
-- [General quickstart](docs/QUICKSTART.md)
+- [PostgreSQL quickstart](docs/QUICKSTART.md)
 - [Cassandra quickstart](docs/QUICKSTART-CASSANDRA.md)
 - [CockroachDB quickstart](docs/QUICKSTART-COCKROACHDB.md)
 - [DynamoDB quickstart](docs/QUICKSTART-DYNAMODB.md)
