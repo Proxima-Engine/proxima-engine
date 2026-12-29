@@ -1,6 +1,6 @@
 # Verification and test guide
 
-Use this guide to run the Engine test suite, exercise tenant isolation across PostgreSQL, MySQL, MariaDB, CockroachDB, MongoDB, Redis, SQLite, Oracle, SQL Server's native database-per-tenant profile, Cassandra's keyspace-per-tenant profile, DynamoDB IAM policy helpers and Elasticsearch and OpenSearch native-role policy helpers, verify the Docker image build and PgBouncer transaction-pool separation, inspect runtime endpoints, and validate signed local evidence. Record the exact source commit and toolchain with each result.
+Use this guide to run the Engine test suite, exercise tenant isolation across PostgreSQL, MySQL, MariaDB, CockroachDB, MongoDB, Redis, SQLite, Oracle, the SQL Server TDS 7.4 gateway with tenant database-per-tenant authorization, Cassandra's keyspace-per-tenant profile, DynamoDB IAM policy helpers and Elasticsearch and OpenSearch native-role policy helpers, verify the Docker image build and PgBouncer transaction-pool separation, inspect runtime endpoints, and validate signed local evidence. Record the exact source commit and toolchain with each result.
 
 ## Unified tenant-security acceptance
 ## Bounded formal reference model
@@ -173,7 +173,7 @@ The maximum lifetime is 900 seconds (15 minutes). The Engine records used nonces
 
 ## 8. CI workflow
 
-The [Rust CI workflow](https://github.com/Proxima-Engine/proxima-engine/actions/workflows/ci.yml) runs on pushes to `main` and pull requests targeting `main`. It provisions PostgreSQL 17, MySQL 8.0, MariaDB 11.4 and MongoDB 8; runs Rust and CLI suites; builds the release engine and released gateway binaries; and executes real two-tenant acceptance for MySQL, MariaDB, PostgreSQL, CockroachDB 25.2, MongoDB 8, and the Cassandra keyspace/role profile when its service job is enabled. It also exercises SQLite's embedded file boundary and Oracle's schema-per-tenant profile, plus the restricted Redis gateway and SQL Server native profile in their dedicated CI jobs. DynamoDB's IAM `LeadingKeys` condition requires a real AWS-account test; DynamoDB Local is insufficient. Elasticsearch and OpenSearch require independent real-cluster acceptance for their respective security APIs and are not certified by helper unit tests. CI build/test success is not equivalent to all-thirteen-provider production acceptance.
+The [Rust CI workflow](https://github.com/Proxima-Engine/proxima-engine/actions/workflows/ci.yml) runs on pushes to `main` and pull requests targeting `main`. It provisions PostgreSQL 17, MySQL 8.0, MariaDB 11.4 and MongoDB 8; runs Rust and CLI suites; builds the release engine and released gateway binaries; and executes real two-tenant acceptance for MySQL, MariaDB, PostgreSQL, CockroachDB 25.2, MongoDB 8, and the Cassandra keyspace/role profile when its service job is enabled. It also exercises SQLite's embedded file boundary and Oracle's schema-per-tenant profile, plus the restricted Redis gateway and SQL Server tenant database/login isolation in their dedicated CI jobs. CI builds and packages the SQL Server TDS 7.4 gateway; its separately configured compatibility test is `scripts/test-sqlserver-tds-gateway.ps1`. DynamoDB's IAM `LeadingKeys` condition requires a real AWS-account test; DynamoDB Local is insufficient. Elasticsearch and OpenSearch require independent real-cluster acceptance for their respective security APIs and are not certified by helper unit tests. CI build/test success is not equivalent to all-thirteen-provider production acceptance.
 
 A green workflow run is direct evidence that those configured checks passed for its commit. For deployment acceptance, also verify the target environment's TLS, database roles/RLS, network policy, persistence, and recovery procedures.
 
@@ -207,15 +207,25 @@ The script creates a disposable TLS-enabled Redis server, provisions two upstrea
 
 The gateway currently supports only its documented RESP2 command allowlist. RESP3, transactions, scripting, Pub/Sub, blocking commands, and arbitrary Redis client compatibility are not supported.
 
-## 9. Verify SQL Server native database-per-tenant isolation
+## 9. Verify the SQL Server TDS gateway and tenant database isolation
 
-The SQL Server profile is a native SQL Server security pattern, not a Proxima TDS proxy. The runner starts and removes a disposable SQL Server 2022 Docker container, binds it to 127.0.0.1:1433, and uses sqlcmd 18:
+Proxima Engine includes a SQL Server TDS 7.4 gateway. It accepts SQL Server client connections, terminates client TLS, validates the LOGIN7 principal and requested database against the tenant assignment registry, then opens a separately certificate-verified TLS connection to the assigned SQL Server. SQL Server remains the database engine: it authenticates the tenant login and enforces that login's database permissions. The resulting boundary combines gateway-level tenant/login/database assignment checks with SQL Server's native database-per-tenant and least-privilege controls. This is not a shared-database RLS profile.
+
+Build the gateway:
+
+    cargo build -p proxima-engine --bin proxima-sqlserver-tds-gateway
+
+Run the native SQL Server tenant-principal acceptance fixture against a disposable SQL Server 2022 instance. It binds the test service to 127.0.0.1:1433 and uses sqlcmd 18:
 
     bash scripts/test-sqlserver-tenant-isolation-ci.sh
 
-Set MSSQL_SA_PASSWORD to the disposable instance's administrator password. The test creates two dedicated databases and SQL logins, checks tenant-specific CRUD, and verifies that cross-database reads, database switching, schema creation, login impersonation, and invalid credentials are denied. It drops and recreates its named test databases and logins; never run it against production.
+Set `MSSQL_SA_PASSWORD` to the disposable instance's administrator password. The test creates two dedicated databases and SQL logins, checks tenant-specific CRUD, and verifies that cross-database reads, database switching, schema creation, login impersonation, and invalid credentials are denied. It drops and recreates its named test databases and logins; never run it against production.
 
-The SQL Server TDS gateway validates the LOGIN7 username and requested database against its tenant assignment registry, then forwards the login over verified upstream TLS. SQL Server authenticates the password and enforces the tenant login's database permissions. This profile uses database-per-tenant isolation; it does not provide shared-database row-level security. The gateway now applies a configurable concurrent-session limit and bounded connection/handshake deadlines. Provider-side authorization and least-privilege provisioning remain mandatory.
+For end-to-end TDS gateway compatibility, run the separately configured test:
+
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-sqlserver-tds-gateway.ps1
+
+That test requires a running gateway and SQL Server endpoint plus the `PROXIMA_SQLSERVER_TDS_TEST_SERVER`, tenant A/B usernames, passwords and database environment variables documented in the script. It checks successful tenant routing, rejection of a cross-tenant initial database request, and SQL Server denial of a database switch. The gateway also enforces a configurable concurrent-session limit and bounded connection/handshake deadlines. Keep both TLS legs certificate-verified and retain provider-side least-privilege provisioning.
 
 
 ## 10. Verify SQLite tenant-file isolation

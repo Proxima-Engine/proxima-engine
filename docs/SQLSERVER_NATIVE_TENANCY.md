@@ -1,4 +1,4 @@
-# Microsoft SQL Server — TDS gateway
+# Microsoft SQL Server — TDS gateway and tenant principals
 
 Proxima Engine provides a SQL Server TDS 7.4 gateway. The gateway accepts SQL Server client connections, terminates client TLS, validates the LOGIN7 principal and requested database against the node's tenant assignment, then opens a separately certificate-verified TLS connection to the assigned SQL Server.
 
