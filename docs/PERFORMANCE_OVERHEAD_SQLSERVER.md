@@ -42,4 +42,4 @@ mean and signed p99 overhead. Connection strings are not included in the report.
 
 Keep SQL Server version, ODBC driver, database, login grants, encryption and
 network conditions equivalent. The two runs are sequential; repeat under
-controlled load. Run tenant-isolation acceptance tests separately. The benchmark does not modify attestation configuration.
+controlled load.

@@ -3,9 +3,7 @@
 Cassandra uses native tenant roles and keyspaces. Application CQL is executed
 through Proxima's policy-bound `ScyllaCassandraExecutor`, which classifies
 each statement against the tenant operation allow-list before forwarding it.
-A general-purpose direct-driver connection bypasses that policy layer and is
-not a valid equivalent baseline. This benchmark therefore reports tenant
-executor latency, not a fabricated direct-versus-proxy overhead difference.
+A direct-driver comparison would bypass this policy layer. The benchmark therefore measures the policy-bound tenant executor.
 
 ## Configure
 

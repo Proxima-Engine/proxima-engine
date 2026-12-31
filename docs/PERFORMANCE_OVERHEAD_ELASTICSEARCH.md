@@ -1,9 +1,7 @@
 # Elasticsearch native tenant search latency benchmark
 
 Proxima provisions native Elasticsearch Security roles and tenant credentials.
-Applications send search requests directly to Elasticsearch using the tenant
-credential; there is no Proxima per-query network proxy. This benchmark measures
-tenant-index search latency and records proxy overhead as not applicable.
+Applications send search requests directly to Elasticsearch using the tenant credential. The benchmark measures tenant-index search latency.
 
 ## Requirements and configuration
 
@@ -35,12 +33,8 @@ python3 scripts/benchmark-elasticsearch-native-p99.py \
 ```
 
 The script performs read-only `POST /{tenant-index}/_search` calls. The
-default query returns one hit. The JSON report contains p50/p95/p99/mean and
-sets `proxima_proxy_overhead_ms` to null. It does not record credentials or
-the endpoint URL.
+default query returns one hit. The JSON report contains p50/p95/p99/mean. Credentials and the endpoint URL are excluded.
 
 ## Interpretation
 
-Use the tenant's assigned index, least-privilege credential and
-verified TLS. Run the Elasticsearch acceptance suite separately to validate
-index isolation, DLS/FLS and cluster-privilege denial on the deployed version.
+Use the tenant's assigned index, least-privilege credential and verified TLS. Validate index isolation, DLS/FLS and cluster-privilege denial against the deployed version.

@@ -37,7 +37,4 @@ counts, p50/p95/p99/mean and signed p99 overhead (proxied minus direct).
 
 ## Interpretation
 
-The workload measures `GET` only; it does not cover writes, transactions, Lua scripts, streams or pub/sub. Use equivalent key contents, Redis ACLs, TLS,
-database number and topology. Results are environment-specific; repeat
-sequential runs under controlled load. The benchmark does not validate tenant
-isolation or modify attestation settings.
+The workload measures `GET` only. Use equivalent key contents, Redis ACLs, TLS, database number and topology. Results are environment-specific; repeat sequential runs under controlled load.

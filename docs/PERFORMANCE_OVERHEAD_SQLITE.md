@@ -3,10 +3,9 @@
 SQLite is embedded storage, not a TCP database service. The trusted application
 opens a tenant-specific file through `SqliteTenantDatabase`; there is no
 database listener or remote proxy endpoint. Therefore a direct-versus-network-
-proxy benchmark would be misleading.
 
-The Rust example compares the same read-only `SELECT 1` against the same tenant SQLite file through raw rusqlite and Proxima's `SqliteTenantDatabase::query_row`. It measures in-process adapter and
-statement-policy overhead only. It does not measure remote Engine latency.
+
+The benchmark compares raw rusqlite with Proxima's `SqliteTenantDatabase::query_row` against the same tenant SQLite file. It measures in-process adapter and statement-policy overhead.
 
 ## Run
 
@@ -37,6 +36,4 @@ The reported p99 difference is the Proxima native adapter p99 minus direct
 rusqlite p99 on the same machine and file. It includes Proxima's statement
 classification/operation-policy path. It excludes network, remote process,
 filesystem contention from other tenants and application-level authentication.
-Repeat runs on an otherwise idle host. This result is not comparable to the
-PostgreSQL/MySQL/MongoDB wire-gateway overhead figures and must not be supplied
-as a universal network-proxy overhead value.
+Repeat runs on an otherwise idle host. Report the result as in-process SQLite adapter overhead.

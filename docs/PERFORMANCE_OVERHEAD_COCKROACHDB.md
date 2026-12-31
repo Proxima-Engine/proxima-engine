@@ -3,8 +3,7 @@
 CockroachDB uses the PostgreSQL wire protocol. This benchmark therefore uses
 psycopg 3 to compare the same read-only SQL against the CockroachDB SQL endpoint
 directly and through Proxima's PostgreSQL listener configured for CockroachDB.
-It is separate from the PostgreSQL benchmark and records CockroachDB-specific
-metadata and output.
+The report includes CockroachDB-specific metadata and output.
 
 ## Requirements
 
@@ -58,4 +57,4 @@ controlled load. CockroachDB applications must implement the transaction retry
 protocol for SQLSTATE `40001`; this simple read-only probe does not measure
 retry-heavy transaction behaviour. Use the provider quickstart and verify that
 the Proxima PostgreSQL listener is actually configured to route to CockroachDB.
-This benchmark does not prove tenant isolation or change attestation settings.
+

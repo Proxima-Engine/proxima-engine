@@ -3,8 +3,6 @@
 Measure the same PostgreSQL workload against the upstream database directly and through Proxima Engine. It uses pgbench transaction logs
 to calculate p50, p95 and p99 client-observed transaction latency for each path.
 
-The benchmark does not change Engine runtime behaviour, attestation signing, the Control Plane API or the existing latency histogram.
-
 ## Requirements
 
 - Python 3.9 or newer.
@@ -84,11 +82,7 @@ and proxied endpoints sequentially, so host load, cache state and time variation
 can influence the comparison. Repeat runs under controlled conditions and use
 a representative workload before treating the result as operational evidence.
 
-This benchmark measures client-observed p99 latency difference; it does not
-prove tenant isolation, validate RLS policy configuration, or replace the
-existing security acceptance tests. It does not modify or bypass tenant
-authentication. Use equivalent credentials, permissions, TLS settings and
-workload semantics for both paths.
+Use equivalent credentials, permissions, TLS settings and workload semantics for both paths.
 
 The report does not contain passwords or PGOPTIONS values. Avoid putting
 secrets in SQL scripts or command-line arguments.

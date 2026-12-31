@@ -3,8 +3,7 @@
 Proxima provisions tenant-scoped AWS IAM roles and policies using
 `dynamodb:LeadingKeys`. Application requests are sent directly to DynamoDB
 using the assumed tenant role; there is no Proxima per-query network proxy.
-This tool measures the native tenant-role `GetItem` latency and records proxy
-overhead as not applicable.
+The benchmark measures `GetItem` latency using the assumed tenant IAM role.
 
 ## Requirements
 
@@ -30,9 +29,7 @@ python3 scripts/benchmark-dynamodb-native-p99.py \
 
 The key JSON must use DynamoDB AttributeValue format and include the full table
 primary key. The script performs only consistent `GetItem` calls. It does not
-write or delete records. The report records the AWS caller account and ARN so
-you can confirm the intended tenant role was active; it does not include AWS
-secret keys.
+write or delete records. The report records the AWS caller account and ARN for verification of the active tenant role. AWS secret keys are excluded.
 
 ## Interpretation
 

@@ -51,4 +51,4 @@ p50/p95/p99/mean and signed p99 overhead (proxied minus direct).
 
 The result depends on collection size, indexes, topology, TLS, network and
 filter selectivity. The two endpoint runs are sequential; repeat under
-controlled load. Run tenant-isolation acceptance tests separately. The benchmark does not modify attestation settings.
+controlled load.
