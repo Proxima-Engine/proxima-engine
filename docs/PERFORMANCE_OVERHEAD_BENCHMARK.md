@@ -1,11 +1,9 @@
 # Measuring Proxima Engine p99 latency overhead
 
-This benchmark compares the same PostgreSQL workload against the upstream
-database directly and through Proxima Engine. It uses pgbench transaction logs
+Measure the same PostgreSQL workload against the upstream database directly and through Proxima Engine. It uses pgbench transaction logs
 to calculate p50, p95 and p99 client-observed transaction latency for each path.
 
-It is an opt-in measurement tool. It does not change Engine runtime behaviour,
-attestation signing, the Control Plane API, or the existing latency histogram.
+The benchmark does not change Engine runtime behaviour, attestation signing, the Control Plane API or the existing latency histogram.
 
 ## Requirements
 

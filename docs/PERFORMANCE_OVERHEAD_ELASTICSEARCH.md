@@ -41,7 +41,6 @@ the endpoint URL.
 
 ## Interpretation
 
-This is a native tenant-credential search latency baseline, not Proxima proxy
-overhead. Use the tenant's assigned index, least-privilege credential and
+Use the tenant's assigned index, least-privilege credential and
 verified TLS. Run the Elasticsearch acceptance suite separately to validate
 index isolation, DLS/FLS and cluster-privilege denial on the deployed version.

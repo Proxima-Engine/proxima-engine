@@ -1,7 +1,6 @@
 # SQL Server p99 latency overhead benchmark
 
-This benchmark compares a read-only SQL statement against Microsoft SQL Server
-directly and through Proxima's TDS gateway. It uses pyodbc and the same ODBC
+Measure a read-only SQL statement against Microsoft SQL Server directly and through Proxima's TDS gateway. It uses pyodbc and the same ODBC
 connection settings/SQL semantics on both endpoints.
 
 ## Requirements
@@ -43,5 +42,4 @@ mean and signed p99 overhead. Connection strings are not included in the report.
 
 Keep SQL Server version, ODBC driver, database, login grants, encryption and
 network conditions equivalent. The two runs are sequential; repeat under
-controlled load. This is a client-observed latency measurement, not tenant
-isolation verification, and it does not modify attestation configuration.
+controlled load. Run tenant-isolation acceptance tests separately. The benchmark does not modify attestation configuration.

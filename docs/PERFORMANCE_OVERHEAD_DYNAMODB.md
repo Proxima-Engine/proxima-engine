@@ -36,7 +36,6 @@ secret keys.
 
 ## Interpretation
 
-This is a tenant-role request-latency baseline, not Proxima proxy overhead.
 Confirm the caller ARN is the intended tenant role and run the real AWS
 LeadingKeys acceptance test separately. DynamoDB Local does not prove AWS IAM
 condition enforcement. Results depend on region, table, capacity mode, item

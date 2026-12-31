@@ -1,7 +1,6 @@
 # MySQL p99 latency overhead benchmark
 
-This benchmark measures client-observed query latency against the same MySQL
-database directly and through the Proxima MySQL wire gateway. It uses
+Measure client-observed query latency against the same MySQL database directly and through the Proxima MySQL wire gateway. It uses
 persistent PyMySQL connections, identical SQL, equal client counts, and
 separate warm-up phases.
 
