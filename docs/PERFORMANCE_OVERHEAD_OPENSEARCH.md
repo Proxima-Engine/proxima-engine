@@ -1,11 +1,7 @@
 # OpenSearch native tenant search latency benchmark
 
 Proxima provisions native OpenSearch Security users, roles and tenant index
-permissions. Application requests go directly to OpenSearch using the tenant
-credential; there is no Proxima per-query network proxy. This benchmark
-measures tenant-index search latency and records proxy overhead as not
-applicable. It is separate from the Elasticsearch benchmark and uses
-OpenSearch-specific configuration and report naming.
+permissions. Applications send search requests directly to OpenSearch using the tenant credential. The benchmark measures tenant-index search latency with OpenSearch-specific configuration.
 
 ## Requirements and configuration
 
@@ -38,13 +34,10 @@ python3 scripts/benchmark-opensearch-native-p99.py \
 ```
 
 The script performs read-only `POST /{tenant-index}/_search` calls and writes
-`proxima-opensearch-native-p99-benchmark.json` with p50/p95/p99/mean. Proxy
-overhead is recorded as null. Credentials and endpoint URL are not recorded.
+`proxima-opensearch-native-p99-benchmark.json` with p50/p95/p99/mean. Credentials and the endpoint URL are excluded.
 
 ## Interpretation
 
-Use the tenant's assigned index, least-privilege credential and
-verified TLS. Run the OpenSearch acceptance suite separately to validate
-index isolation, DLS/FLS and cluster-privilege denial on the deployed version.
+Use the tenant's assigned index, least-privilege credential and verified TLS. Validate index isolation, DLS/FLS and cluster-privilege denial against the deployed version.
 OpenSearch Security APIs and role mappings are not interchangeable with
 Elasticsearch APIs.
