@@ -5,9 +5,7 @@ opens a tenant-specific file through `SqliteTenantDatabase`; there is no
 database listener or remote proxy endpoint. Therefore a direct-versus-network-
 proxy benchmark would be misleading.
 
-This Rust example compares the same read-only `SELECT 1` against the same
-tenant SQLite file through raw rusqlite and through Proxima's
-`SqliteTenantDatabase::query_row`. It measures in-process adapter and
+The Rust example compares the same read-only `SELECT 1` against the same tenant SQLite file through raw rusqlite and Proxima's `SqliteTenantDatabase::query_row`. It measures in-process adapter and
 statement-policy overhead only. It does not measure remote Engine latency.
 
 ## Run
