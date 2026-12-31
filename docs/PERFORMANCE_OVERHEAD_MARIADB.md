@@ -49,5 +49,4 @@ read-only statement can be supplied with `--sql`. The output is
 
 Keep MariaDB server version, TLS, grants, schema, workload and network
 conditions equivalent. Runs are sequential and should be repeated under
-controlled load. The result is not interchangeable with the MySQL benchmark
-and does not prove tenant isolation. No attestation setting is changed.
+controlled load. Keep MariaDB results separate from MySQL results.
