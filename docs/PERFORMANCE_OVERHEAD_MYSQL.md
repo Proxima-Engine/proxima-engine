@@ -53,8 +53,7 @@ read-only statement using `--sql`. Do not use destructive statements or
 multi-statement batches.
 
 The JSON report contains sample counts, p50, p95, p99, mean latency, and the
-signed difference (Proxima p99 minus direct p99). The script does not alter
-attestation configuration or claim tenant-isolation verification.
+signed difference (Proxima p99 minus direct p99). 
 
 ## Interpretation
 
@@ -62,4 +61,4 @@ Results are specific to the environment, network, driver, TLS configuration,
 database and workload. Direct and proxied measurements run sequentially.
 Repeat under controlled load and use representative read-only application
 queries before drawing conclusions. Use equivalent permissions and settings
-on both paths. The benchmark does not independently validate tenant isolation.
+on both paths. 
