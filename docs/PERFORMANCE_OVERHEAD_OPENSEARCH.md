@@ -43,8 +43,7 @@ overhead is recorded as null. Credentials and endpoint URL are not recorded.
 
 ## Interpretation
 
-This is a native tenant-credential search latency baseline, not Proxima proxy
-overhead. Use the tenant's assigned index, least-privilege credential and
+Use the tenant's assigned index, least-privilege credential and
 verified TLS. Run the OpenSearch acceptance suite separately to validate
 index isolation, DLS/FLS and cluster-privilege denial on the deployed version.
 OpenSearch Security APIs and role mappings are not interchangeable with
