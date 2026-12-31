@@ -62,7 +62,7 @@ Select an individual database with `--database` when diagnosing a provider. The 
 
 ## Performance benchmarks
 
-Provider-specific latency measurement procedures are documented separately for all thirteen supported database systems. Each benchmark uses its provider's own protocol, driver or native tenant path; these are measurement procedures, not published performance results. See the [Performance Benchmark Catalogue](docs/PERFORMANCE_BENCHMARKS.md) for the complete list and individual commands.
+Explore the [Performance Benchmark Catalogue](docs/PERFORMANCE_BENCHMARKS.md) for provider-specific latency benchmarks across all thirteen supported database systems.
 
 ## Reproduce the enterprise verification workflow
 
