@@ -1,9 +1,6 @@
 # Performance benchmark catalogue
 
-This catalogue documents the provider-specific latency tools in the public
-Proxima Engine repository. Each provider has its own benchmark because the
-protocol, client driver and enforcement path differ. These tools are opt-in;
-they do not run automatically during tenant-isolation acceptance.
+Latency benchmarks for the thirteen supported database systems are listed below. Each guide provides the provider-specific setup and commands.
 
 ## Provider benchmarks
 
@@ -33,15 +30,7 @@ Proxima per-query proxy, so a direct-versus-proxy overhead number would be
 misleading. Cassandra's policy-bound tenant executor is measured without a raw
 driver comparison because that would bypass its operation-policy layer.
 
-A latency baseline is not a security acceptance result. Run the provider's
-tenant-isolation acceptance tests separately. Record the exact database and
-driver versions, configuration, workload, region/topology and Engine commit
-with every real run.
-
-**No live provider latency results are published by these scripts or guides.**
-They describe reproducible measurement procedures; actual results must be
-generated in the target environment. Do not present the guides as benchmark
-results or production performance claims.
+Run the provider's tenant-isolation acceptance tests separately. Record the database and driver versions, configuration, workload, region or topology, and Engine commit with each benchmark run.
 
 ## Output and attestation
 
