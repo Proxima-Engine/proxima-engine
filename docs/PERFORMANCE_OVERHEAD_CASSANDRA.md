@@ -38,7 +38,7 @@ latency.
 
 ## Interpretation
 
-This is a native tenant-executor latency baseline, not proxy overhead.
+The measured path is Proxima's policy-bound tenant executor.
 Proxima's operation allow-list is checked before the CQL request is forwarded.
 A raw driver comparison would bypass that policy layer and is deliberately
 excluded. Run the Cassandra tenant-isolation acceptance suite separately.
