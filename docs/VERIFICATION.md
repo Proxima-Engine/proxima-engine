@@ -1,5 +1,7 @@
 # Verification and test guide
 
+For a direct-versus-Engine PostgreSQL p99 latency comparison, see the [Performance Overhead Benchmark](PERFORMANCE_OVERHEAD_BENCHMARK.md). This benchmark is separate from tenant-isolation acceptance and does not change runtime enforcement.
+
 Use this guide to run the Engine test suite, exercise tenant isolation across PostgreSQL, MySQL, MariaDB, CockroachDB, MongoDB, Redis, SQLite, Oracle, the SQL Server TDS 7.4 gateway with tenant database-per-tenant authorization, Cassandra's keyspace-per-tenant profile, DynamoDB IAM policy helpers and Elasticsearch and OpenSearch native-role policy helpers, verify the Docker image build and PgBouncer transaction-pool separation, inspect runtime endpoints, and validate signed local evidence. Record the exact source commit and toolchain with each result.
 
 ## Unified tenant-security acceptance
