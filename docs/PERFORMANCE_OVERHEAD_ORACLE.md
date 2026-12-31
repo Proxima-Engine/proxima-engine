@@ -40,8 +40,6 @@ latency. Credentials and DSN are not written to the report.
 
 ## Interpretation
 
-This is a tenant APP login latency baseline, not Proxima proxy overhead.
-Proxima provisions and verifies the native Oracle accounts and grants; it does
-not proxy each SQL request. Use the tenant APP account rather than the schema
+The tenant APP login is the application query path. Proxima provisions and verifies the native Oracle accounts and grants; it does not proxy each SQL request. Use the tenant APP account rather than the schema
 owner. Run the Oracle tenant-isolation and operation-enforcement acceptance
 scripts separately to verify cross-schema denial and least-privilege grants.
