@@ -1,6 +1,6 @@
 # MariaDB p99 latency overhead benchmark
 
-This is the MariaDB-specific counterpart to the MySQL benchmark. It measures
+This guide measures
 the same read-only SQL statement against a MariaDB server directly and through
 Proxima's MySQL wire gateway configured for the MariaDB provider. It uses
 persistent PyMySQL connections and reports client-observed p50, p95 and p99.
