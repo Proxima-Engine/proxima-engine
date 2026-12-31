@@ -2,12 +2,9 @@
 
 Oracle uses Proxima's native account/schema provisioning model. Application
 queries execute through the tenant's Oracle APP login; they are not routed
-through a Proxima per-query network gateway. A direct-versus-proxy p99
-difference is therefore not applicable.
+through a Proxima per-query network gateway. The benchmark measures the tenant APP login, which is the application's Oracle query path.
 
-This benchmark measures the query latency of the tenant APP login, using
-persistent python-oracledb connections. It records a native tenant-path
-baseline and explicitly sets proxy overhead to `null`.
+Measure tenant APP query latency using persistent python-oracledb connections.
 
 ## Requirements and configuration
 
@@ -40,6 +37,5 @@ latency. Credentials and DSN are not written to the report.
 
 ## Interpretation
 
-The tenant APP login is the application query path. Proxima provisions and verifies the native Oracle accounts and grants; it does not proxy each SQL request. Use the tenant APP account rather than the schema
-owner. Run the Oracle tenant-isolation and operation-enforcement acceptance
+Use the tenant APP account rather than the schema owner. Run the Oracle tenant-isolation and operation-enforcement acceptance
 scripts separately to verify cross-schema denial and least-privilege grants.
