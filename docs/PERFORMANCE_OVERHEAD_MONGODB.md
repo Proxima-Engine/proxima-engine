@@ -1,7 +1,6 @@
 # MongoDB p99 latency overhead benchmark
 
-This benchmark compares a read-only MongoDB `find_one` operation against the
-same collection directly and through Proxima's MongoDB OP_MSG gateway. It uses
+Measure a read-only MongoDB `find_one` operation against the same collection directly and through Proxima's MongoDB OP_MSG gateway. It uses
 PyMongo with persistent client instances and reports client-observed p50, p95
 and p99 latency.
 
@@ -52,5 +51,4 @@ p50/p95/p99/mean and signed p99 overhead (proxied minus direct).
 
 The result depends on collection size, indexes, topology, TLS, network and
 filter selectivity. The two endpoint runs are sequential; repeat under
-controlled load. This is a read-latency measurement, not tenant-isolation
-verification, and it does not modify attestation settings.
+controlled load. Run tenant-isolation acceptance tests separately. The benchmark does not modify attestation settings.
